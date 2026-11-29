@@ -253,6 +253,8 @@ export const recordingsApi = {
   salvage: (meetingId) => api.post(`/recordings/${meetingId}/finish`, { salvage: true }),
   retry: (meetingId) => api.post(`/recordings/${meetingId}/retry`),
   rebuildTranscript: (meetingId) => api.post(`/recordings/${meetingId}/rebuild-transcript`),
+  editTranscriptLines: (id, edits) => api.patch(`/recordings/${id}/transcript-repair`, { edits }, { skipRetry: true }),
+  suggestTranscriptFixes: (id, range) => api.post(`/recordings/${id}/transcript-repair/suggestions`, range, { skipRetry: true, timeout: 180000 }),
   // Remove a finished recording's audio; the transcript stays.
   removeAudio: (meetingId) => api.delete(`/recordings/${meetingId}/audio`),
   discard: (meetingId) => api.delete(`/recordings/${meetingId}`),

@@ -3,7 +3,7 @@ import { ChevronDown, Loader2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipF
 import { Display, Key, Tape, Toggle, type TapeMarker } from '../bench'
 import { formatClock, type TranscriptSegment } from '../../services/meetingTranscriptService'
 import { loadRecordingAudio, loadRecordingWaveformPeaks, removeRecordingAudio, type AudioTracks, type RecordingAudio } from '../../services/meetingRecorderService'
-import { ISOLATED_AUDIO_TRACKS, roomParticipantTracks, TRACK_LABELS, type AudioGap, type EchoRange, type IsolatedAudioTrack, type PlaybackTrack, type RecordingTrack, type RoomParticipantTrack } from '../../services/recordingAudioTracks'
+import { ISOLATED_AUDIO_TRACKS, roomParticipantTracks, TRACK_LABELS, type AudioGap, type EchoRange, type IsolatedAudioTrack, type MicBleedEdit, type PlaybackTrack, type RecordingTrack, type RoomParticipantTrack } from '../../services/recordingAudioTracks'
 import { TrackSaveStatus, type TrackSaveStates } from './TrackSaveStatus'
 import { readRecordingWaveform, waveformFromPeaks } from '../../services/recordingWaveform'
 import { recordingSpeakers } from './recordingSpeakers'
@@ -41,6 +41,7 @@ export interface RecordingPlayerProps {
   decisions?: ReadonlyArray<TapeMarker>
   actions?: ReadonlyArray<TapeMarker>
   onMoment?: (atMs: number) => void
+  onReviewBleed?: (marker: MicBleedEdit, appliedEdits: MicBleedEdit[], speaker: string) => void
   onStepMoment?: (direction: number) => void
   /** The position in whole seconds, as ms, for the active transcript line. */
   onTime?: (atMs: number | null) => void
@@ -75,7 +76,7 @@ function rulerMarks(durationMs: number): number[] {
 }
 
 export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayerProps>(function RecordingPlayer(
-  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onStepMoment, onTime, onAudioRemoved },
+  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onReviewBleed, onStepMoment, onTime, onAudioRemoved },
   ref,
 ) {
   const [clipsOpen, setClipsOpen] = useState(Boolean(sharedClipId))
@@ -349,6 +350,11 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
     }
   }
 
+  const reviewBleed = (edit: MicBleedEdit) => {
+    seek(edit.startMs, true, edit.endMs)
+    onReviewBleed?.(edit, mixer.bleedEdits, labelOf(edit.target))
+  }
+
   const seek = (atMs: number, resume = false, endMs?: number): void => {
     if (!Number.isFinite(atMs)) return
     previewEnd.current = undefined
@@ -554,7 +560,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
       </div>}
       {mixerShown && <RecordingMixer mixer={mixer}
         position={position} durationMs={clipDuration} labelOf={labelOf}
-        onBleed={edit => seek(edit.startMs, true, edit.endMs)}
+        onBleed={reviewBleed}
         source={track === 'adjusted' ? 'adjusted' : track ? 'participant' : 'combined'} onCombined={() => {
           if (mutedParticipants.size) setMutedParticipants(new Set())
           selectTrack(undefined)
@@ -702,7 +708,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
         {roomTimeline && (
           <RoomTrackTimeline meetingId={meetingId} tracks={participantTracks} audioTracks={audioTracks} labelOf={labelOf}
             durationMs={timelineDuration} position={position} soloed={originalTrack}
-            bleedMarkers={mixerShown ? mixer.markers : undefined} onBleed={edit => seek(edit.startMs, true, edit.endMs)}
+            bleedMarkers={mixerShown ? mixer.markers : undefined} onBleed={reviewBleed}
             mixer={mixerShown ? { gains: mixer.gains, setGain: mixer.setGain, disabled: !mixer.loaded || Boolean(mixer.busy) } : undefined}
             muted={mutedParticipants} muteDisabled={track === 'adjusted'} disabled={removing} onSeek={seek}
             onSolo={name => selectTrack(track === name ? undefined : name)} onMute={toggleParticipantMute} />

@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, ChevronDown, ChevronUp, GitMerge, Loader2, Pencil, Play, Search, X } from 'lucide-react'
 import { smoothScrollBehavior } from '../bench/motion'
+import { TranscriptLineEditor, type RepairResult } from './TranscriptRepair'
 import {
   formatClock,
   isGenericSpeaker,
@@ -50,6 +51,7 @@ export interface TranscriptPanelProps {
   /** Given when lines can be clipped to Search notes: adds a Clip key to each line. */
   onClip?: (line: TranscriptSegment) => void
   onCreateTask?: (line: TranscriptSegment) => void
+  onRepaired?: (result: RepairResult) => void
 }
 
 /** Index of the line being spoken at `atMs`: the last one that started at or before it. */
@@ -111,7 +113,7 @@ function Highlighted({ text, query }: { text: string; query: string }): React.Re
   )
 }
 
-export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, focusAtMs, focusEventId, focusSourcePosition, focusSource, playingAtMs, onPlayFrom, onPreviewSpeaker, speakerEditsDisabled, onClip, onCreateTask }: TranscriptPanelProps): React.ReactElement {
+export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, focusAtMs, focusEventId, focusSourcePosition, focusSource, playingAtMs, onPlayFrom, onPreviewSpeaker, speakerEditsDisabled, onClip, onCreateTask, onRepaired }: TranscriptPanelProps): React.ReactElement {
   const [lines, setLines] = useState<TranscriptSegment[]>(segments)
   const [query, setQuery] = useState('')
   const [current, setCurrent] = useState(0)
@@ -123,6 +125,7 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
   const [guesses, setGuesses] = useState<SpeakerSuggestion[]>(() => toSuggestions(suggestions, segments))
   const [guessing, setGuessing] = useState(false)
   const [guessNote, setGuessNote] = useState<string | null>(null)
+  const [editingLine, setEditingLine] = useState<number>()
   const lineRefs = useRef<Array<HTMLLIElement | null>>([])
   const listRef = useRef<HTMLOListElement | null>(null)
 
@@ -423,13 +426,18 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
             ) : (
               <span className="pt-px text-xs tabular-nums text-content-secondary">{formatClock(line.atMs)}</span>
             )}
-            <p className="text-content-secondary">
+            {onRepaired && editingLine === line.sourcePosition && line.sourcePosition ? <TranscriptLineEditor
+              meetingId={meetingId} line={line} onSaved={onRepaired} onClose={() => setEditingLine(undefined)} />
+              : <p className="text-content-secondary">
               <span className="font-medium text-content-primary">
                 <Highlighted text={line.speaker} query={query} />
               </span>{' '}
               <Highlighted text={line.text} query={query} />
-            </p>
-            {(onClip || onCreateTask) && <div className="bs-meeting-line-actions">
+            </p>}
+            {(onClip || onCreateTask || onRepaired) && <div className="bs-meeting-line-actions">
+              {onRepaired && line.sourcePosition && editingLine !== line.sourcePosition && <button className="bs-key sm"
+                type="button" disabled={speakerEditsDisabled || saving} onClick={() => setEditingLine(line.sourcePosition)}
+                aria-label={`Edit transcript line ${line.sourcePosition}`}>Edit line</button>}
               {onClip && <button className="bs-key sm" type="button" onClick={() => onClip(line)}
                 aria-label={`Clip ${formatClock(line.atMs)} to Search notes`}>+ Notes</button>}
               {onCreateTask && <button className="bs-key sm" type="button" onClick={() => onCreateTask(line)}

@@ -9,6 +9,7 @@ import { useToast } from '../components/vc/ToastProvider'
 import EcosystemSyncStatus from '../components/EcosystemSyncStatus'
 import MeetingNotesPanel from '../components/meetings/MeetingNotesPanel'
 import TranscriptPanel, { lineAt } from '../components/meetings/TranscriptPanel'
+import { TranscriptRepair } from '../components/meetings/TranscriptRepair'
 import { MeetingNavigation, WORKSPACE } from '../components/meetings/MeetingNavigation'
 import { subscribeTrail, trailFor, trailVersion } from '../services/navTrail'
 import TimecodeButton from '../components/meetings/TimecodeButton'
@@ -79,11 +80,13 @@ export default function MeetingDetail() {
 
   // Timed transcript lines; null for pasted or uploaded meetings, which keep the plain view.
   const transcriptSegments = useMemo(() => toSegments(meeting?.transcript_segments, { includeSourcePosition: true }), [meeting?.transcript_segments])
-  const timedSegments = useMemo(() => toSegments(meeting?.transcript_segments, { requireTimestamp: true }), [meeting?.transcript_segments])
+  const timedSegments = useMemo(() => toSegments(meeting?.transcript_segments, { requireTimestamp: true, includeSourcePosition: true }), [meeting?.transcript_segments])
   const summaryMoments = useMemo(() => toSummaryMoments(meeting?.summary_moments), [meeting?.summary_moments])
   // Timecodes next to decisions, key points and action items jump the transcript here.
   const [focusAtMs, setFocusAtMs] = useState(null)
   const [focusEventId, setFocusEventId] = useState(null)
+  const [repairFocusPosition, setRepairFocusPosition] = useState(null)
+  const [repairSelection, setRepairSelection] = useState(null)
   // A pressed playback timecode or recording marker loads the audio and plays from there.
   const playerRef = useRef(null)
   const [playingAtMs, setPlayingAtMs] = useState(null)
@@ -119,14 +122,15 @@ export default function MeetingDetail() {
   }
   // A browser recording whose minutes are still being written: empty sections say so instead of "none".
   const minutesPending = ['transcribing', 'backup'].includes(recordingJob?.status)
-  const jumpToTranscript = useCallback((atMs, play = true, eventId = null) => {
+  const jumpToTranscript = useCallback((atMs, play = true, eventId = null, position = null) => {
     setFocusAtMs(atMs)
     setFocusEventId(eventId)
+    setRepairFocusPosition(position == null ? null : { id, position })
     const cue = audioTime(atMs)
     if (play && cue != null && playerRef.current?.isReady()) playerRef.current.playFrom(cue)
     // The transcript sits beside the content on desktop; on phone it is its own tab.
     if (window.matchMedia(PHONE_QUERY).matches) setTab('room')
-  }, [audioTime])
+  }, [audioTime, id])
   // A ▶ timecode or tape mark the user pressed: also loads the recording if needed, then plays from there.
   const playMoment = useCallback((atMs) => {
     const cue = audioTime(atMs)
@@ -191,6 +195,7 @@ export default function MeetingDetail() {
     if (!currentMeeting || (sourceAtMs == null && !sourceAnchor)) return
     setFocusAtMs(sourceAtMs)
     setFocusEventId(null)
+    setRepairFocusPosition(null)
     setPlayingAtMs(null)
     const cue = audioTime(sourceAtMs)
     if (playable && cue != null) playerRef.current?.cueAt(cue)
@@ -504,11 +509,33 @@ export default function MeetingDetail() {
     jumpToTranscript(next ?? (dir > 0 ? moments[0] : moments[moments.length - 1]))
   }
   const showTape = !playable && Boolean(transcriptSegments && lengthMs > 0)
+  const canRepairTranscript = currentMeeting && keptRecording && recordingJob.roomCapture === 'daily'
+    && recordingJob.status === 'done' && Boolean(timedSegments?.length)
+  const repairSaved = (updated) => {
+    setMeeting(prev => prev?.id === id ? { ...prev, ...updated } : prev)
+    cache.invalidate(`/meetings/${id}`)
+  }
+  const reviewBleed = (marker, appliedEdits, speaker) => {
+    const transcriptStart = marker.startMs + roomOffsetMs
+    const transcriptEnd = marker.endMs + roomOffsetMs
+    const nearby = timedSegments.filter(line => line.atMs < transcriptEnd && (line.endMs ?? line.atMs + 2000) > transcriptStart)
+    const focus = nearby.find(line => line.speaker === speaker) ?? nearby[0]
+    const startMs = Math.max(0, marker.startMs - 2000)
+    const endMs = Math.min(roomRecordingDuration, marker.endMs + 2000, startMs + 30_000)
+    setRepairSelection({ meetingId: id, startMs, endMs, bleedEdits: appliedEdits })
+    jumpToTranscript(focus?.atMs ?? transcriptStart, false, focus?.eventId, focus?.sourcePosition)
+    setTab('room')
+    if (!focus) requestAnimationFrame(() => document.getElementById('meeting-transcript')?.scrollIntoView({ block: 'nearest' }))
+  }
 
-  const anchorMatches = currentMeeting && sourceAnchor?.revision === meeting?.transcript_search_revision
+  const anchorMatches = currentMeeting && sourceAnchor && (
+    sourceAnchor.revision === meeting?.transcript_search_revision
+    || (sourceAnchor.kind === 'segment' && meeting?.transcript_repair_revisions?.includes(sourceAnchor.revision))
+  )
   const sourcePosition = anchorMatches && sourceAnchor?.kind === 'segment'
     && transcriptSegments?.some(line => line.sourcePosition === sourceAnchor.position) ? sourceAnchor.position : null
-  const activeSourcePosition = focusAtMs === sourceAtMs && !focusEventId ? sourcePosition : null
+  const activeSourcePosition = repairFocusPosition?.id === id ? repairFocusPosition.position
+    : (focusAtMs === sourceAtMs && !focusEventId ? sourcePosition : null)
   const displayedSegments = activeSourcePosition == null && sourceAtMs != null && timedSegments ? timedSegments : transcriptSegments
   const transcriptFocus = sourceAtMs != null && !timedSegments ? null : focusAtMs
   const plainPassage = useMemo(() => anchorMatches && sourceAnchor?.kind === 'text' && !transcriptSegments
@@ -712,7 +739,12 @@ export default function MeetingDetail() {
         {transcriptSegments ? (
           // Timed lines: search and speaker rename.
           <div className="bs-transcript">
+            {canRepairTranscript && <TranscriptRepair key={id} meetingId={id} durationMs={roomRecordingDuration}
+              selection={repairSelection?.meetingId === id ? repairSelection : undefined}
+              disabled={rebuildingTranscript || requestingTranscriptRebuild} onSaved={repairSaved}
+              onListen={(startMs, endMs) => playerRef.current?.playFrom(startMs, endMs)} />}
             <TranscriptPanel
+              key={meeting.id}
               meetingId={meeting.id}
               segments={displayedSegments}
               focusAtMs={transcriptFocus}
@@ -720,7 +752,10 @@ export default function MeetingDetail() {
               focusSourcePosition={activeSourcePosition}
               focusSource={sourceAtMs != null && sourceAtMs === transcriptFocus}
               playingAtMs={playable ? playingAtMs : null}
-              onPlayFrom={playable ? (atMs) => playerRef.current?.playFrom(atMs) : undefined}
+              onPlayFrom={playable ? (atMs) => {
+                const cue = audioTime(atMs)
+                if (cue != null) playerRef.current?.playFrom(cue)
+              } : undefined}
               onPreviewSpeaker={playable ? (atMs, endMs) => {
                 const cue = audioTime(atMs)
                 if (cue != null) playerRef.current?.playFrom(cue, audioTime(endMs) ?? roomRecordingDuration ?? undefined)
@@ -728,6 +763,7 @@ export default function MeetingDetail() {
               speakerEditsDisabled={rebuildingTranscript || requestingTranscriptRebuild}
               onClip={(line) => clipToSearchNotes({ kind: 'transcript', body: line.speaker ? `${line.speaker}: ${line.text}` : line.text, atMs: line.atMs })}
               onCreateTask={openTask}
+              onRepaired={canRepairTranscript ? repairSaved : undefined}
               suggestions={meeting.recording_job?.speakerSuggestions}
               onRenamed={({ segments, transcript }) => {
                 setMeeting(prev => ({ ...prev, transcript_segments: segments, transcript }))
@@ -818,6 +854,7 @@ export default function MeetingDetail() {
               return atMs == null ? [] : [{ ...mark, atMs }]
             }) : actionMarks}
             onMoment={atMs => playMoment(atMs + roomOffsetMs)}
+            onReviewBleed={canRepairTranscript ? reviewBleed : undefined}
             onStepMoment={moments.length ? stepMoment : undefined}
             onAudioRemoved={keptRecording ? refreshMeeting : undefined}
           />
