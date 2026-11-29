@@ -1,7 +1,7 @@
 /* Settings > Appearance: logo system picker (Bench Swiss, 2026-11-22).
    Uses --bs-* tokens; .bs-tokens provides them outside the Bench Swiss style. */
 
-.lp { display: flex; flex-direction: column; min-width: 0; }
+.lp { display: flex; flex-direction: column; min-width: 0; container: logo-picker / inline-size; }
 
 /* The heading opens and closes the logo cards. */
 .lp-head .bs-sec-title { margin: 0; }
@@ -36,21 +36,27 @@
   top: 0;
   z-index: 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24px;
+  gap: 12px 24px;
   margin-top: 12px;
   padding: 12px 0;
   background: var(--bs-plate);
   border-bottom: 2px solid var(--bs-ink);
 }
 .lp-bar-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; }
-.lp-bar-name .bs-h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-bar-name .bs-h3 { overflow-wrap: anywhere; }
+.lp-bar > .bs-key { flex: none; }
+@container logo-picker (max-width: 600px) {
+  .lp-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  .lp-bar > .bs-key { grid-area: 1 / 2; }
+  .lp-bar > .lp-proof--compact { grid-column: 1 / -1; }
+}
 .lp-now-name { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; margin-top: 6px; color: var(--bs-ink); }
 .lp-note { margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--bs-ink2); }
 .lp-sync { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--bs-ink2); }
 
 /* Side panel: the live loading screen, beside the grid while switching */
-.bs-drawer.lp-panel { width: 400px; }
 .lp-panel .bs-drawer-body { display: flex; flex-direction: column; gap: 20px; padding-top: 14px; }
 .bs-disp.lp-panel-disp { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 0; }
 .lp-panel-disp .en-app-loading-logo { width: 88%; height: auto; margin: 0; aspect-ratio: 1; }
@@ -59,22 +65,23 @@
 .lp-corner--r { right: 16px; }
 /* Leave room for the docked panel so no card hides under it */
 @media (min-width: 768px) {
+  .bs-drawer.lp-panel { width: 400px; }
   /* --lp-overlap is measured: how far the panel actually covers this column (often 0) */
   .lp[data-panel="true"] { padding-right: var(--lp-overlap, 0px); transition: padding-right 460ms var(--bs-spring); }
 }
 
 /* Size proof: app icon, menu and toolbar lockups at real size */
 .lp-proof { display: flex; align-items: flex-end; gap: 22px; flex-wrap: wrap; }
-.lp-proof figure { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; }
+.lp-proof figure { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 100%; margin: 0; }
 .bs-disp.lp-proof-icon { width: 64px; height: 64px; padding: 0; display: grid; place-items: center; border-radius: 10px; }
 .lp-proof-icon img { width: 56px; height: 56px; }
-.lp-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--bs-ink); }
+.lp-lockup { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; color: var(--bs-ink); }
 .lp-lockup--28 { gap: 9px; }
 .lp-lockup--22 { gap: 7px; }
 .lp-lockup img { flex: none; }
-.lp-lockup svg { display: block; }
+.lp-lockup svg { display: block; min-width: 0; height: auto; }
 
-.lp-proof--compact { gap: 18px; flex-wrap: nowrap; align-items: center; }
+.lp-proof--compact { gap: 10px 18px; align-items: center; }
 .lp-proof--compact figure { flex-direction: row; align-items: center; gap: 8px; }
 .lp-proof--compact figcaption { display: none; }
 .lp-proof--compact .bs-disp.lp-proof-icon { width: 40px; height: 40px; border-radius: 8px; }
@@ -123,8 +130,6 @@
 .lp-card-meta .bs-h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 @media (max-width: 640px) {
-  .lp-bar { gap: 12px; }
-  .lp-proof--compact figure:nth-child(n+2) { display: none; }
   .lp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lp-card { padding: 12px 10px 14px; }
   .lp-card .lp-lockup svg { width: 64px; height: auto; }

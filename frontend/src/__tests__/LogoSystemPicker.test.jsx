@@ -4,16 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LogoSystemPicker from '../components/settings/LogoSystemPicker'
 import { __resetLogoForTests, logoAsset, LOGO_KEY, LOGO_SYSTEMS } from '../services/logoSystem'
 
+const originalBounds = HTMLElement.prototype.getBoundingClientRect
+let pickerLeft
+
 beforeEach(() => {
   window.localStorage.removeItem(LOGO_KEY)
   __resetLogoForTests()
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  pickerLeft = 60
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+    return this.classList.contains('lp') ? new DOMRect(pickerLeft, 0, 720, 500) : originalBounds.call(this)
+  })
 })
 afterEach(() => {
   cleanup()
   delete document.documentElement.dataset.motion
   window.localStorage.removeItem(LOGO_KEY)
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -40,6 +49,22 @@ describe('logo system picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }))
     fireEvent.click(card('Bloom'))
     expect(screen.getByRole('button', { name: 'Show preview' })).toBeTruthy()
+  })
+
+  it('keeps the proofs at full width when the preview would crowd the picker', () => {
+    pickerLeft = 380
+    const { container } = render(<LogoSystemPicker />)
+    const choice = card('Circuit E')
+    fireEvent.click(choice)
+    expect(choice).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Show preview' }))
+    expect(container.querySelector('.lp')).toHaveAttribute('data-panel', 'false')
+    expect(screen.getByRole('dialog', { name: 'Loading screen · live' })).toHaveAttribute('aria-modal', 'true')
+
+    pickerLeft = 60
+    fireEvent(window, new Event('resize'))
+    expect(container.querySelector('.lp')).toHaveAttribute('data-panel', 'true')
+    expect(document.querySelector('.bs-scrim')).toBeNull()
   })
 
   it.each([

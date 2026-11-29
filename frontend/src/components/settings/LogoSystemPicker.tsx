@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Display, Drawer, GroupHead, Key, PHONE_QUERY, Signal, useMediaQuery } from '../bench'
 import AnimatedLoadingLogo from '../AnimatedLoadingLogo'
@@ -15,6 +15,7 @@ import '../../styles/logo-picker.css'
 const PANEL_EDGE = 400 + 18
 /** Air between the cards and the panel when it does cover them. */
 const PANEL_GAP = 20
+const MIN_DOCKED_PICKER_WIDTH = 320
 
 /** Whether the logo cards are open, per browser. */
 const GRID_KEY = 'entomate-logo-grid-open'
@@ -53,8 +54,8 @@ function SizeProof({ logo, compact = false }: { logo: LogoSystem; compact?: bool
  * brings its own loading animation. A sticky "In use" bar sits over a preview
  * card per system, grouped by family; a pick applies at once (rail, toolbar,
  * loading screen). The live preview lives in a right side panel that stays
- * open beside the grid, so it can be watched while switching. On phone it is a
- * sheet and the picked card plays its motion in place instead.
+ * open beside the grid when there is room. At narrower widths the picked card
+ * plays in place and Show preview opens an overlay.
  */
 export default function LogoSystemPicker(): React.ReactElement {
   const inUse = useLogoSystem()
@@ -62,6 +63,7 @@ export default function LogoSystemPicker(): React.ReactElement {
   const isPhone = useMediaQuery(PHONE_QUERY)
   const [preview, setPreview] = useState<boolean>(false)
   const [panel, setPanel] = useState<boolean>(false)
+  const [canDock, setCanDock] = useState(false)
   const [gridOpen, setGridOpen] = useState<boolean>(readGridOpen)
   const [galleryOpen, setGalleryOpen] = useState(false)
   const chooserOpen = gridOpen && !galleryOpen
@@ -77,7 +79,7 @@ export default function LogoSystemPicker(): React.ReactElement {
 
   const pick = (id: string): void => {
     setLogo(id)
-    if (!isPhone && !closedByHand.current) setPanel(true)
+    if (!isPhone && canDock && !closedByHand.current) setPanel(true)
   }
   const openPanel = (): void => { closedByHand.current = false; setGalleryOpen(false); setPanel(true) }
   const closePanel = useCallback((): void => {
@@ -86,23 +88,30 @@ export default function LogoSystemPicker(): React.ReactElement {
     closedByHand.current = true
     setPanel(false)
   }, [preview])
-  const docked = panel && !isPhone
+  const docked = panel && !isPhone && canDock
 
-  // Measure how far the docked panel covers this column and pad only that much,
-  // so the cards keep every column that still fits beside it.
+  // Dock only when the remaining picker has room for the logo proofs.
   const rootRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = rootRef.current
-    if (!el || !docked) return undefined
+    if (!el || isPhone) return undefined
     const measure = (): void => {
-      const panelLeft = window.innerWidth - PANEL_EDGE
-      const overlap = Math.max(0, Math.ceil(el.getBoundingClientRect().right - panelLeft + PANEL_GAP))
+      const { right, width } = el.getBoundingClientRect()
+      const panelLeft = window.innerWidth - PANEL_EDGE - PANEL_GAP
+      const overlap = Math.max(0, Math.ceil(right - panelLeft))
       el.style.setProperty('--lp-overlap', `${overlap}px`)
+      setCanDock(overlap === 0 || width - overlap >= MIN_DOCKED_PICKER_WIDTH)
     }
     measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el, { box: 'border-box' })
     window.addEventListener('resize', measure)
-    return () => { window.removeEventListener('resize', measure); el.style.removeProperty('--lp-overlap') }
-  }, [docked])
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+      el.style.removeProperty('--lp-overlap')
+    }
+  }, [isPhone])
 
   return (
     <div className="lp" data-panel={docked} data-open={chooserOpen} ref={rootRef}>
@@ -165,8 +174,8 @@ export default function LogoSystemPicker(): React.ReactElement {
                     <button key={logo.id} type="button" role="radio" aria-checked={on}
                       className="lp-card" onClick={() => pick(logo.id)}>
                       <Display className="lp-card-disp">
-                        {/* With the panel docked the motion plays there; otherwise the picked card plays it in place */}
-                        {on && !docked && !preview
+                        {/* The picked card plays in place while the preview is closed. */}
+                        {on && !panel && !preview
                           ? <AnimatedLoadingLogo logoId={logo.id} size={512} controls={false} />
                           : <img src={logoAsset(logo.id, 256)} alt="" loading="lazy" width={128} height={128} />}
                       </Display>
@@ -190,7 +199,7 @@ export default function LogoSystemPicker(): React.ReactElement {
       )}
       </div>
 
-      <Drawer open={panel} onClose={closePanel} label="Loading screen · live" modal={false} className="bs-tokens lp-panel"
+      <Drawer open={panel} onClose={closePanel} label="Loading screen · live" modal={!docked} className="bs-tokens lp-panel"
         footer={<Key variant="primary" onClick={() => setPreview(true)}>Full-screen preview</Key>}>
         <Display className="lp-panel-disp">
           <span className="bs-lbl lp-corner lp-corner--r">{inUse.motion}</span>
