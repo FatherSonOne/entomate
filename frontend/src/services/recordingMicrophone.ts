@@ -1,4 +1,5 @@
 import { pickAudioMime, recorderOptions } from './meetingRecorderService'
+import { createAutoMicLevel } from './autoMicLevel'
 
 export const MIC_MODES = {
   'noise-reduction': 'Noise reduction',
@@ -66,24 +67,54 @@ export async function applyMicMode(track: MediaStreamTrack, mode: MicMode): Prom
   return reportedMicMode(track)
 }
 
-export async function captureMicCheck(mode: MicMode, deviceId: string | undefined, signal: AbortSignal) {
+export async function captureMicCheck(mode: MicMode, deviceId: string | undefined, signal: AbortSignal, autoMicLevel = false) {
   const mimeType = typeof MediaRecorder === 'undefined' ? null : pickAudioMime(type => MediaRecorder.isTypeSupported(type))
   if (!mimeType || !navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot record a mic check.')
   const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(mode, deviceId) })
   let recorder: MediaRecorder | undefined
   let timer: number | undefined
   let clearListeners: (() => void) | undefined
+  let context: AudioContext | undefined
+  const release = () => {
+    stream.getTracks().forEach(track => track.stop())
+    const current = context
+    context = undefined
+    void current?.close().catch(() => {})
+  }
+  signal.addEventListener('abort', release, { once: true })
   try {
     signal.throwIfAborted()
     const track = stream.getAudioTracks()[0]
     if (!track || track.readyState !== 'live') throw new Error('The microphone did not provide audio.')
-    const check = new MediaRecorder(stream, recorderOptions('audio', mimeType))
+    const activeMode = reportedMicMode(track)
+    let levelStatus: 'on' | 'unavailable' | null = null
+    let checkStream = stream
+    let processor: AudioWorkletNode | undefined
+    if (autoMicLevel && mode === 'noise-reduction') {
+      levelStatus = 'unavailable'
+      if (activeMode === 'noise-reduction') {
+        try {
+          context = new AudioContext()
+          processor = await createAutoMicLevel(context)
+          signal.throwIfAborted()
+          const output = context.createMediaStreamDestination()
+          context.createMediaStreamSource(stream).connect(processor).connect(output)
+          await context.resume()
+          checkStream = output.stream
+          levelStatus = 'on'
+        } catch { /* The unprocessed sample is still available. */ }
+      }
+    }
+    signal.throwIfAborted()
+    if (track.readyState !== 'live') throw new Error('The microphone disconnected during the mic check.')
+    const check = new MediaRecorder(checkStream, recorderOptions('audio', mimeType))
     recorder = check
     const parts: Blob[] = []
     const sample = await new Promise<Blob>((resolve, reject) => {
       const abort = () => reject(signal.reason)
       const ended = () => reject(new Error('The microphone disconnected during the mic check.'))
       const fail = () => reject(new Error('The mic check could not be recorded.'))
+      const processingFailed = () => reject(new Error('Auto mic level stopped. Turn it off to check your microphone.'))
       check.ondataavailable = ({ data }) => { if (data.size) parts.push(data) }
       const stop = () => {
         if (parts.length) resolve(new Blob(parts, { type: check.mimeType || mimeType }))
@@ -92,25 +123,28 @@ export async function captureMicCheck(mode: MicMode, deviceId: string | undefine
       signal.addEventListener('abort', abort, { once: true })
       track.addEventListener('ended', ended, { once: true })
       check.addEventListener('error', fail, { once: true })
+      if (levelStatus === 'on') processor?.addEventListener('processorerror', processingFailed, { once: true })
       check.addEventListener('stop', stop, { once: true })
       clearListeners = () => {
         signal.removeEventListener('abort', abort)
         track.removeEventListener('ended', ended)
         check.removeEventListener('error', fail)
+        processor?.removeEventListener('processorerror', processingFailed)
         check.removeEventListener('stop', stop)
         check.ondataavailable = null
       }
       check.start()
       timer = window.setTimeout(() => { if (check.state !== 'inactive') check.stop() }, MIC_CHECK_MS)
     })
-    return { sample, label: track.label, mode: reportedMicMode(track) }
+    return { sample, label: track.label, mode: activeMode, levelStatus }
   } finally {
     if (timer !== undefined) window.clearTimeout(timer)
     clearListeners?.()
+    signal.removeEventListener('abort', release)
     try {
       if (recorder && recorder.state !== 'inactive') recorder.stop()
     } finally {
-      stream.getTracks().forEach(track => track.stop())
+      release()
     }
   }
 }
