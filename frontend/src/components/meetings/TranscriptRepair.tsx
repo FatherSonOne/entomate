@@ -13,7 +13,12 @@ type RepairEdit = {
   text: string
 }
 
-export type RepairResult = { transcript_segments: unknown; transcript: string }
+export type RepairResult = {
+  transcript_segments: unknown
+  transcript: string
+  recording_job?: unknown
+  transcript_repair_revisions?: string[]
+}
 type SaveRepair = (result: RepairResult) => void
 
 function errorMessage(error: unknown, fallback: string) {

@@ -380,6 +380,17 @@ export const meetingsApi = {
   // Regenerate AI summary
   // Regenerate AI summary, optionally with a summary template (one_on_one, standup, sales, ...)
   regenerateSummary: (id, template) => api.post(`/meeting-summary/${id}/regenerate`, template ? { template } : {}),
+  recapReview: (id) => api.get(`/meeting-summary/${id}/review`, { _noCache: true, skipRetry: true }),
+  draftRecapReview: (id) => api.post(`/meeting-summary/${id}/review`, {}, { skipRetry: true }),
+  resolveRecapChange: async (id, changeId, revision, approve) => {
+    const result = await api.patch(`/meeting-summary/${id}/review/${changeId}`, { revision, approve }, { skipRetry: true })
+    if (approve) {
+      invalidateActionItemViews()
+      cache.invalidate('/action-items')
+      cache.invalidate('/tasks')
+    }
+    return result
+  },
 
   // Summary templates per meeting type
   summaryTemplates: () => api.get('/meeting-summary/templates'),

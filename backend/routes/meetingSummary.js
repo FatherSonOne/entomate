@@ -8,6 +8,7 @@
 
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
+const { z } = require('zod');
 const { supabase } = require('../config/supabase');
 const ai = require('../config/ai');
 const { authenticate } = require('../middleware/auth');
@@ -16,6 +17,9 @@ const { attachOrgIds } = require('../utils/orgContext');
 const summaryTemplates = require('../services/summaryTemplates');
 const { loadProfile, profileGuidance } = require('../services/meetingIntelligenceProfile');
 const transcriptMoments = require('../services/transcriptMoments');
+const recapReview = require('../services/recapReview');
+const { NotesError } = require('../services/meetingNotesService');
+const { meterAiForOrg } = require('../services/aiUsage');
 
 const router = express.Router();
 router.use(attachOrgIds); // org-owned tables below are limited to req.orgIds (audit finding 3)
@@ -27,6 +31,48 @@ router.use(attachOrgIds); // org-owned tables below are limited to req.orgIds (a
 router.get('/templates', authenticate, (req, res) => {
   res.json({ success: true, templates: summaryTemplates.listTemplates() });
 });
+
+function reviewRoute(action) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      await action(req, res);
+    } catch (error) {
+      if (error instanceof NotesError) return res.status(error.status).json({ error: error.message });
+      log.error('[MeetingSummary] Recap review failed', { code: error.code });
+      res.status(500).json({ error: 'The recap review could not be saved or loaded.' });
+    }
+  };
+}
+
+router.get('/:id/review', authenticate, reviewRoute(async (req, res) => {
+  const context = await recapReview.loadRecapContext(req.user.id, req.params.id);
+  res.json({ review: await recapReview.getReview(context.meeting.id, context.revision) });
+}));
+
+router.post('/:id/review', authenticate, reviewRoute(async (req, res) => {
+  const context = await recapReview.loadRecapContext(req.user.id, req.params.id);
+  const saved = await recapReview.getReview(context.meeting.id, context.revision);
+  if (saved) return res.json({ review: saved });
+  if (!ai.isConfigured()) throw new NotesError(503, 'AI is unavailable for recap review.');
+  await meterAiForOrg(context.orgId, res, async () => {
+    const review = await recapReview.generateReview(context);
+    const current = await recapReview.loadRecapContext(req.user.id, req.params.id);
+    if (current.revision !== context.revision) throw new NotesError(409, 'The transcript changed. Generate a fresh preview.');
+    res.json({ review });
+  });
+}));
+
+const recapResolution = z.object({ revision: z.uuid(), approve: z.boolean() }).strict();
+router.patch('/:id/review/:changeId', authenticate, reviewRoute(async (req, res) => {
+  const input = recapResolution.safeParse(req.body);
+  if (!input.success || !z.uuid().safeParse(req.params.changeId).success) {
+    return res.status(400).json({ error: 'Choose a valid recap change.' });
+  }
+  const { revision, approve } = input.data;
+  const review = await recapReview.resolveChange(req.user.id, req.params.id, revision, req.params.changeId, approve);
+  res.json({ review });
+}));
 
 /**
  * POST /api/meeting-summary/:id/regenerate  body: { template? }

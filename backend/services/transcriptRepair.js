@@ -59,6 +59,7 @@ async function applyRepairs(orgId, meetingId, edits) {
   const original = meeting.transcript_segments;
   const revised = [...original];
   const positions = new Set();
+  const changed = [];
   for (const edit of edits) {
     const { position, expected } = edit ?? {};
     const text = typeof edit?.text === 'string' ? edit.text.trim() : '';
@@ -73,17 +74,20 @@ async function applyRepairs(orgId, meetingId, edits) {
       throw new RecorderError(409, 'That transcript line changed. Reload the meeting and review the line again.');
     }
     revised[position - 1] = { ...line, text, speaker };
+    if (text !== line.text || speaker !== line.speaker) changed.push(position);
   }
   const revision = meeting.meeting_passage_index?.revision;
   const revisions = repairCitationRevisions(meeting.recording_job, original);
   const { buildTranscriptText } = require('./transcriptIngest');
   const transcript = buildTranscriptText(revised.filter(line => typeof line?.text === 'string' && line.text.trim()).map(lineSnapshot));
+  const priorPositions = meeting.recording_job.recapRepairPositions;
   // A filtered update makes the transcript and its citation history one write.
   // https://supabase.com/docs/reference/javascript/update
   let write = supabase.from('meetings').update({
     transcript_segments: revised, transcript, updated_at: new Date().toISOString(),
     recording_job: {
       ...meeting.recording_job,
+      recapRepairPositions: [...new Set([...(Array.isArray(priorPositions) ? priorPositions : []), ...changed])].slice(-120),
       transcriptRepairCitations: {
         signature: anchorSignature(revised),
         revisions: [...new Set(revision ? [...revisions, revision] : revisions)],
@@ -91,10 +95,12 @@ async function applyRepairs(orgId, meetingId, edits) {
     },
   }).eq('id', meetingId).eq('org_id', orgId);
   write = meeting.updated_at ? write.eq('updated_at', meeting.updated_at) : write.is('updated_at', null);
-  const { data, error } = await write.select('transcript_segments,transcript').maybeSingle();
+  const { data, error } = await write.select('transcript_segments,transcript,recording_job').maybeSingle();
   if (error) throw error;
   if (!data) throw new RecorderError(409, 'The meeting changed. Reload it before saving these corrections.');
-  return data;
+  return {
+    ...data, transcript_repair_revisions: repairCitationRevisions(data.recording_job, data.transcript_segments),
+  };
 }
 
 const normalized = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
