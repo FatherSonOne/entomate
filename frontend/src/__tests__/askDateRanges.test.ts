@@ -315,6 +315,37 @@ test.each([
   })
 })
 
+test.each([
+  'at least 2 but fewer than 5 weeks before Security Review vs. up to 5 days after',
+  'AT LEAST two but FEWER THAN five weeks before Security Review versus up to five days after',
+])('includes the lower bound and excludes the upper bound in %s', (question) => {
+  const proposal = proposeComparison(question, 'America/New_York')
+  expect(proposal).toEqual({
+    ranges: EMPTY_RANGES, eventBased: true, milestoneName: 'Security Review',
+    eventWindow: {
+      before: { count: null, unit: 'week', countRange: { min: 2, max: 4 } },
+      after: { count: null, unit: 'day', countRange: { min: 1, max: 5 } },
+    },
+  })
+  for (const counts of [{ before: 2 }, { after: 5 }, { before: 1, after: 5 }, { before: 5, after: 5 }, { before: 2, after: 6 }]) {
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, counts)).toEqual(EMPTY_RANGES)
+  }
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 2, after: 5 })).toEqual({
+    previous: { startDate: '2026-07-01', endDate: '2026-07-14' },
+    current: { startDate: '2026-07-16', endDate: '2026-07-20' },
+  })
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 4, after: 5 }).previous)
+    .toEqual({ startDate: '2026-06-17', endDate: '2026-07-14' })
+})
+
+test('keeps the inclusive bound unselected when it is the only eligible count', () => {
+  const proposal = proposeComparison('a week before Security Review vs. at least 4 but fewer than 5 days after', 'America/New_York')
+  expect(proposal?.eventWindow).toMatchObject({ after: { count: null, unit: 'day', countRange: { min: 4, max: 4 } } })
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow)).toEqual(EMPTY_RANGES)
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { after: 4 }).current)
+    .toEqual({ startDate: '2026-07-16', endDate: '2026-07-19' })
+})
+
 test('keeps the only eligible count unselected when both limits apply after a milestone', () => {
   const proposal = proposeComparison('a week before Security Review vs. more than 0 but fewer than 2 days after', 'America/New_York')
   expect(proposal?.eventWindow).toMatchObject({ after: { count: null, unit: 'day', countRange: { min: 1, max: 1 } } })
@@ -381,6 +412,7 @@ test.each(['0 days before Security Review vs. 7 days after',
   'more than 4 but fewer than 2 weeks before Security Review vs. up to 5 days after',
   'more than 2 but fewer than 5.5 weeks before Security Review vs. up to 5 days after',
   'more than 2 but fewer than 9007199254740992 weeks before Security Review vs. up to 5 days after',
+  'at least 5 but fewer than 5 weeks before Security Review vs. up to 5 days after',
   'a weeks before Security Review vs. a month after',
   'a week before Security Review vs. a months after',
 ])('requires a correction for %s', (question) => {
