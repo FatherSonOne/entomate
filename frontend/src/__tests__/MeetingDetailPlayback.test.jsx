@@ -322,9 +322,13 @@ describe('a pressed timecode plays the recording', () => {
     { label: 'manual milestone with an inclusive upper count limit', question: 'more than 2 but up to 5 weeks before Security Review vs. up to 5 days after',
       comparing: true, custom: true, typed: true, relative: 'inclusive-upper-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
     { label: 'selected milestone with reversed count limits', question: 'up to 5 but at least 2 weeks before Security Review vs. up to 5 days after',
-      comparing: true, custom: true, typed: true, relative: 'reversed-count-limits-milestone-window', named: true, coverageName: 'Date range coverage' },
+      comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, coverageName: 'Date range coverage' },
     { label: 'manual milestone with reversed count limits', question: 'up to 5 but at least 2 weeks before Security Review vs. up to 5 days after',
-      comparing: true, custom: true, typed: true, relative: 'reversed-count-limits-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
+      comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
+    { label: 'selected milestone with count limits joined by and', question: 'at least 2 and up to 5 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, coverageName: 'Date range coverage' },
+    { label: 'manual milestone with count limits joined by and', question: 'at least 2 and up to 5 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
   ])('$label restores coverage and the exact Before and After links without a second Ask request', async ({ question, comparing, custom, typed, corrected, relative, manual, named, coverageName }) => {
     const relativeCase = {
       days: {
@@ -545,7 +549,7 @@ describe('a pressed timecode plays the recording', () => {
         currentLabel: manual ? /Jul 16\D+19, 2026/ : /Jul 16\D+20, 2026/,
         message: (manual ? '3 weeks before and 4 days after' : '5 weeks before and 5 days after') + '. Both exclude the milestone date.',
       },
-      'reversed-count-limits-milestone-window': {
+      'inclusive-count-limits-milestone-window': {
         beforeMidnight: [10, 24], afterMidnight: [10, 25],
         beforeChoice: manual ? 5 : 2, afterChoice: manual ? 4 : 5,
         beforeOptions: ['2 weeks', '3 weeks', '4 weeks', '5 weeks'],
