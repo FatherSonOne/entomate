@@ -10,6 +10,7 @@ import EcosystemSyncStatus from '../components/EcosystemSyncStatus'
 import MeetingNotesPanel from '../components/meetings/MeetingNotesPanel'
 import TranscriptPanel, { lineAt } from '../components/meetings/TranscriptPanel'
 import { TranscriptRepair } from '../components/meetings/TranscriptRepair'
+import { RecapReview } from '../components/meetings/RecapReview'
 import { MeetingNavigation, WORKSPACE } from '../components/meetings/MeetingNavigation'
 import { subscribeTrail, trailFor, trailVersion } from '../services/navTrail'
 import TimecodeButton from '../components/meetings/TimecodeButton'
@@ -87,6 +88,8 @@ export default function MeetingDetail() {
   const [focusEventId, setFocusEventId] = useState(null)
   const [repairFocusPosition, setRepairFocusPosition] = useState(null)
   const [repairSelection, setRepairSelection] = useState(null)
+  const [recapRepairVersion, setRecapRepairVersion] = useState(0)
+  const [recapActionVersion, setRecapActionVersion] = useState(0)
   // A pressed playback timecode or recording marker loads the audio and plays from there.
   const playerRef = useRef(null)
   const [playingAtMs, setPlayingAtMs] = useState(null)
@@ -513,6 +516,7 @@ export default function MeetingDetail() {
     && recordingJob.status === 'done' && Boolean(timedSegments?.length)
   const repairSaved = (updated) => {
     setMeeting(prev => prev?.id === id ? { ...prev, ...updated } : prev)
+    setRecapRepairVersion(value => value + 1)
     cache.invalidate(`/meetings/${id}`)
   }
   const reviewBleed = (marker, speaker) => {
@@ -820,6 +824,17 @@ export default function MeetingDetail() {
         )}
       </div>
 
+      {currentMeeting && meeting.recording_job?.transcriptRepairCitations && meeting.created_by === liveRoomHostId && (
+        <RecapReview key={`recap-review:${id}:${recapRepairVersion}`} meetingId={id}
+          onSource={line => {
+            jumpToTranscript(line.atMs, false, line.eventId, line.position)
+            setTab('room')
+          }}
+          onApproved={kind => {
+            if (kind === 'action') setRecapActionVersion(value => value + 1)
+            void refreshMeeting()
+          }} />
+      )}
       {sharedClipId && (!keptRecording || recordingJob?.roomCapture !== 'daily') && (
         <p className="bs-mut" role="status">This clip is unavailable.</p>
       )}
@@ -862,7 +877,7 @@ export default function MeetingDetail() {
         </div>
       )}
       {meeting.action_items_require_approval && transcriptSegments && meeting.created_by === liveRoomHostId && (
-        <LiveMeetingInsights key={meeting.id} roomId={meeting.id}
+        <LiveMeetingInsights key={`live-insights:${meeting.id}:${recapActionVersion}`} roomId={meeting.id}
           onSource={line => jumpToTranscript(line.atMs, false, line.id)} onTask={refreshMeeting} />
       )}
       {showTape && (

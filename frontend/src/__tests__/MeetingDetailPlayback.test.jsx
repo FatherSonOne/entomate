@@ -1,16 +1,16 @@
 import React from 'react'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 
-const api = vi.hoisted(() => ({ get: vi.fn(), regenerateSummary: vi.fn(async () => ({})), carryForward: vi.fn(() => Promise.resolve(null)) }))
+const api = vi.hoisted(() => ({ get: vi.fn(), regenerateSummary: vi.fn(async () => ({})), carryForward: vi.fn(() => Promise.resolve(null)), recapReview: vi.fn(async () => ({ review: null })) }))
 const search = vi.hoisted(() => ({ ask: vi.fn(), askStream: vi.fn(), getHistory: async () => ({ history: [] }) }))
 const listLaunchMilestones = vi.hoisted(() => vi.fn())
 const findMilestones = vi.hoisted(() => vi.fn())
 const player = vi.hoisted(() => ({ ready: false, playFrom: vi.fn(), cueAt: vi.fn() }))
 const reports = vi.hoisted(() => ({ downloadMeetingDocument: vi.fn(async () => {}) }))
 const recordings = vi.hoisted(() => ({ rebuildTranscript: vi.fn() }))
-vi.mock('../services/api', () => ({ default: { get: async () => ({ notes: [] }) }, meetingsApi: api, recordingsApi: recordings, integrationsApi: {}, calendarApi: {}, reportsApi: reports, searchApi: search, projectsApi: { listLaunchMilestones, findMilestones } }))
+vi.mock('../services/api', () => ({ default: { get: async () => ({ notes: [] }) }, meetingsApi: api, recordingsApi: recordings, integrationsApi: {}, calendarApi: {}, reportsApi: reports, searchApi: search, projectsApi: { listLaunchMilestones, findMilestones }, liveRoomsApi: { insights: async () => ({ summary: [], decisions: [], actions: [] }) } }))
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'playback-user' } }) }))
 vi.mock('../contexts/OrgContext', () => ({ useOrgSafe: () => ({ org: { id: 'playback-org' } }) }))
 vi.mock('../components/vc/ToastProvider', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
@@ -91,6 +91,27 @@ describe('a pressed timecode plays the recording', () => {
     renderPage({ status: 'done', audioKept: true, durationMs: 60_000 })
     fireEvent.click(await screen.findByRole('button', { name: /^Play from 0:22: Ship/ }))
     expect(player.playFrom).toHaveBeenCalledTimes(1)
+  })
+
+  test('keeps one review panel mounted beside native room insights when switching tabs', async () => {
+    api.get.mockResolvedValue({
+      ...MEETING, created_by: 'host', action_items_require_approval: true,
+      recording_job: { source: 'room', roomCapture: 'daily', status: 'done',
+        transcriptRepairCitations: { revisions: [] } },
+    })
+    render(
+      <MemoryRouter initialEntries={['/meetings/m1']}>
+        <Routes><Route element={<Outlet context={{ liveRoomHostId: 'host' }} />}>
+          <Route path="/meetings/:id" element={<MeetingDetail />} />
+        </Route></Routes>
+      </MemoryRouter>,
+    )
+    const review = await screen.findByRole('button', { name: 'Review recap changes' })
+    await waitFor(() => expect(review).toBeEnabled())
+    const transcriptTab = screen.getByRole('tab', { name: 'Transcript & recording' })
+    fireEvent.click(transcriptTab)
+    expect(screen.getAllByRole('button', { name: 'Review recap changes' })).toEqual([review])
+    expect(screen.getAllByRole('region', { name: 'Live meeting insights' })).toHaveLength(1)
   })
 
   test('a decision mark in the Slate player plays from it too', async () => {
