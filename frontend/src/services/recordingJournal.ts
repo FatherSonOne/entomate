@@ -1,4 +1,4 @@
-import type { AudioTracks, IsolatedAudioTrack, RecordingGaps, RecordingTrack, TrackCoverage } from './recordingAudioTracks'
+import type { AudioTracks, IsolatedAudioTrack, RecordingAudioNotes, RecordingTrack, TrackCoverage } from './recordingAudioTracks'
 
 export interface RecordingPiece {
   seq: number
@@ -7,7 +7,7 @@ export interface RecordingPiece {
   track?: IsolatedAudioTrack
 }
 
-export interface SavedRecording extends Partial<RecordingGaps> {
+export interface SavedRecording extends RecordingAudioNotes {
   id: string
   userId: string
   title: string
@@ -133,12 +133,12 @@ export const recordingJournal = {
       }
     })
   },
-  saveGaps(id: string, gaps: RecordingGaps): Promise<void> {
+  saveAudioNotes(id: string, notes: RecordingAudioNotes): Promise<void> {
     return transact(['recordings'], 'readwrite', tx => {
       const sessions = tx.objectStore('recordings')
       const request = sessions.get(id)
       request.onsuccess = () => {
-        if (request.result) sessions.put({ ...request.result, ...gaps })
+        if (request.result) sessions.put({ ...request.result, ...notes })
       }
     })
   },

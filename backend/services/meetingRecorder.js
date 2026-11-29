@@ -562,12 +562,24 @@ function recordingAudioGaps(gaps, durationMs) {
   return interruptions;
 }
 
+function recordingEchoRanges(ranges, durationMs) {
+  const echoes = [];
+  for (const range of Array.isArray(ranges) ? ranges.slice(0, 128) : []) {
+    const startMs = range?.startMs;
+    const endMs = range?.endMs;
+    if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || startMs < 0 || endMs <= startMs || startMs >= durationMs) continue;
+    if (startMs < (echoes.at(-1)?.endMs ?? 0)) continue;
+    echoes.push({ startMs, endMs: Math.min(endMs, durationMs) });
+  }
+  return echoes;
+}
+
 /**
  * Close the recording and start transcribing it in the background.
  * @param {{ pieces?: number, salvage?: boolean }} opts  `pieces`: how many the browser
  *   recorded. `salvage`: the browser closed mid-recording; transcribe what was saved.
  */
-async function finishRecording({ meetingId, pieces, salvage = false, micAudioGaps, tabAudioGaps, now = Date.now() }) {
+async function finishRecording({ meetingId, pieces, salvage = false, micAudioGaps, tabAudioGaps, echoRanges, now = Date.now() }) {
   if (!salvage && (!Number.isInteger(pieces) || pieces < 1 || pieces > MAX_PIECES)) throw new RecorderError(400, 'Nothing was recorded.');
   const meeting = await loadMeeting(meetingId);
   const job = meeting?.recording_job;
@@ -595,12 +607,14 @@ async function finishRecording({ meetingId, pieces, salvage = false, micAudioGap
   const mixed = saved.filter(piece => piece.seq < pieces);
   const durationMs = mixed.reduce((sum, piece) => sum + piece.durationMs, 0);
   const finishedAt = new Date(now).toISOString();
+  const echoes = !salvage && job.mode === 'tab' ? recordingEchoRanges(echoRanges, durationMs) : [];
+  const echoNotes = echoes.length ? { echoRanges: echoes } : {};
   // Recorded beside the bot: the bot writes the minutes, and this audio waits as a
   // backup, transcribed only if the bot cannot deliver (botCouldNotDeliver).
   if (job.botSessionId) {
     const handOff = await botHandOff(meetingId, job.botSessionId, now);
     if (handOff !== 'record') {
-      await setJob(meeting, { status: handOff, pieces, durationMs, finishedAt, error: null, stage: null, stageAt: null });
+      await setJob(meeting, { ...echoNotes, status: handOff, pieces, durationMs, finishedAt, error: null, stage: null, stageAt: null });
       return { status: handOff };
     }
   }
@@ -610,6 +624,7 @@ async function finishRecording({ meetingId, pieces, salvage = false, micAudioGap
   await setJob(meeting, {
     ...(micGaps.length ? { micAudioGaps: micGaps } : {}),
     ...(tabGaps.length ? { tabAudioGaps: tabGaps } : {}),
+    ...echoNotes,
     status: 'transcribing', source: 'browser', pieces, durationMs, finishedAt, error: null, stage: null, stageAt: null,
     ...(audioTracks ? { audioTracks } : {}),
   });

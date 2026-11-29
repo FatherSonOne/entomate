@@ -187,6 +187,10 @@
   outline-offset: -2px;
 }
 
+.bs-recording-echo-lane button {
+  color: var(--semantic-warning, #b65a10);
+}
+
 .bs-recording-speakers {
   display: flex;
   flex-wrap: wrap;

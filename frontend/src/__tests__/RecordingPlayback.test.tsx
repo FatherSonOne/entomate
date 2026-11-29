@@ -375,6 +375,29 @@ describe('RecordingPlayer', () => {
     }
   })
 
+  test('echo markers play the selected recording at the exact recorded timestamp', async () => {
+    api.playback.mockImplementation((_id, track) => Promise.resolve({
+      url: `https://signed.test/${track ?? 'combined'}`, durationMs: 60_000,
+    }))
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    try {
+      render(<RecordingPlayer meetingId={MEETING} durationMs={60_000} audioTracks={{ mic: { pieces: 2, durationMs: 60_000 } }}
+        echoRanges={[{ startMs: 7240, endMs: 11_550 }]} />)
+      const marker = screen.getByRole('button', { name: 'Possible speaker echo from 0:07 to 0:11. Play from here.' })
+      fireEvent.click(marker)
+      const audio = await screen.findByTestId('recording-player') as HTMLAudioElement
+      expect(audio.src).toBe('https://signed.test/combined')
+      Object.defineProperty(audio, 'duration', { configurable: true, value: 60 })
+      fireEvent.loadedMetadata(audio)
+      expect(audio.currentTime).toBe(7.24)
+      expect(play).toHaveBeenCalledOnce()
+    } finally {
+      play.mockRestore()
+      pause.mockRestore()
+    }
+  })
+
   test('downloads nothing until asked, then seeks with the Slate slider without starting playback', async () => {
     const onTime = vi.fn()
     render(<RecordingPlayer meetingId={MEETING} durationMs={754_000} onTime={onTime} />)

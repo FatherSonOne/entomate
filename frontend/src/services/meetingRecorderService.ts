@@ -8,7 +8,7 @@
  */
 
 import { meetingsApi, recordingsApi } from './api'
-import { ISOLATED_AUDIO_TRACKS, readRecordingGaps, roomParticipantTracks, type AudioGap, type AudioTracks, type IsolatedAudioTrack, type PlaybackTrack, type RecordingGaps, type TrackCoverage } from './recordingAudioTracks'
+import { ISOLATED_AUDIO_TRACKS, readEchoRanges, readRecordingGaps, roomParticipantTracks, type AudioGap, type AudioTracks, type EchoRange, type IsolatedAudioTrack, type PlaybackTrack, type RecordingAudioNotes, type TrackCoverage } from './recordingAudioTracks'
 import { lockRecording, recordingJournal, type RecordingPiece } from './recordingJournal'
 import cache from './apiCache'
 
@@ -46,6 +46,7 @@ export interface RecordingJob {
   durationMs: number
   audioTracks?: AudioTracks
   audioGaps?: AudioGap[]
+  echoRanges?: EchoRange[]
   roomOffsetMs?: number
   roomCapture?: 'daily'
   cloudStage?: string
@@ -100,6 +101,8 @@ export function toRecordingJob(raw: unknown): RecordingJob | null {
   const status = STATUSES.find((s) => s === r.status)
   if (!status) return null
   const audioGaps = readRecordingGaps(r, typeof r.durationMs === 'number' ? r.durationMs : 0)
+  const echoRanges = r.mode === 'tab' && typeof r.durationMs === 'number' && Number.isFinite(r.durationMs)
+    ? readEchoRanges(r.echoRanges, r.durationMs) : []
   const progress = r.transcriptRebuildProgress as Partial<TranscriptRebuildProgress> | null | undefined
   const validProgress = progress && (progress.stage === 'transcribing' || progress.stage === 'saving')
     && typeof progress.totalMs === 'number' && Number.isFinite(progress.totalMs) && progress.totalMs >= 0
@@ -132,6 +135,7 @@ export function toRecordingJob(raw: unknown): RecordingJob | null {
       startedBy: typeof r.startedBy === 'string' ? r.startedBy : undefined,
     } : {}),
     ...(audioGaps.length ? { audioGaps } : {}),
+    ...(echoRanges.length ? { echoRanges } : {}),
   }
 }
 
@@ -367,10 +371,10 @@ export async function startRecording(input: StartInput): Promise<{ meetingId: st
   }
 }
 
-export async function finishRecording(meetingId: string, pieces: number, gaps?: RecordingGaps): Promise<RecordingCoverage | undefined> {
+export async function finishRecording(meetingId: string, pieces: number, notes?: RecordingAudioNotes): Promise<RecordingCoverage | undefined> {
   try {
-    const response = (gaps?.micAudioGaps?.length || gaps?.tabAudioGaps?.length
-      ? await recordingsApi.finish(meetingId, pieces, gaps) : await recordingsApi.finish(meetingId, pieces)) as unknown as RecordingCoverage | undefined
+    const response = (notes?.micAudioGaps?.length || notes?.tabAudioGaps?.length || notes?.echoRanges?.length
+      ? await recordingsApi.finish(meetingId, pieces, notes) : await recordingsApi.finish(meetingId, pieces)) as unknown as RecordingCoverage | undefined
     cache.invalidate('/meetings')
     return typeof response?.durationMs === 'number' ? response : undefined
   } catch (err) {
@@ -441,8 +445,8 @@ export async function recoverRecording(
       await uploadMissing(mix)
       const uploaded = await Promise.allSettled(sides.map(uploadMissing))
       for (const result of uploaded) if (result.status === 'rejected') throw result.reason
-      const { micAudioGaps, tabAudioGaps } = saved.recording
-      const finished = await finishRecording(id, count, { micAudioGaps, tabAudioGaps })
+      const { micAudioGaps, tabAudioGaps, echoRanges } = saved.recording
+      const finished = await finishRecording(id, count, { micAudioGaps, tabAudioGaps, echoRanges })
       if (finished) progress = receivedRecordingTracks(finished)
     } else if (typeof cloud.durationMs === 'number') {
       progress = receivedRecordingTracks(cloud)
