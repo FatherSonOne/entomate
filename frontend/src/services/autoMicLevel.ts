@@ -4,7 +4,7 @@ export function supportsAutoMicLevel(): boolean {
   return typeof AudioWorkletNode === 'function'
 }
 
-export async function createAutoMicLevel(context: AudioContext): Promise<AudioWorkletNode> {
+export async function createAutoMicLevel(context: BaseAudioContext): Promise<AudioWorkletNode> {
   if (!supportsAutoMicLevel() || !context.audioWorklet) {
     throw new Error('Auto mic level is unavailable in this browser.')
   }

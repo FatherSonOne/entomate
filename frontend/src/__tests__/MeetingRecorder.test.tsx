@@ -23,6 +23,13 @@ vi.mock('../components/EntoAssistant/EntoAIProactiveChecker', () => ({ default: 
 vi.mock('../components/bot/MissedBotAlert', () => ({ default: () => null }))
 vi.mock('../components/bot/useBotDebriefWatch', () => ({ default: () => {} }))
 vi.mock('../components/CommandPalette', () => ({ default: () => null }))
+vi.mock('../services/strongNoise', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/strongNoise')>(),
+  createStrongNoise: vi.fn(async () => new FakeAudioWorkletNode()),
+}))
+vi.mock('../services/strongNoisePreview', () => ({
+  compareStrongNoise: vi.fn(async () => ({ before: new Blob(['before']), after: new Blob(['after']) })),
+}))
 
 import MeetingRecorder from '../components/meetings/MeetingRecorder'
 import RecordingStatus from '../components/meetings/RecordingStatus'
@@ -30,6 +37,8 @@ import Layout from '../components/Layout'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { installChunkReload } from '../services/chunkReload'
 import { measureMicCheck } from '../services/recordingMicrophone'
+import { createStrongNoise } from '../services/strongNoise'
+import { compareStrongNoise } from '../services/strongNoisePreview'
 import {
   PieceUploader,
   canRetry,
@@ -195,10 +204,12 @@ class FakeRecorder {
 }
 class FakeAudioNode extends EventTarget {
   destinations = new Set<unknown>()
+  gain = { value: 1 }
   connect<T>(node: T): T { this.destinations.add(node); return node }
   disconnect(node: unknown): void { this.destinations.delete(node) }
 }
 class FakeAudioWorkletNode extends FakeAudioNode {
+  port = { postMessage: vi.fn() }
   constructor() { super(); worklets.push(this) }
 }
 const worklets: FakeAudioWorkletNode[] = []
@@ -206,6 +217,7 @@ const mediaSources = new Map<FakeTrack, FakeAudioNode>()
 const addWorkletModule = vi.fn(async () => {})
 
 class FakeAudioContext {
+  sampleRate = 48000
   audioWorklet = { addModule: addWorkletModule }
   createMediaStreamDestination(): { stream: FakeStream } { return { stream: new FakeStream([new FakeTrack('audio')]) } }
   createGain(): FakeAudioNode { return new FakeAudioNode() }
@@ -220,6 +232,10 @@ class FakeAudioContext {
   }
   resume(): Promise<void> { return Promise.resolve() }
   close(): Promise<void> { return Promise.resolve() }
+}
+
+function routedNode(source: FakeAudioNode): FakeAudioNode {
+  return Array.from(source.destinations).find((node): node is FakeAudioNode => node instanceof FakeAudioNode)!
 }
 
 const getUserMedia = vi.fn()
@@ -556,6 +572,45 @@ describe('MeetingRecorder', () => {
     }
   })
 
+  test('Strong noise reduction compares two versions of a single local mic check', async () => {
+    const mic = new FakeTrack('audio')
+    mic.settings.noiseSuppression = true
+    getUserMedia.mockResolvedValueOnce(new FakeStream([mic]))
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    const createObjectURL = vi.fn().mockReturnValueOnce('blob:before').mockReturnValueOnce('blob:after')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }))
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.useFakeTimers()
+    try {
+      renderRecorder()
+      fireEvent.change(screen.getByRole('combobox', { name: 'Microphone mode' }), { target: { value: 'strong-noise-reduction' } })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run five-second mic check/i })) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      expect(getUserMedia).toHaveBeenCalledOnce()
+      expect(recorders[0]?.mimeType).toBe('audio/webm;codecs=pcm')
+      expect(compareStrongNoise).toHaveBeenCalledOnce()
+      expect(api.start).not.toHaveBeenCalled()
+      expect(screen.getByText(/mic check ready.*strong noise reduction/i)).toBeInTheDocument()
+      const audio = screen.getByLabelText('Mic check playback') as HTMLAudioElement
+      const compare = within(screen.getByRole('group', { name: 'Compare noise reduction' }))
+      expect(audio).toHaveAttribute('src', 'blob:after')
+      audio.currentTime = 2
+      fireEvent.click(compare.getByRole('button', { name: 'Before' }))
+      expect(audio).toHaveAttribute('src', 'blob:before')
+      audio.currentTime = 0
+      fireEvent.loadedMetadata(audio)
+      expect(audio.currentTime).toBe(2)
+      expect(compare.getByRole('button', { name: 'Before' })).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.change(screen.getByRole('combobox', { name: 'Microphone mode' }), { target: { value: 'original' } })
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:before')
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:after')
+    } finally {
+      pause.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   test('live mode changes from the pop-out stay on the mic and carry through to a replacement device', async () => {
     const first = new FakeTrack('audio')
     first.settings = { deviceId: 'mic-a', noiseSuppression: true }
@@ -636,7 +691,8 @@ describe('MeetingRecorder', () => {
       expect(addWorkletModule).not.toHaveBeenCalled()
       const micNode = mediaSources.get(mic)!
       const tabNode = mediaSources.get(tab)!
-      const bus = Array.from(micNode.destinations).find((node): node is FakeAudioNode => node instanceof FakeAudioNode)!
+      const levelInput = routedNode(routedNode(micNode))
+      const bus = routedNode(levelInput)
       expect(Array.from(bus.destinations, node => (node as { stream: FakeStream }).stream)).toEqual([
         recorders[0]?.stream, recorders[1]?.stream,
       ])
@@ -648,13 +704,13 @@ describe('MeetingRecorder', () => {
       fireEvent.click(toggle)
       await waitFor(() => expect(toggle).toBeChecked())
       const level = worklets[0]!
-      expect(micNode.destinations.has(bus)).toBe(false)
-      expect(micNode.destinations.has(level)).toBe(true)
+      expect(levelInput.destinations.has(bus)).toBe(false)
+      expect(levelInput.destinations.has(level)).toBe(true)
       expect(level.destinations.has(bus)).toBe(true)
       expect(screen.getByRole('checkbox', { name: 'Auto mic level' })).toBeChecked()
       fireEvent.click(toggle)
       await waitFor(() => expect(toggle).not.toBeChecked())
-      expect(micNode.destinations.has(bus)).toBe(true)
+      expect(levelInput.destinations.has(bus)).toBe(true)
       fireEvent.click(toggle)
       await waitFor(() => expect(toggle).toBeChecked())
       expect(addWorkletModule).toHaveBeenCalledOnce()
@@ -663,16 +719,16 @@ describe('MeetingRecorder', () => {
       fireEvent.change(mode, { target: { value: 'original' } })
       await waitFor(() => expect(mode).toHaveValue('original'))
       expect(pop.queryByRole('checkbox', { name: 'Auto mic level' })).toBeNull()
-      expect(micNode.destinations.has(bus)).toBe(true)
-      expect(micNode.destinations.has(level)).toBe(false)
+      expect(levelInput.destinations.has(bus)).toBe(true)
+      expect(levelInput.destinations.has(level)).toBe(false)
 
       fireEvent.change(mode, { target: { value: 'noise-reduction' } })
       expect(await pop.findByRole('checkbox', { name: 'Auto mic level', checked: true })).toBeInTheDocument()
-      expect(micNode.destinations.has(level)).toBe(true)
+      expect(levelInput.destinations.has(level)).toBe(true)
       act(() => { level.dispatchEvent(new Event('processorerror')) })
       expect(pop.getByText(/auto mic level stopped.*recording continues/i)).toBeInTheDocument()
       expect(pop.getByRole('checkbox', { name: 'Auto mic level' })).not.toBeChecked()
-      expect(micNode.destinations.has(bus)).toBe(true)
+      expect(levelInput.destinations.has(bus)).toBe(true)
       expect(Array.from(tabNode.destinations)).toEqual(tabConnections)
       expect(getUserMedia).toHaveBeenCalledOnce()
       expect(getDisplayMedia).toHaveBeenCalledOnce()
@@ -694,7 +750,90 @@ describe('MeetingRecorder', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
     await screen.findByRole('button', { name: 'Stop recording' })
     expect(screen.getByRole('checkbox', { name: 'Auto mic level' })).toBeChecked()
-    expect(mediaSources.get(mic)?.destinations.has(worklets[0])).toBe(true)
+    expect(routedNode(routedNode(mediaSources.get(mic)!)).destinations.has(worklets[0])).toBe(true)
+    expect(recorders[0]?.state).toBe('recording')
+  })
+
+  test('switches Strong noise reduction from the pop-out without reacquiring mic or tab audio', async () => {
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    const mic = new FakeTrack('audio')
+    mic.settings.noiseSuppression = true
+    const tab = new FakeTrack('audio')
+    const constraints = vi.spyOn(mic, 'applyConstraints')
+    getUserMedia.mockResolvedValueOnce(new FakeStream([mic]))
+    getDisplayMedia.mockResolvedValueOnce(new FakeStream([new FakeTrack('video'), tab]))
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const popDoc = frame.contentDocument!
+    const open = vi.spyOn(window, 'open').mockReturnValue({
+      document: popDoc, addEventListener: vi.fn(), close: vi.fn(), focus: vi.fn(),
+    } as unknown as Window)
+    try {
+      renderRecorder()
+      fireEvent.click(screen.getByRole('radio', { name: /browser tab/i }))
+      fireEvent.click(screen.getByRole('checkbox', { name: /save separate mic and tab tracks/i }))
+      fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+      await screen.findByRole('button', { name: 'Stop recording' })
+      const input = routedNode(mediaSources.get(mic)!)
+      const levelInput = routedNode(input)
+      const output = routedNode(levelInput)
+      fireEvent.click(screen.getByRole('button', { name: /pop out/i }))
+      const pop = within(popDoc.body)
+      const mode = await pop.findByRole('combobox', { name: 'Microphone mode' })
+      const tabNode = mediaSources.get(tab)!
+      const tabConnections = [...tabNode.destinations]
+      fireEvent.change(mode, { target: { value: 'strong-noise-reduction' } })
+      await waitFor(() => expect(mode).toHaveValue('strong-noise-reduction'))
+      const suppression = worklets[0]!
+      expect(input.destinations.has(suppression)).toBe(true)
+      expect(suppression.destinations.has(levelInput)).toBe(true)
+      fireEvent.click(pop.getByRole('checkbox', { name: 'Auto mic level' }))
+      await waitFor(() => expect(pop.getByRole('checkbox', { name: 'Auto mic level' })).toBeChecked())
+      expect(levelInput.destinations.has(worklets[1])).toBe(true)
+      fireEvent.click(pop.getByRole('button', { name: 'Mute mic' }))
+      expect(output.gain.value).toBe(0)
+      fireEvent.click(pop.getByRole('button', { name: 'Unmute mic' }))
+      expect(output.gain.value).toBe(1)
+
+      fireEvent.change(mode, { target: { value: 'noise-reduction' } })
+      await waitFor(() => expect(mode).toHaveValue('noise-reduction'))
+      expect(input.destinations.has(levelInput)).toBe(true)
+      expect(input.destinations.has(suppression)).toBe(false)
+      fireEvent.change(mode, { target: { value: 'strong-noise-reduction' } })
+      await waitFor(() => expect(mode).toHaveValue('strong-noise-reduction'))
+      expect(createStrongNoise).toHaveBeenCalledOnce()
+      expect(suppression.port.postMessage).toHaveBeenCalledTimes(2)
+      act(() => { suppression.dispatchEvent(new Event('processorerror')) })
+      expect(mode).toHaveValue('noise-reduction')
+      expect(pop.getByText(/strong noise reduction is unavailable.*still recording/i)).toBeInTheDocument()
+      expect(input.destinations.has(levelInput)).toBe(true)
+      expect([...tabNode.destinations]).toEqual(tabConnections)
+      expect(constraints).not.toHaveBeenCalled()
+      expect(getDisplayMedia).toHaveBeenCalledOnce()
+      expect(getUserMedia).toHaveBeenCalledOnce()
+      expect(recorders.slice(0, 3).map(recorder => recorder.state)).toEqual(['recording', 'recording', 'recording'])
+    } finally {
+      open.mockRestore()
+      frame.remove()
+    }
+  })
+
+  test.each([true, false])('starts the recorder when Strong noise reduction availability is %s', async available => {
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    const mic = new FakeTrack('audio')
+    mic.settings.noiseSuppression = true
+    getUserMedia.mockResolvedValueOnce(new FakeStream([mic]))
+    if (!available) vi.mocked(createStrongNoise).mockRejectedValueOnce(new Error('Could not load RNNoise'))
+    renderRecorder()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Microphone mode' }), { target: { value: 'strong-noise-reduction' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+    await screen.findByRole('button', { name: 'Stop recording' })
+    expect(screen.getByRole('combobox', { name: 'Microphone mode' })).toHaveValue(
+      available ? 'strong-noise-reduction' : 'noise-reduction',
+    )
+    expect(createStrongNoise).toHaveBeenCalledOnce()
     expect(recorders[0]?.state).toBe('recording')
   })
 

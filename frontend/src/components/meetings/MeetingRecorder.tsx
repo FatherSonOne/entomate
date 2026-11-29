@@ -22,9 +22,11 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { lockRecording, recordingJournal, savedTrackCoverage, type SavedRecording } from '../../services/recordingJournal'
 import { ISOLATED_AUDIO_TRACKS, type IsolatedAudioTrack, type RecordingGaps } from '../../services/recordingAudioTracks'
-import { applyMicMode, MIC_CHECK_LEVELS, MIC_MODES, microphoneConstraints, reportedMicMode, type MicMode } from '../../services/recordingMicrophone'
+import { applyMicMode, MIC_CHECK_LEVELS, MIC_MODES, microphoneConstraints, nativeMicMode, reportedMicMode, type MicMode } from '../../services/recordingMicrophone'
 import { createAutoMicLevel, supportsAutoMicLevel } from '../../services/autoMicLevel'
+import { createStrongNoise, STRONG_NOISE_SAMPLE_RATE, supportsStrongNoise } from '../../services/strongNoise'
 import { useMicCheck } from './useMicCheck'
+import MicCheckPlayer from './MicCheckPlayer'
 import { TrackSaveStatus, type TrackSaveStates } from './TrackSaveStatus'
 import { AlertTriangle, Bot, Camera, Download, ExternalLink, Loader2, Mic, MonitorUp, Pause, Play, Square, Trash2 } from 'lucide-react'
 import { canPip, dressWindow } from '../bot/BotLive'
@@ -83,9 +85,7 @@ interface Capture {
   unwatch: Partial<Record<IsolatedAudioTrack, () => void>>
   inputs: Partial<Record<IsolatedAudioTrack, AudioInput>>
   mix: MediaStreamAudioDestinationNode
-  micBus?: GainNode
-  micLevel?: AudioWorkletNode
-  micLevelActive: boolean
+  micPath?: { strong: MicStage; level: MicStage }
   videoRecorder: MediaRecorder | null
   videoChunks: Blob[]
   preview: MediaStream | null
@@ -107,13 +107,45 @@ interface SourceTrackCapture {
   failed: boolean
 }
 
-function routeMicLevel(capture: Capture, enabled: boolean): void {
-  const input = capture.inputs.mic?.node
-  const { micBus, micLevel } = capture
-  if (!input || !micBus || !micLevel || capture.micLevelActive === enabled) return
-  input.connect(enabled ? micLevel : micBus)
-  input.disconnect(enabled ? micBus : micLevel)
-  capture.micLevelActive = enabled
+interface MicStage {
+  input: GainNode
+  output: GainNode
+  processor?: AudioWorkletNode
+  active: boolean
+}
+
+function routeMicStage(stage: MicStage, enabled: boolean): void {
+  const { input, output, processor } = stage
+  if (!processor || stage.active === enabled) return
+  if (enabled) {
+    processor.connect(output)
+    input.connect(processor)
+    input.disconnect(output)
+  } else {
+    input.connect(output)
+    input.disconnect(processor)
+    processor.disconnect(output)
+  }
+  stage.active = enabled
+}
+
+function createMicPath(context: AudioContext) {
+  const input = context.createGain()
+  const level = context.createGain()
+  const output = context.createGain()
+  input.connect(level).connect(output)
+  return {
+    strong: { input, output: level, active: false },
+    level: { input: level, output, active: false },
+  }
+}
+
+function recordingContext(): AudioContext {
+  try {
+    return new AudioContext({ sampleRate: STRONG_NOISE_SAMPLE_RATE })
+  } catch {
+    return new AudioContext()
+  }
 }
 
 const MODE_OPTIONS: Array<{ mode: RecorderMode; label: string; hint: string; Icon: typeof Mic }> = [
@@ -130,9 +162,10 @@ const BUTTON = 'vbtn min-h-10 justify-center focus:outline-none focus-visible:ri
 const PRIMARY = `${BUTTON} vbtn-primary`
 const SECONDARY = `${BUTTON} vbtn-ghost`
 
-function MicModeSelect({ value, disabled, onChange }: {
+function MicModeSelect({ value, disabled, strongAvailable = supportsStrongNoise(), onChange }: {
   value: MicMode | null
   disabled?: boolean
+  strongAvailable?: boolean
   onChange: (mode: MicMode) => void
 }) {
   return (
@@ -140,10 +173,11 @@ function MicModeSelect({ value, disabled, onChange }: {
       Microphone mode
       <select className={INPUT} value={value ?? ''} disabled={disabled} onChange={event => {
         const choice = event.currentTarget.value
-        if (choice === 'noise-reduction' || choice === 'original') onChange(choice)
+        if (choice === 'noise-reduction' || choice === 'strong-noise-reduction' || choice === 'original') onChange(choice)
       }}>
         <option value="" disabled>Mode not reported</option>
         <option value="noise-reduction">{MIC_MODES['noise-reduction']}</option>
+        <option value="strong-noise-reduction" disabled={!strongAvailable}>{MIC_MODES['strong-noise-reduction']}</option>
         <option value="original">{MIC_MODES.original}</option>
       </select>
     </label>
@@ -559,39 +593,80 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     const track = current?.inputs.mic?.track
     if (!current || !track || stopping.current || track.readyState === 'ended') return
     track.enabled = !track.enabled
+    if (current.micPath) current.micPath.level.output.gain.value = track.enabled ? 1 : 0
     syncGap(current, 'mic')
   }
 
   const syncMicLevel = async (current: Capture, requested: boolean): Promise<void> => {
     const mic = current.inputs.mic
-    const bus = current.micBus
-    if (!mic || !bus) return
+    const stage = current.micPath?.level
+    if (!mic || !stage) return
     if (!requested || reportedMicMode(mic.track) !== 'noise-reduction') {
-      routeMicLevel(current, false)
+      routeMicStage(stage, false)
       return
     }
     const isCurrent = () => capture.current === current && mounted.current && !stopping.current
     try {
-      if (!current.micLevel) {
+      if (!stage.processor) {
         const level = await createAutoMicLevel(current.audioContext)
         if (!isCurrent()) return
-        level.connect(bus)
-        current.micLevel = level
+        stage.processor = level
         level.addEventListener('processorerror', () => {
-          if (!isCurrent() || current.micLevel !== level) return
-          routeMicLevel(current, false)
-          level.disconnect(bus)
-          current.micLevel = undefined
+          if (!isCurrent() || stage.processor !== level) return
+          routeMicStage(stage, false)
+          stage.processor = undefined
           setAutoMicLevel(false)
           setMicLevelNotice('Auto mic level stopped. Recording continues with your microphone.')
         }, { once: true })
       }
-      routeMicLevel(current, true)
+      routeMicStage(stage, true)
     } catch {
       if (!isCurrent()) return
       setAutoMicLevel(false)
       setMicLevelNotice('Auto mic level could not start. Recording continues with your microphone.')
     }
+  }
+
+  const syncStrongNoise = async (current: Capture, requested: boolean): Promise<void> => {
+    const mic = current.inputs.mic
+    const stage = current.micPath?.strong
+    if (!mic || !stage) return
+    if (!requested) {
+      routeMicStage(stage, false)
+      return
+    }
+    const isCurrent = () => capture.current === current && mounted.current && !stopping.current
+    const fallBack = () => {
+      if (!isCurrent()) return
+      routeMicStage(stage, false)
+      stage.processor = undefined
+      const track = current.inputs.mic?.track
+      setMicMode((track && reportedMicMode(track)) ?? 'noise-reduction')
+      setMicNotice('Strong noise reduction is unavailable. Your microphone is still recording.')
+    }
+    if (reportedMicMode(mic.track) !== 'noise-reduction') {
+      fallBack()
+      return
+    }
+    try {
+      if (!stage.processor) {
+        const processor = await createStrongNoise(current.audioContext)
+        if (!isCurrent()) return
+        stage.processor = processor
+        processor.addEventListener('processorerror', () => {
+          if (stage.processor === processor) fallBack()
+        }, { once: true })
+      }
+      if (!stage.active) stage.processor.port.postMessage('reset-buffer')
+      routeMicStage(stage, true)
+    } catch {
+      fallBack()
+    }
+  }
+
+  const syncMicEffects = async (current: Capture, selected: MicMode) => {
+    await syncStrongNoise(current, selected === 'strong-noise-reduction')
+    if (capture.current === current && mounted.current && !stopping.current) await syncMicLevel(current, autoMicLevel)
   }
 
   const toggleLiveMicLevel = async (enabled: boolean): Promise<void> => {
@@ -630,11 +705,12 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     try {
       const mediaDevices = navigator.mediaDevices
       if (kind === 'mic' && nextMode) {
-        const active = await applyMicMode(previous.track, nextMode).catch(() => null)
+        const native = nativeMicMode(nextMode)
+        const active = reportedMicMode(previous.track) === native ? native : await applyMicMode(previous.track, native).catch(() => null)
         if (!currentCapture() || previous.track.readyState !== 'live') return
-        if (active === nextMode) {
+        if (active === native) {
           setMicMode(nextMode)
-          await syncMicLevel(current, autoMicLevel)
+          await syncMicEffects(current, nextMode)
           return
         }
 
@@ -643,7 +719,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
         const previousMode = reportedMicMode(previous.track)
         const deviceId = previous.deviceId
         const choices = previous.track.getCapabilities?.().noiseSuppression
-        if (!previousMode || !deviceId || !choices?.includes(nextMode === 'noise-reduction')) {
+        if (!previousMode || !deviceId || !choices?.includes(native === 'noise-reduction')) {
           throw new Error('Microphone mode unavailable')
         }
         reopeningMic = true
@@ -653,7 +729,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
           replacement = await mediaDevices.getUserMedia({ audio: microphoneConstraints(nextMode, deviceId) })
           if (!currentCapture()) return
           const track = replacement.getAudioTracks()[0]
-          if (!track || track.readyState !== 'live' || reportedMicMode(track) !== nextMode) {
+          if (!track || track.readyState !== 'live' || reportedMicMode(track) !== native) {
             throw new Error('Microphone mode unconfirmed')
           }
         } catch {
@@ -677,9 +753,12 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       }
       if (kind === 'mic') track.enabled = previous.track.enabled
       const node = current.audioContext.createMediaStreamSource(new MediaStream([track]))
-      if (kind === 'mic' && current.micBus) {
-        if (reportedMicMode(track) !== 'noise-reduction') routeMicLevel(current, false)
-        const input = current.micLevelActive && current.micLevel ? current.micLevel : current.micBus
+      if (kind === 'mic' && current.micPath) {
+        if (reportedMicMode(track) !== 'noise-reduction') {
+          routeMicStage(current.micPath.strong, false)
+          routeMicStage(current.micPath.level, false)
+        }
+        const input = current.micPath.strong.input
         node.connect(input)
         previous.node.disconnect(input)
       } else {
@@ -702,7 +781,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       watchInput(current, kind)
       if (restoredMode) setMicNotice('This microphone could not switch modes. Recording continues.')
       if (recoveringMic && !track.muted) setMicNotice(`Microphone reconnected${track.label ? ' · ' + track.label : ''}`)
-      if (kind === 'mic') await syncMicLevel(current, autoMicLevel)
+      if (kind === 'mic') await syncMicEffects(current, nextMode && !restoredMode ? nextMode : micMode)
     } catch (err) {
       if (currentCapture()) {
         if (nextMode) {
@@ -749,18 +828,19 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     }
 
     // Every source (tab sound, microphone) mixed into one track for the transcript.
-    const audioContext = new AudioContext()
+    const audioContext = recordingContext()
     const mix = audioContext.createMediaStreamDestination()
     const saveSourceTracks = captureMode === 'tab' && splitAudio && withMic && !(bot && sameAsBot)
     const inputs: Capture['inputs'] = {}
-    let micBus: GainNode | undefined
+    let micPath: Capture['micPath']
     opened.streams.forEach((stream, index) => {
       for (const track of stream.getAudioTracks()) {
         const node = audioContext.createMediaStreamSource(new MediaStream([track]))
         const kind = captureMode === 'tab' && index === 0 ? 'tab' : 'mic'
         if (kind === 'mic' && !inputs.mic) {
-          micBus = audioContext.createGain()
-          node.connect(micBus).connect(mix)
+          micPath = createMicPath(audioContext)
+          node.connect(micPath.strong.input)
+          micPath.level.output.connect(mix)
         } else node.connect(mix)
         inputs[kind] ??= { stream, track, node, deviceId: track.getSettings?.().deviceId ?? (kind === 'mic' ? audioInputDeviceId : undefined) }
       }
@@ -842,7 +922,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
           else failSourceTrack(source)
         }
         recorder.onerror = () => failSourceTrack(source)
-        const sourceOutput = track === 'mic' && micBus ? micBus : input.node
+        const sourceOutput = track === 'mic' && micPath ? micPath.level.output : input.node
         sourceOutput.connect(destination)
         sourceTracks.push(source)
       } catch {
@@ -886,15 +966,17 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       unwatch: {},
       inputs,
       mix,
-      micBus,
-      micLevelActive: false,
+      micPath,
       videoRecorder,
       videoChunks,
       preview: opened.video ? new MediaStream([opened.video]) : null,
     }
     capture.current = current
     stopping.current = false
-    if (autoMicLevel && micMode === 'noise-reduction' && inputs.mic) {
+    if (micMode === 'strong-noise-reduction' && inputs.mic) {
+      await syncMicEffects(current, micMode)
+      if (!mounted.current || capture.current !== current) return
+    } else if (autoMicLevel && micMode === 'noise-reduction' && inputs.mic) {
       if (reportedMicMode(inputs.mic.track) === 'noise-reduction') {
         await syncMicLevel(current, true)
         if (!mounted.current || capture.current !== current) return
@@ -1104,7 +1186,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const tabAvailable = hasAudio(tab?.track)
   const micDisconnected = mic?.track.readyState === 'ended'
   const micNeedsRecovery = micDisconnected || micGap?.endMs === null
-  const liveMicMode = mic?.track.readyState === 'live' ? reportedMicMode(mic.track) : null
+  const liveMicMode = mic?.track.readyState === 'live'
+    ? c?.micPath?.strong.active ? 'strong-noise-reduction' : reportedMicMode(mic.track)
+    : null
   const currentMic = mic && !micDisconnected ? mic.deviceId ?? 'default' : ''
   const selectedMic = currentMic === 'default' || audioInputs.some(device => device.deviceId === currentMic) ? currentMic : ''
   const inputControls = c && phase === 'recording' && (
@@ -1120,8 +1204,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
           : tabAvailable ? 'Tab audio is still recording.' : 'Choose an available microphone.'}
       </p>}
       {mic && <MicModeSelect value={liveMicMode}
+        strongAvailable={supportsStrongNoise() && c.audioContext.sampleRate === STRONG_NOISE_SAMPLE_RATE}
         disabled={changingInput || mic.track.readyState !== 'live'} onChange={next => void changeInput('mic', { micMode: next })} />}
-      {liveMicMode === 'noise-reduction' && <AutoMicLevelControl checked={c.micLevelActive} disabled={changingInput}
+      {liveMicMode && liveMicMode !== 'original' && <AutoMicLevelControl checked={c.micPath?.level.active ?? false} disabled={changingInput}
         onChange={enabled => void toggleLiveMicLevel(enabled)} />}
       {micLevelNotice && <p role="status" className="text-xs text-content-secondary">{micLevelNotice}</p>}
       {micNotice && <p role="status" className="text-xs text-content-secondary">{micNotice}</p>}
@@ -1307,7 +1392,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
           {(mode !== 'tab' || withMic) && <fieldset disabled={locked} className="space-y-2 rounded-lg border border-line px-3 py-2">
             <legend className="px-1 text-xs font-medium text-content-secondary">Microphone setup</legend>
             <MicModeSelect value={micMode} onChange={setMicMode} />
-            {micMode === 'noise-reduction' && <AutoMicLevelControl checked={autoMicLevel} onChange={setAutoMicLevel} />}
+            {micMode !== 'original' && <AutoMicLevelControl checked={autoMicLevel} onChange={setAutoMicLevel} />}
             <p className="text-xs text-content-secondary">Original mic turns off noise reduction and keeps the recorder’s echo cancellation setting.</p>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={SECONDARY} disabled={micCheck.running} onClick={() => void micCheck.start()}>
@@ -1327,7 +1412,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
                   {MIC_CHECK_LEVELS[micCheck.playback.level][1]}
                 </> : <span className="mt-1 block">Level unavailable. Play the sample to hear your microphone.</span>}
               </p>
-              <audio ref={micCheckAudio} className="w-full" src={micCheck.playback.url} controls aria-label="Mic check playback" />
+              {micCheck.playback.notice && <p role="status" className="text-xs text-content-secondary">{micCheck.playback.notice}</p>}
+              <MicCheckPlayer key={micCheck.playback.url} audioRef={micCheckAudio}
+                beforeUrl={micCheck.playback.url} afterUrl={micCheck.playback.afterUrl} />
             </div>}
           </fieldset>}
 
