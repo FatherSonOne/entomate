@@ -10,6 +10,7 @@ import { recordingSpeakers } from './recordingSpeakers'
 import { RoomAudioStem } from './RoomAudioStem'
 import { RecordingClips, validClipRange, type ClipRange } from './RecordingClips'
 import { RecordingMixer, useRecordingMix } from './RecordingMixer'
+import { RecordingEchoRepair } from './RecordingEchoRepair'
 import { RoomTrackTimeline } from './RoomTrackTimeline'
 import { recordingsApi } from '../../services/api'
 import './RecordingPlayer.css'
@@ -79,6 +80,9 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
 ) {
   const [clipsOpen, setClipsOpen] = useState(Boolean(sharedClipId))
   const [mixerOpen, setMixerOpen] = useState(false)
+  const [echoRepairOpen, setEchoRepairOpen] = useState(false)
+  const [selectedEcho, setSelectedEcho] = useState<number>()
+  const echoPreviewAudio = useRef<HTMLAudioElement>(null)
   const adjustedAudio = useRef<Blob | null>(null)
   const [drawingClip, setDrawingClip] = useState(false)
   const [clipRange, setClipRange] = useState<ClipRange>({ startMs: NaN, endMs: NaN })
@@ -141,6 +145,13 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
   const participantTracks = roomParticipantTracks(audioTracks)
   const roomTimeline = !audioRemoved && cloudRoom && participantTracks.length > 0
   const clipDuration = finiteDuration(durationMs)
+  const echoCoverage = Math.min(clipDuration, audioTracks?.mic?.durationMs ?? 0, audioTracks?.tab?.durationMs ?? 0)
+  const selectedEchoRange = selectedEcho === undefined ? echoRanges[0] : echoRanges.find(range => range.startMs === selectedEcho)
+  const repairEnd = selectedEchoRange ? Math.min(selectedEchoRange.endMs, echoCoverage) : 0
+  const canRepairEcho = !audioRemoved && !waveformReplacement && selectedEchoRange
+    && repairEnd - selectedEchoRange.startMs >= 250
+    && !gaps.some(gap => (gap.track === 'mic' || gap.track === 'tab')
+      && gap.startMs < repairEnd && (gap.endMs ?? Infinity) > selectedEchoRange.startMs)
   const canClip = !audioRemoved && cloudRoom === true && clipDuration > 0 && !waveformReplacement
   const clipShown = canClip && clipsOpen
   const canMix = canClip && participantTracks.some(name => (audioTracks?.[name]?.durationMs ?? 0) > 0)
@@ -281,6 +292,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
   }
 
   const playEcho = (range: EchoRange): void => {
+    setSelectedEcho(range.startMs)
     if (track && track !== 'adjusted' && (audioTracks?.[track]?.durationMs ?? 0) <= range.startMs) {
       switchTrack(undefined, range.startMs, true)
     } else seek(range.startMs, true)
@@ -570,6 +582,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
           onTimeUpdate={e => updatePosition(e.currentTarget)}
           onSeeked={e => updatePosition(e.currentTarget)}
           onPlaying={event => {
+            if (echoPreviewAudio.current && !echoPreviewAudio.current.paused) echoPreviewAudio.current.pause()
             renewed.current = false
             setPlaying(true)
             followPreview(event.currentTarget)
@@ -729,6 +742,17 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
                 )
               })}
             </div>
+            {canRepairEcho && <Key size="sm" aria-expanded={echoRepairOpen} onClick={() => {
+              if (!echoRepairOpen) {
+                audioRef.current?.pause()
+                if (pending.current) pending.current.play = false
+              }
+              setEchoRepairOpen(!echoRepairOpen)
+            }}>{echoRepairOpen ? 'Close echo repair' : 'Review echo repair'}</Key>}
+            {canRepairEcho && echoRepairOpen && <RecordingEchoRepair
+              key={selectedEchoRange.startMs} meetingId={meetingId} durationMs={clipDuration}
+              marker={{ startMs: selectedEchoRange.startMs, endMs: repairEnd }} position={position}
+              audioRef={echoPreviewAudio} onPlay={() => audioRef.current?.pause()} />}
           </div>
         )}
         {speakerColorsVisible && (

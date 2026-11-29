@@ -264,6 +264,8 @@ export const recordingsApi = {
   recordingMix: (id, signal) => api.get('/recordings/' + id + '/mix', { signal, _noCache: true }),
   balanceRecordingMix: id => api.post('/recordings/' + id + '/mix/balance', {}, { skipRetry: true }),
   previewRecordingMix: (id, gains) => api.post('/recordings/' + id + '/mix/preview', { gains }, { responseType: 'blob', skipRetry: true }),
+  previewEchoClip: (id, range, variant, signal) =>
+    api.post('/recordings/' + id + '/echo-preview', { ...range, variant }, { responseType: 'blob', signal, skipRetry: true }),
   saveRecordingMix: (id, gains) => api.put('/recordings/' + id + '/mix', { gains }, { skipRetry: true }),
   downloadRecordingMix: id => downloadFile('/recordings/' + id + '/mix/download', 'Entomate-adjusted-mix.webm'),
   listClips: (id, signal) => api.get('/recordings/' + id + '/clips', { signal, _noCache: true }),
