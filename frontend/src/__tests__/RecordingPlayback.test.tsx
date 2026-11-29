@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   listClips: vi.fn(), clip: vi.fn(), saveClip: vi.fn(), downloadClip: vi.fn(),
   recordingMix: vi.fn(), balanceRecordingMix: vi.fn(), previewRecordingMix: vi.fn(),
   saveRecordingMix: vi.fn(), downloadRecordingMix: vi.fn(),
+  analyzeMicBleed: vi.fn(),
   previewEchoClip: vi.fn(),
 }))
 const cacheMock = vi.hoisted(() => ({ invalidate: vi.fn() }))
@@ -286,6 +287,47 @@ describe('RecordingPlayer', () => {
       expect(api.saveRecordingMix).toHaveBeenCalledWith(MEETING, { p1: 0, p2: 8 })
     } finally {
       pause.mockRestore()
+    }
+  })
+
+  test('plays a mic bleed marker and carries only approved edits into preview and save', async () => {
+    const edit = { source: 'p1', target: 'p2', startMs: 12_250, endMs: 15_000, delaySamples: 25, gain: 0.31 }
+    api.analyzeMicBleed.mockResolvedValue({ suggestions: [edit] })
+    api.previewRecordingMix.mockResolvedValue(new Blob(['reduced']))
+    api.saveRecordingMix.mockResolvedValue({ mix: { gains: {}, bleedEdits: [edit] } })
+    api.playback.mockResolvedValue({ url: 'https://signed.test/combined', durationMs: 60_000 })
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    try {
+      render(<RecordingPlayer meetingId={MEETING} durationMs={60_000} roomRecording cloudRoom
+        audioTracks={{ p1: { pieces: 1, durationMs: 60_000, label: 'Host' }, p2: { pieces: 1, durationMs: 60_000, label: 'Guest' } }} />)
+      const source = screen.getByRole('combobox', { name: 'Audio source' })
+      expect(source).toHaveValue('')
+      fireEvent.click(screen.getByRole('button', { name: 'Recap mixer' }))
+      const scan = screen.getByRole('button', { name: 'Find mic bleed from playhead' })
+      await waitFor(() => expect(scan).toBeEnabled())
+      fireEvent.click(scan)
+      const marker = await screen.findByRole('button', { name: 'Possible mic bleed from Host on Guest’s mic at 0:12' })
+      fireEvent.click(marker)
+      const original = await screen.findByTestId('recording-player') as HTMLAudioElement
+      Object.defineProperty(original, 'duration', { value: 60 })
+      fireEvent.loadedMetadata(original)
+      expect(original.currentTime).toBe(12.25)
+      expect(source).toHaveValue('')
+      fireEvent.click(screen.getByRole('button', { name: 'Reduce bleed' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Preview reduced mic bleed' }))
+      await waitFor(() => expect(source).toHaveValue('adjusted'))
+      const reduced = await screen.findByTestId('recording-player') as HTMLAudioElement
+      Object.defineProperty(reduced, 'duration', { value: 60 })
+      fireEvent.loadedMetadata(reduced)
+      expect(reduced.currentTime).toBe(12.25)
+      expect(api.previewRecordingMix).toHaveBeenCalledWith(MEETING, {}, [edit])
+      fireEvent.click(screen.getByRole('button', { name: 'Save adjusted mix' }))
+      expect(await screen.findByText('Adjusted mix saved.')).toBeInTheDocument()
+      expect(api.saveRecordingMix).toHaveBeenCalledWith(MEETING, {}, [edit])
+    } finally {
+      pause.mockRestore()
+      play.mockRestore()
     }
   })
 

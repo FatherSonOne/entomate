@@ -4,6 +4,15 @@ export const ROOM_PARTICIPANT_TRACKS = ['p1', 'p2', 'p3'] as const
 export type RoomParticipantTrack = `p${number}`
 export type PlaybackTrack = IsolatedAudioTrack | RoomParticipantTrack
 export type RecordingTrack = 'mix' | PlaybackTrack
+export interface MicBleedEdit {
+  source: RoomParticipantTrack
+  target: RoomParticipantTrack
+  startMs: number
+  endMs: number
+  delaySamples: number
+  gain: number
+}
+export const micBleedKey = ({ source, target, startMs, endMs }: MicBleedEdit) => `${source}:${target}:${startMs}:${endMs}`
 export const TRACK_LABELS = { mix: 'Combined', mic: 'Microphone', tab: 'Tab audio' }
 
 export interface AttendanceMarker {

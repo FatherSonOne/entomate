@@ -414,6 +414,11 @@
   bottom: 0;
   color: var(--bs-d-ink);
 }
+.bs-recording .bs-recording-room-attendance[data-kind="bleed"] {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--semantic-warning);
+}
 .bs-recording-room-lane .bs-recording-room-attendance svg {
   position: static;
   width: 14px;
@@ -467,6 +472,7 @@
   align-items: center;
   gap: 8px;
 }
+.bs-recording-bleed-list li { flex-wrap: wrap; }
 .bs-recording-clip-list li span {
   font-family: var(--bs-mono);
   white-space: nowrap;

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { LogIn, LogOut } from 'lucide-react'
+import { AudioLines, LogIn, LogOut } from 'lucide-react'
 import { formatClock } from '../../services/meetingTranscriptService'
 import { loadRecordingWaveformPeaks } from '../../services/meetingRecorderService'
 import { waveformFromPeaks } from '../../services/recordingWaveform'
-import type { AudioTracks, RoomParticipantTrack } from '../../services/recordingAudioTracks'
+import { micBleedKey, type AudioTracks, type MicBleedEdit, type RoomParticipantTrack } from '../../services/recordingAudioTracks'
 
 interface Props {
   meetingId: string
@@ -19,6 +19,8 @@ interface Props {
   onSolo: (track: RoomParticipantTrack) => void
   onMute: (track: RoomParticipantTrack) => void
   muteDisabled?: boolean
+  bleedMarkers?: MicBleedEdit[]
+  onBleed?: (edit: MicBleedEdit) => void
   mixer?: {
     gains: Partial<Record<RoomParticipantTrack, number>>
     disabled: boolean
@@ -28,6 +30,7 @@ interface Props {
 
 export function RoomTrackTimeline({
   meetingId, tracks, audioTracks, labelOf, durationMs, position, soloed, muted, disabled, onSeek, onSolo, onMute, muteDisabled, mixer,
+  bleedMarkers, onBleed,
 }: Props) {
   const [waveforms, setWaveforms] = useState<Partial<Record<RoomParticipantTrack, string | null>>>({})
   const playable = tracks.filter(track => (audioTracks?.[track]?.durationMs ?? 0) > 0).join(',')
@@ -106,6 +109,14 @@ export function RoomTrackTimeline({
                     <Icon aria-hidden="true" />
                   </button>
                 )
+              })}
+              {bleedMarkers?.filter(edit => edit.target === track && edit.startMs < durationMs).map(edit => {
+                const title = `Possible mic bleed from ${labelOf(edit.source)} on ${label}’s mic at ${formatClock(edit.startMs)}`
+                return <button key={micBleedKey(edit)} type="button" title={title} aria-label={title} disabled={disabled}
+                  className="bs-recording-room-attendance" data-kind="bleed"
+                  style={{ '--marker': percent(edit.startMs) } as React.CSSProperties} onClick={() => onBleed?.(edit)}>
+                  <AudioLines aria-hidden="true" />
+                </button>
               })}
             </div>
           </div>
