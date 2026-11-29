@@ -1,8 +1,7 @@
 import React, { useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { guideSections, CATEGORIES, guideVersion, guideUpdated } from '../UsersGuide/guideData'
-
-const guidePdf = '/assets/entomate-users-guide.pdf'
+import GuidePdfLinks from '../UsersGuide/GuidePdfLinks'
 
 export default function LandingGuide({ standalone = false }) {
   const [guideOpen, setGuideOpen] = useState(false)          // master toggle
@@ -38,8 +37,7 @@ export default function LandingGuide({ standalone = false }) {
       </div>
 
       <div className="lc-ctas lc-guide-pdf">
-        <a className="lc-btn is-primary" href={guidePdf} target="_blank" rel="noopener">View guide PDF (opens in a new tab)</a>
-        <a className="lc-btn" href={guidePdf} download>Download guide PDF</a>
+        <GuidePdfLinks viewClassName="lc-btn is-primary" downloadClassName="lc-btn" />
       </div>
 
       {/* Master toggle */}

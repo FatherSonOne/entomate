@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
 import {
   CATEGORIES, GUIDE_CHANGES, SHORTCUTS, guideSections, guideUpdated, guideVersion,
 } from './guideData'
 import type { GuideSection, GuideShortcut } from './guideData'
 import { markGuideSeen, readSeenVersion } from './useGuideNewFeatures'
 import { GUIDE_SHOTS } from './guideShots'
+import GuidePdfLinks from './GuidePdfLinks'
 import {
-  Cell, Drawer, GroupHead, Grid, Key, PHONE_QUERY, Section, Signal, TextInput, TitleRule, useMediaQuery,
+  Drawer, GroupHead, Key, Section, Signal, TextInput, TitleRule,
 } from '../bench'
 import { smoothScrollBehavior } from '../bench/motion'
 import {
@@ -15,13 +16,6 @@ import {
   readUrlState, searchGuide, shortDate, writeUrlState,
 } from '../../services/guideView'
 import type { ContentsEntry, ContentsGroup, GuideHit, GuideUrlState } from '../../services/guideView'
-
-/**
- * User Guide (route /guide). Direction A "Manual" from the User Guide Slate pass
- * (2026-11-22): the section you are reading (8) beside the contents (4), grouped
- * like the app nav. Subsections are always open. On phone the contents open as a
- * sheet. What's new is one dated list. State lives in the URL (?s=, ?q=, ?new=1).
- */
 
 interface OutletCtx { openAssistant?: () => void }
 
@@ -81,12 +75,13 @@ export function KeyMap({ items }: { items: ReadonlyArray<GuideShortcut> }): Reac
   )
 }
 
-function Reader({ entry, q, updated, groups, onGo }: {
+function Reader({ entry, q, updated, groups, onGo, onJump }: {
   entry: ContentsEntry
   q: string
   updated: boolean
   groups: ReadonlyArray<ContentsGroup>
   onGo: (id: string) => void
+  onJump: (id: string) => void
 }): React.ReactElement {
   const s: GuideSection = entry.section
   const href = SECTION_LINKS[s.id]
@@ -110,6 +105,16 @@ function Reader({ entry, q, updated, groups, onGo }: {
         {href && <Link to={href} className="bs-key pri">Open {s.title} →</Link>}
         <Key size="sm" onClick={copyLink}>{copied ? 'Copied' : 'Copy link'}</Key>
       </div>
+      {!!s.subsections?.length && (
+        <nav className="bs-guide-onpage" aria-label="In this topic">
+          <span className="bs-lbl">In this topic</span>
+          <ul>
+            {s.subsections.map((sub) => (
+              <li key={sub.id}><button type="button" onClick={() => onJump(sub.id)}>{sub.title}</button></li>
+            ))}
+          </ul>
+        </nav>
+      )}
       </header>
       <GuideFigure id={s.id} />
 
@@ -126,7 +131,7 @@ function Reader({ entry, q, updated, groups, onGo }: {
         </div>
       )}
       {(s.subsections ?? []).map((sub) => (
-        <div key={sub.id} className="bs-guide-blk" id={`guide-${sub.id}`}>
+        <div key={sub.id} className="bs-guide-blk" id={`guide-${sub.id}`} tabIndex={-1}>
           <Section level={3} title={<Hl text={sub.title} q={q} />} />
           {sub.description && <p className="bs-guide-desc">{sub.description}</p>}
           <GuideFigure id={sub.id} />
@@ -138,7 +143,7 @@ function Reader({ entry, q, updated, groups, onGo }: {
         <div className="bs-guide-blk">
           <Section level={3} title="Questions" aside={String(s.useCases?.length ?? 0)} />
           {(s.useCases ?? []).map((uc) => (
-            <div key={uc.id} id={`guide-q-${uc.id}`} className="bs-guide-q">
+            <div key={uc.id} id={`guide-q-${uc.id}`} className="bs-guide-q" tabIndex={-1}>
               <p className="bs-guide-qt"><Hl text={uc.title} q={q} /></p>
               <Steps items={uc.steps} q={q} />
             </div>
@@ -167,33 +172,34 @@ function Contents({ groups, current, updated, news, onGo, onNews }: {
   current: string | null
   updated: ReadonlySet<string>
   news: boolean
-  onGo: (id: string, anchor?: string) => void
+  onGo: (id: string) => void
   onNews: () => void
 }): React.ReactElement {
+  const navRef = useRef<HTMLElement>(null)
+
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const pane = nav?.closest('.bs-guide-side-body, .bs-drawer-body')
+    const selected = nav?.querySelector('[aria-current="page"]')
+    if (!pane?.clientHeight || !selected) return
+    const row = selected.getBoundingClientRect()
+    const bounds = pane.getBoundingClientRect()
+    if (row.top < bounds.top) pane.scrollTop += row.top - bounds.top
+    else if (row.bottom > bounds.bottom) pane.scrollTop += row.bottom - bounds.bottom
+  }, [current, news])
+
   return (
-    <nav className="bs-guide-toc" aria-label="Guide contents">
+    <nav className="bs-guide-toc" aria-label="Guide contents" ref={navRef}>
       {groups.map((g) => (
         <div key={g.label} data-chapter={chapterKey(g.label)}>
           <span className="bs-lbl bs-guide-tg"><i aria-hidden="true" />{g.label}</span>
-          {g.entries.map((e) => {
-            const on = !news && e.id === current
-            return (
-              <React.Fragment key={e.id}>
-                <button type="button" className="bs-guide-ti" aria-current={on ? 'page' : undefined} onClick={() => onGo(e.id)}>
-                  <span className="bs-guide-n">{e.number ?? ''}</span>
-                  <span className="bs-guide-tt">{e.section.title}</span>
-                  {updated.has(e.id) ? <Signal tone="ai" className="bs-guide-upd">Upd</Signal> : <span />}
-                </button>
-                {on && (e.section.subsections?.length ?? 0) > 0 && (
-                  <div className="bs-guide-onpage">
-                    {(e.section.subsections ?? []).map((sub) => (
-                      <button key={sub.id} type="button" onClick={() => onGo(e.id, sub.id)}>{sub.title}</button>
-                    ))}
-                  </div>
-                )}
-              </React.Fragment>
-            )
-          })}
+          {g.entries.map((e) => (
+            <button key={e.id} type="button" className="bs-guide-ti" aria-current={!news && e.id === current ? 'page' : undefined} onClick={() => onGo(e.id)}>
+              <span className="bs-guide-n">{e.number ?? ''}</span>
+              <span className="bs-guide-tt">{e.section.title}</span>
+              {updated.has(e.id) ? <Signal tone="ai" className="bs-guide-upd">Upd</Signal> : <span />}
+            </button>
+          ))}
         </div>
       ))}
       <button type="button" className="bs-guide-ti bs-guide-newrow" aria-current={news ? 'page' : undefined} onClick={onNews}>
@@ -263,21 +269,23 @@ function News({ groups, onGo }: { groups: ReadonlyArray<ContentsGroup>; onGo: (i
 
 export default function UsersGuide(): React.ReactElement {
   const [params, setParams] = useSearchParams()
+  const { key: locationKey } = useLocation()
   const url = readUrlState(params)
   const outlet = useOutletContext<OutletCtx | undefined>()
-  const isPhone = useMediaQuery(PHONE_QUERY)
   const groups = useMemo(() => buildContents(CATEGORIES, guideSections), [])
   // Read what this browser saw last before anything marks the guide as seen.
   const [updated] = useState<Set<string>>(() => changedSince(GUIDE_CHANGES, readSeenVersion(), guideVersion, guideUpdated))
   const [contentsOpen, setContentsOpen] = useState(false)
-  const [scrollTo, setScrollTo] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const topRef = useRef<HTMLDivElement>(null)
+  const readerRef = useRef<HTMLDivElement>(null)
+  const nextAnchor = useRef<string | null>(null)
 
   useEffect(() => { markGuideSeen() }, [])
 
   const entry = findEntry(groups, url.section) ?? flatten(groups)[0] ?? null
   const searching = url.query.trim().length > 0
+  const current = searching ? null : (entry?.id ?? null)
+  const showingNews = url.news && !searching
   const hits = useMemo(() => searchGuide(groups, url.query), [groups, url.query])
 
   const setUrl = useCallback((next: Partial<GuideUrlState>, push = false) => {
@@ -285,24 +293,33 @@ export default function UsersGuide(): React.ReactElement {
   }, [setParams])
 
   const go = useCallback((id: string, anchor?: string | null, mark = '') => {
+    nextAnchor.current = anchor ?? null
+    if (readerRef.current?.contains(document.activeElement)) readerRef.current.focus({ preventScroll: true })
     setContentsOpen(false)
     setUrl({ section: id, query: '', news: false, mark }, true)
-    setScrollTo(anchor ? `guide-${anchor}` : 'top')
   }, [setUrl])
 
   const showNews = useCallback(() => {
     setContentsOpen(false)
     setUrl({ news: true, query: '', mark: '' }, true)
-    setScrollTo('top')
   }, [setUrl])
 
-  // Scroll after the section has rendered.
-  useEffect(() => {
-    if (!scrollTo) return
-    const el = scrollTo === 'top' ? topRef.current : document.getElementById(scrollTo)
-    el?.scrollIntoView({ block: 'start', behavior: scrollTo === 'top' ? 'auto' : smoothScrollBehavior() })
-    setScrollTo(null)
-  }, [scrollTo, url.section, url.news])
+  const jumpTo = useCallback((anchor: string, focus: boolean) => {
+    const reader = readerRef.current
+    const target = document.getElementById(`guide-${anchor}`)
+    if (!reader || !target || !reader.contains(target)) return
+    if (focus) target.focus({ preventScroll: true })
+    const offset = target.getBoundingClientRect().top - reader.getBoundingClientRect().top
+    reader.scrollTo({ top: reader.scrollTop + offset - 16, behavior: focus ? smoothScrollBehavior() : 'instant' })
+  }, [])
+
+  // Query-only navigation updates the reader without scrolling the app shell.
+  useLayoutEffect(() => {
+    const anchor = nextAnchor.current
+    nextAnchor.current = null
+    readerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+    if (anchor) jumpTo(anchor, false)
+  }, [locationKey, jumpTo])
 
   // "/" focuses guide search (⌘K stays the global palette).
   useEffect(() => {
@@ -323,11 +340,11 @@ export default function UsersGuide(): React.ReactElement {
   }
 
   const contents = (
-    <Contents groups={groups} current={searching ? null : (entry?.id ?? null)} updated={updated} news={url.news && !searching} onGo={(id, anchor) => go(id, anchor)} onNews={showNews} />
+    <Contents groups={groups} current={current} updated={updated} news={showingNews} onGo={go} onNews={showNews} />
   )
 
   return (
-    <div className="bs-guide" ref={topRef}>
+    <div className="bs-guide">
       <TitleRule
         title="User guide"
         meta={<>Version <b>{shortDate(guideUpdated)}</b> · {flatten(groups).length} sections</>}
@@ -344,29 +361,33 @@ export default function UsersGuide(): React.ReactElement {
               onChange={(e) => setUrl({ query: e.target.value })}
               onKeyDown={onSearchKey}
             />
-            {isPhone && <Key onClick={() => setContentsOpen(true)}>Contents</Key>}
-            <Key kbd={String(GUIDE_CHANGES.length)} onClick={showNews} aria-pressed={url.news && !searching}>What’s new</Key>
+            <Key className="bs-guide-contents-toggle" aria-haspopup="dialog" aria-expanded={contentsOpen} onClick={() => setContentsOpen(true)}>Contents</Key>
+            <Key kbd={String(GUIDE_CHANGES.length)} onClick={showNews} aria-pressed={showingNews}>What’s new</Key>
+            <div className="bs-guide-pdf">
+              <GuidePdfLinks viewClassName="bs-key pri" downloadClassName="bs-key" compact />
+            </div>
           </>
         )}
       />
-      <Grid>
-        <Cell span={8} aria-live="polite">
-          {searching
-            ? <Results hits={hits} q={url.query} onPick={(id, anchor) => go(id, anchor, url.query.trim())} onAsk={outlet?.openAssistant} />
-            : url.news
-              ? <News groups={groups} onGo={(id) => go(id)} />
-              : entry && <Reader entry={entry} q={url.mark} updated={updated.has(entry.id)} groups={groups} onGo={(id) => go(id)} />}
-        </Cell>
-        <Cell span={4} rule desktopOnly>
-          <div className="bs-guide-side">
+      <div className="bs-guide-layout">
+        <aside className="bs-guide-side" aria-labelledby="guide-contents-title">
+          <p id="guide-contents-title" className="bs-guide-contents-title">Contents</p>
+          <div className="bs-guide-side-body">
             {contents}
             <div className="bs-guide-keys">
               <Section level={3} title="Shortcuts" aside={<button type="button" className="bs-guide-link" onClick={() => go('keyboard-shortcuts')}>All {SHORTCUTS.length}</button>} />
               <KeyMap items={SHORTCUTS.filter((s) => s.top)} />
             </div>
           </div>
-        </Cell>
-      </Grid>
+        </aside>
+        <div className="bs-guide-reader" role="region" aria-label="Guide reader" tabIndex={0} ref={readerRef} aria-live="polite">
+          {searching
+            ? <Results hits={hits} q={url.query} onPick={(id, anchor) => go(id, anchor, url.query.trim())} onAsk={outlet?.openAssistant} />
+            : url.news
+              ? <News groups={groups} onGo={go} />
+              : entry && <Reader entry={entry} q={url.mark} updated={updated.has(entry.id)} groups={groups} onGo={go} onJump={(id) => jumpTo(id, true)} />}
+        </div>
+      </div>
       <Drawer open={contentsOpen} onClose={() => setContentsOpen(false)} label="Contents">
         {contents}
       </Drawer>
