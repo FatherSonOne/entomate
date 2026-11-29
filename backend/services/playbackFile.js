@@ -97,21 +97,54 @@ async function audioDuration(file) {
 }
 
 /** Render seekable mono Opus on the room recording clock. Inputs are local files. */
-async function renderAlignedAudio(clips, durationMs, output, adjusted = false) {
-  const filters = clips.map(({ startMs, endMs, gainDb }, i) => (
+async function renderAlignedAudio(clips, durationMs, output, adjusted = false, bleedEdits = []) {
+  const filters = clips.map(({ startMs, endMs }, i) => (
     `[${i}:a:0]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=channel_layouts=mono,` +
     `atrim=duration=${(endMs - startMs) / 1000},adelay=${startMs},` +
-    (gainDb == null ? '' : `volume=${gainDb}dB,`) +
-    `apad,atrim=duration=${durationMs / 1000}[a${i}]`
+    `apad,atrim=duration=${durationMs / 1000}[${bleedEdits.length ? 'raw' : 'stem'}${i}]`
   ));
-  const mix = clips.map((_, i) => `[a${i}]`).join('');
+  for (const [i, clip] of clips.entries()) {
+    const sources = bleedEdits.map((edit, index) => edit.source === clip.track ? `[ref${index}]` : '').filter(Boolean);
+    if (bleedEdits.length) {
+      filters.push(sources.length ? `[raw${i}]asplit=${sources.length + 1}[stem${i}]${sources.join('')}`
+        : `[raw${i}]anull[stem${i}]`);
+    }
+    filters.push(clip.gainDb == null ? `[stem${i}]anull[a${i}]` : `[stem${i}]volume=${clip.gainDb}dB[a${i}]`);
+  }
+  for (const [i, edit] of bleedEdits.entries()) {
+    const startSample = edit.startMs * 48;
+    const refStart = startSample - edit.delaySamples * 6;
+    const samples = (edit.endMs - edit.startMs) * 48;
+    const targetGain = clips.find(clip => clip.track === edit.target)?.gainDb ?? 0;
+    const reduction = -edit.gain * 0.9 * 10 ** (targetGain / 20);
+    filters.push(`[ref${i}]atrim=start_sample=${refStart}:end_sample=${refStart + samples},asetpts=PTS-STARTPTS,` +
+      `volume=${reduction},afade=t=in:ss=0:ns=960,afade=t=out:ss=${samples - 960}:ns=960[edit${i}]`);
+    let aligned = `[edit${i}]`;
+    if (startSample > 0) {
+      filters.push(`anullsrc=r=48000:cl=mono,atrim=end_sample=${startSample}[lead${i}]`);
+      filters.push(`[lead${i}]${aligned}concat=n=2:v=0:a=1[aligned${i}]`);
+      aligned = `[aligned${i}]`;
+    }
+    filters.push(`${aligned}apad,atrim=end_sample=${durationMs * 48}[bleed${i}]`);
+  }
+  const mix = clips.map((_, i) => `[a${i}]`).join('') + bleedEdits.map((_, i) => `[bleed${i}]`).join('');
   const limiter = adjusted ? 'alimiter=limit=0.85:level=0:latency=1' : 'alimiter=limit=0.95:latency=1';
-  filters.push(`${mix}amix=inputs=${clips.length}:normalize=0,${limiter}[audio]`);
+  filters.push(`${mix}amix=inputs=${clips.length + bleedEdits.length}:normalize=0,${limiter}[audio]`);
   await run('ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-y',
     ...clips.flatMap(clip => ['-i', clip.file]), '-filter_complex', filters.join(';'), '-map', '[audio]',
     '-c:a', 'libopus', '-b:a', '48k', ...MUXER_FLAGS.webm, output,
   ], 5 * 60 * 1000);
+}
+
+async function readMicBleedAudio(input, output, startMs, endMs, rate) {
+  await run('ffmpeg', [
+    '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-y',
+    '-ss', String(startMs / 1000), '-i', input, '-t', String((endMs - startMs) / 1000),
+    '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-c:a', 'pcm_f32le', '-f', 'f32le', output,
+  ]);
+  const bytes = await fs.readFile(output);
+  return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
 }
 
 /** Decode the joined MediaRecorder stream to indexed speech audio before seeking into it. */
@@ -212,6 +245,6 @@ async function readWaveformPeaksFromAudio(audio) {
 
 module.exports = {
   makeSeekable, extractSpeechAudio, prepareTranscriptionAudio, extractTranscriptionClip, renderAlignedAudio, audioDuration,
-  exportAudioRange, decodeEchoClip, measureAudioLoudness,
+  exportAudioRange, decodeEchoClip, measureAudioLoudness, readMicBleedAudio,
   readWaveformPeaks, readWaveformPeaksFromAudio,
 };

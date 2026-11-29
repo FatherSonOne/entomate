@@ -553,6 +553,8 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
         {downloadError && <p className="bs-recording-error" role="alert">{downloadError}</p>}
       </div>}
       {mixerShown && <RecordingMixer mixer={mixer}
+        position={position} durationMs={clipDuration} labelOf={labelOf}
+        onBleed={edit => seek(edit.startMs, true, edit.endMs)}
         source={track === 'adjusted' ? 'adjusted' : track ? 'participant' : 'combined'} onCombined={() => {
           if (mutedParticipants.size) setMutedParticipants(new Set())
           selectTrack(undefined)
@@ -700,6 +702,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
         {roomTimeline && (
           <RoomTrackTimeline meetingId={meetingId} tracks={participantTracks} audioTracks={audioTracks} labelOf={labelOf}
             durationMs={timelineDuration} position={position} soloed={originalTrack}
+            bleedMarkers={mixerShown ? mixer.markers : undefined} onBleed={edit => seek(edit.startMs, true, edit.endMs)}
             mixer={mixerShown ? { gains: mixer.gains, setGain: mixer.setGain, disabled: !mixer.loaded || Boolean(mixer.busy) } : undefined}
             muted={mutedParticipants} muteDisabled={track === 'adjusted'} disabled={removing} onSeek={seek}
             onSolo={name => selectTrack(track === name ? undefined : name)} onMute={toggleParticipantMute} />

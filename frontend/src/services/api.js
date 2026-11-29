@@ -263,10 +263,12 @@ export const recordingsApi = {
   downloadTracks: (id) => downloadFile(`/recordings/${id}/track-downloads/all`, 'Entomate-aligned-tracks.zip'),
   recordingMix: (id, signal) => api.get('/recordings/' + id + '/mix', { signal, _noCache: true }),
   balanceRecordingMix: id => api.post('/recordings/' + id + '/mix/balance', {}, { skipRetry: true }),
-  previewRecordingMix: (id, gains) => api.post('/recordings/' + id + '/mix/preview', { gains }, { responseType: 'blob', skipRetry: true }),
+  previewRecordingMix: (id, gains, bleedEdits) =>
+    api.post('/recordings/' + id + '/mix/preview', { gains, bleedEdits }, { responseType: 'blob', skipRetry: true }),
+  analyzeMicBleed: (id, startMs) => api.post('/recordings/' + id + '/mix/mic-bleed', { startMs }, { skipRetry: true }),
   previewEchoClip: (id, range, variant, signal) =>
     api.post('/recordings/' + id + '/echo-preview', { ...range, variant }, { responseType: 'blob', signal, skipRetry: true }),
-  saveRecordingMix: (id, gains) => api.put('/recordings/' + id + '/mix', { gains }, { skipRetry: true }),
+  saveRecordingMix: (id, gains, bleedEdits) => api.put('/recordings/' + id + '/mix', { gains, bleedEdits }, { skipRetry: true }),
   downloadRecordingMix: id => downloadFile('/recordings/' + id + '/mix/download', 'Entomate-adjusted-mix.webm'),
   listClips: (id, signal) => api.get('/recordings/' + id + '/clips', { signal, _noCache: true }),
   clip: (id, clipId, signal) => api.get('/recordings/' + id + '/clips/' + encodeURIComponent(clipId), { signal, _noCache: true }),
