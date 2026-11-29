@@ -258,6 +258,7 @@ export const recordingsApi = {
   discard: (meetingId) => api.delete(`/recordings/${meetingId}`),
   // Signed links to the saved audio, in order; they expire, so never read this from the cache.
   playback: (meetingId, track) => api.get(`/recordings/${meetingId}/playback`, track ? { params: { track }, _noCache: true } : undefined),
+  /** @returns {Promise<{ name: string, url: string }>} */
   trackDownload: (id, track) => api.get(`/recordings/${id}/track-downloads/${track}`, { _noCache: true, skipRetry: true }),
   downloadTracks: (id) => downloadFile(`/recordings/${id}/track-downloads/all`, 'Entomate-aligned-tracks.zip'),
   recordingMix: (id, signal) => api.get('/recordings/' + id + '/mix', { signal, _noCache: true }),
