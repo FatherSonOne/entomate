@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { Link } from 'react-router-dom'
 import { Drawer, Key, Section, Signal, Tag } from '../bench'
 import { meetingsApi } from '../../services/api'
@@ -123,7 +124,7 @@ export default function MeetingPreview({ meeting, onClose, myEmail }: MeetingPre
             aside={loadingActions ? undefined : mine > 0 ? `${open.length} · ${mine} on you` : String(open.length)}
           />
           {loadingActions ? (
-            <p className="bs-mtg-none"><Signal tone="off">Loading</Signal></p>
+            <SkeletonRows label="Loading action items" shape="task" count={3} />
           ) : failed ? (
             <p className="bs-mtg-none">The action items could not be loaded. Open the meeting to see them.</p>
           ) : ordered.length === 0 ? (

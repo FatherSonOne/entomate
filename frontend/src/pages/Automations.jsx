@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { SkeletonBar, SkeletonRows } from '../components/PageSkeleton'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { settingsApi, workflowsApi } from '../services/api'
 import cache from '../services/apiCache'
@@ -137,7 +138,7 @@ export default function Automations() {
     <div className="bs-auto">
       <TitleRule
         title="Automations"
-        meta={meta}
+        meta={loading ? <SkeletonBar className="en-skel-meta" /> : meta}
         actions={(
           <>
             <Key onClick={() => setParam('new', '1')}>Browse recipes</Key>
@@ -153,7 +154,7 @@ export default function Automations() {
           </div>
 
           {unavailable && <ErrorState message={error} onRetry={load} />}
-          {loading && <p className="bs-auto-empty">Loading…</p>}
+          {loading && <SkeletonRows label="Loading automations" shape="setting" count={5} />}
 
           {!unavailable && !loading && described.length === 0 && (
             <div className="bs-auto-empty">
@@ -213,8 +214,9 @@ export default function Automations() {
         </Cell>
 
         {!unavailable && <Cell span={4} rule className="bs-auto-ctx">
-          <Section level={3} title="Recent runs" aside={<span className="bs-lbl">{runs.filter((r) => r.mode !== 'test').length} latest</span>} />
-          {runGroups.length === 0 && (
+          <Section level={3} title="Recent runs" aside={!loading && <span className="bs-lbl">{runs.filter((r) => r.mode !== 'test').length} latest</span>} />
+          {loading && <SkeletonRows label="Loading recent runs" count={3} />}
+          {!loading && runGroups.length === 0 && (
             <p className="bs-auto-empty">Nothing has run yet. Runs show here after the next meeting is processed.</p>
           )}
           <ul className="bs-auto-runs">

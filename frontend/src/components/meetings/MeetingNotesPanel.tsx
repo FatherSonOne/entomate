@@ -11,6 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { AlertTriangle, Check, Loader2, Lock, Pencil, Trash2, Users, X } from 'lucide-react'
 import {
   createMeetingNote,
@@ -182,9 +183,7 @@ export function MeetingNotesPanel({ meetingId }: MeetingNotesPanelProps): React.
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 py-2 text-xs text-content-secondary">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Loading notes...
-        </div>
+        <SkeletonRows label="Loading meeting notes" shape="text" count={2} />
       ) : failed ? (
         // NOT "No notes yet": an empty list and a broken read look identical, and telling
         // someone their notes are gone when the fetch merely failed is the worse lie.

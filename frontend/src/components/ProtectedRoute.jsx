@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import EnhancedLoadingScreen from './EnhancedLoadingScreen'
+import PageLoader from './PageLoader'
+import { loadingPage } from './PageSkeleton'
 import { BootMark } from './BootLoader'
 import { signInPath } from '../services/authDestination'
 
@@ -9,7 +10,7 @@ export default function ProtectedRoute({ children }) {
   const { pathname, search, hash } = useLocation()
 
   if (loading) {
-    return <EnhancedLoadingScreen stage="session" />
+    return <PageLoader page={loadingPage(pathname, search)} label="Checking your session" />
   }
 
   if (!isSignedIn) {

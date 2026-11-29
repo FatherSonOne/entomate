@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SkeletonBar, SkeletonLanes, SkeletonRows } from '../components/PageSkeleton'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { dashboardApi, tasksApi } from '../services/api'
@@ -464,7 +465,7 @@ export default function Tasks() {
         <span className="bs-dt">Status</span>
       </div>
       {loading ? (
-        <p className="bs-tasks-empty">Loading tasks</p>
+        <SkeletonRows label="Loading tasks" shape="task" count={7} />
       ) : groups.length === 0 ? (
         <div className="bs-tasks-empty">
           <p>{search || url.tag || url.show !== 'open' ? 'Nothing matches these filters.' : 'No open tasks. Action items from your meetings land here too.'}</p>
@@ -496,7 +497,7 @@ export default function Tasks() {
           className="bs-tasks-ltabs"
         />
       )}
-      <div className="bs-tasks-lanes">
+      {loading ? <SkeletonLanes label="Loading task lanes" /> : <div className="bs-tasks-lanes">
         {STATUSES.filter((s) => !isPhone || s === url.lane).map((s) => (
           <section
             key={s}
@@ -536,18 +537,17 @@ export default function Tasks() {
                 </li>
               ))}
             </ul>
-            {loading && <p className="bs-tasks-empty">Loading</p>}
-            {!loading && byLane[s].length === 0 && <p className="bs-tasks-empty">Nothing here.</p>}
+            {byLane[s].length === 0 && <p className="bs-tasks-empty">Nothing here.</p>}
           </section>
         ))}
-      </div>
+      </div>}
     </div>
   )
 
   return (
     <div className="bs-tasks">
       <p className="bs-sr" role="status" aria-atomic="true">{statusAnnouncement}</p>
-      <TitleRule title="Tasks" meta={meta} actions={actions} />
+      <TitleRule title="Tasks" meta={loading ? <SkeletonBar className="en-skel-meta" /> : meta} actions={actions} />
       {filterBar}
       {error ? <ErrorState message={error} onRetry={load} /> : layout === 'lanes' ? lanesView : (
         <div className={`bs-tasks-split${inlineInspector ? ' with-insp' : ''}`}>

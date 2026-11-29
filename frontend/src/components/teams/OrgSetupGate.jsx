@@ -17,21 +17,22 @@ import { Key } from '../bench'
  * Once the user has an org, renders children normally.
  */
 export default function OrgSetupGate({ children }) {
-  const { org, loading, pendingInvite, deletedOrg } = useOrg()
-  const { signOut } = useAuth()
+  const { org, loading, resolvedUserId, pendingInvite, deletedOrg } = useOrg()
+  const { user, signOut } = useAuth()
+  const workspaceReady = resolvedUserId === user?.id
 
   // First load with no workspace yet: the setup screens are the app, so the loader can go
   useEffect(() => {
-    if (!loading && !org) endBoot('done')
-  }, [loading, org])
+    if (workspaceReady && !loading && !org) endBoot('done')
+  }, [workspaceReady, loading, org])
 
-  if (loading) {
-    return <PageLoader />
+  if (!workspaceReady || (loading && !org)) {
+    return <PageLoader page="workspace" />
   }
 
   // User has an org — render the app
   if (org) {
-    return <><BootMark stage="workspace" />{children}</>
+    return <React.Fragment key={org.id}><BootMark stage="workspace" />{children}</React.Fragment>
   }
 
   // User has a soft-deleted org — show recovery interstitial

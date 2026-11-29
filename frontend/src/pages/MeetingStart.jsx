@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { SkeletonRows } from '../components/PageSkeleton'
 import { Link, useOutletContext } from 'react-router-dom'
 import { Mic, Video } from 'lucide-react'
 import { Display, Key, Section, Signal, TitleRule } from '../components/bench'
@@ -55,7 +56,7 @@ export default function MeetingStart() {
       </section>}
       <section className="bs-meeting-recent">
         <Section title="Recent meetings" aside={<Link className="bs-key sm" to={WORKSPACE}>Browse all meetings</Link>} />
-        {loading && <p role="status">Loading meetings…</p>}
+        {loading && <SkeletonRows label="Loading recent meetings" shape="calendar" count={4} />}
         {recentError && <p role="alert">Recent meetings could not be loaded.</p>}
         {!loading && !recentError && recent.length === 0 && <p className="bs-mut">Your saved meetings will appear here.</p>}
         <ul className="bs-meeting-recent-list">{recent.map(row => (

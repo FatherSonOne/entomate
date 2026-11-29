@@ -10,6 +10,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { calendarApi } from '../../services/api'
 import { useOrg } from '../../contexts/OrgContext'
 import { Key, Select, Signal, Toggle } from '../bench'
@@ -104,7 +105,7 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
   }
 
   if (error && !state) return <p className="bs-agents-note bs-agents-err" role="alert">{error}</p>
-  if (!state) return <p className="bs-agents-note">Loading…</p>
+  if (!state) return <SkeletonRows label="Loading auto-join settings" shape="setting" count={3} />
 
   const { settings, connected, configured, botsConfigured, upcoming, previewError } = state
   const health = toHealth(state.health)

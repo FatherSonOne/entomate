@@ -7,6 +7,7 @@
  * Results use the full page. Private notes and clips live in the Notepad drawer.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SkeletonRows } from '../components/PageSkeleton'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, NotebookPen, Search as SearchIcon } from 'lucide-react'
 import {
@@ -408,7 +409,7 @@ interface ResultsProps {
 
 function Results({ data, loading, error, filter, q, clipped, onClip, linkState, onLeave, onOpen, onAsk }: ResultsProps): React.ReactElement {
   if (error) return <p className="bs-srch-empty">Search is unavailable right now. Try again in a moment.</p>
-  if (!data) return <p className="bs-srch-empty" aria-live="polite">{loading ? 'Searching…' : ''}</p>
+  if (!data) return loading ? <SkeletonRows label="Searching" shape="search" /> : <></>
   const groups = GROUPS.filter((g) => (filter === 'all' || filter === g.key) && (data.groups[g.key] || []).length > 0)
   const commands = filter === 'all' ? matchCommands(q, 3) : []
   const hasWordMatches = groups.some((g) => data.groups[g.key]?.some((row) => !row.meta.byMeaning))
@@ -963,7 +964,7 @@ function Notepad({ open, onClose, notes, onClipError }: { open: boolean; onClose
       </form>
       {notes.failed ? (
         <p className="bs-srch-empty">Notes aren't available right now.</p>
-      ) : notes.loading ? null : count === 0 ? (
+      ) : notes.loading ? <SkeletonRows label="Loading search notes" count={3} /> : count === 0 ? (
         <p className="bs-srch-empty">Use + Notes on a result, answer, or transcript line to save it here.</p>
       ) : (
         <ul className="bs-srch-clips">

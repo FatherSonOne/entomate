@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react'
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useAuth } from './AuthContext'
 import { tenantOrgService } from '../services/tenantOrgService'
 
@@ -30,13 +30,18 @@ export const OrgProvider = ({ children }) => {
   const [pendingInvite, setPendingInvite] = useState(null)
   const [deletedOrg, setDeletedOrg] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [resolvedUserId, setResolvedUserId] = useState(null)
+  const request = useRef(0)
 
   const fetchOrg = useCallback(async () => {
+    const version = ++request.current
     if (!userId) {
       setOrg(null)
       setOrgMembers([])
       setMyRole(null)
       setPendingInvite(null)
+      setDeletedOrg(null)
+      setResolvedUserId(null)
       setLoading(false)
       return
     }
@@ -44,51 +49,55 @@ export const OrgProvider = ({ children }) => {
     setLoading(true)
     try {
       const fetchedOrg = await tenantOrgService.getCurrentOrg()
+      if (version !== request.current) return
 
       if (!fetchedOrg) {
         // No active org — check for soft-deleted org first
         const deleted = await tenantOrgService.getDeletedOrg().catch(() => null)
+        if (version !== request.current) return
         if (deleted) {
           setOrg(null)
           setDeletedOrg(deleted)
           setOrgMembers([])
           setMyRole(null)
           setPendingInvite(null)
-          setLoading(false)
           return
         }
 
         // No deleted org — check for pending team invite
         const teamInvite = await tenantOrgService.getPendingInviteForUser().catch(() => null)
+        if (version !== request.current) return
         setOrg(null)
         setDeletedOrg(null)
         setOrgMembers([])
         setMyRole(null)
         setPendingInvite(teamInvite)
-        setLoading(false)
         return
       }
 
+      const members = await tenantOrgService.getOrgMembers(fetchedOrg.id)
+      if (version !== request.current) return
       setDeletedOrg(null)
-
       setOrg(fetchedOrg)
       setPendingInvite(null)
-
-      // Fetch members
-      const members = await tenantOrgService.getOrgMembers(fetchedOrg.id)
       setOrgMembers(members)
 
       // Determine current user's role
       const myMembership = members.find(m => m.userId === userId)
       setMyRole(myMembership?.role ?? null)
     } catch (error) {
+      if (version !== request.current) return
       console.error('OrgContext: Failed to fetch org data', error)
       setOrg(null)
       setOrgMembers([])
       setMyRole(null)
       setPendingInvite(null)
+      setDeletedOrg(null)
     } finally {
-      setLoading(false)
+      if (version === request.current) {
+        setResolvedUserId(userId)
+        setLoading(false)
+      }
     }
   }, [userId])
 
@@ -129,6 +138,7 @@ export const OrgProvider = ({ children }) => {
     orgMembers,
     myRole,
     loading,
+    resolvedUserId,
     pendingInvite,
     deletedOrg,
     refreshOrg,
@@ -136,7 +146,7 @@ export const OrgProvider = ({ children }) => {
     softDeleteOrg,
     hardDeleteOrg,
     restoreOrg,
-  }), [org, orgMembers, myRole, loading, pendingInvite, deletedOrg, refreshOrg, createOrg, softDeleteOrg, hardDeleteOrg, restoreOrg])
+  }), [org, orgMembers, myRole, loading, resolvedUserId, pendingInvite, deletedOrg, refreshOrg, createOrg, softDeleteOrg, hardDeleteOrg, restoreOrg])
 
   return (
     <OrgContext.Provider value={value}>

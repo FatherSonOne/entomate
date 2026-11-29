@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { SkeletonRows } from '../components/PageSkeleton'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Key, Signal, TextInput } from '../components/bench'
@@ -28,7 +29,7 @@ export default function ResetPassword(): React.ReactElement {
   if (auth.loading) {
     return (
       <AuthFrame title="Set a new password" actions={back}>
-        <Signal tone="live">Checking your link</Signal>
+        <SkeletonRows label="Checking your password reset link" shape="setting" count={2} />
       </AuthFrame>
     )
   }

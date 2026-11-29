@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { SkeletonRows } from '../components/PageSkeleton'
 import { useParams, Link } from 'react-router-dom'
 import { Logo } from '../components/Logo'
 import { requestConsent } from '../services/publicConsent'
@@ -95,7 +96,7 @@ function OptOutForm({ token }) {
 
           {loading && (
             <section className="legal-intro">
-              <p className="muted" role="status">Checking your opt-out link…</p>
+              <SkeletonRows label="Checking your opt-out link" shape="text" count={2} />
             </section>
           )}
 

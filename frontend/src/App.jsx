@@ -1,9 +1,10 @@
 import React, { Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute'
 import OrgSetupGate from './components/teams/OrgSetupGate'
 import Layout from './components/Layout'
 import PageLoader from './components/PageLoader'
+import { loadingPage } from './components/PageSkeleton'
 import BootLoader from './components/BootLoader'
 import NavTrailRecorder from './components/NavTrailRecorder'
 
@@ -53,14 +54,19 @@ function MeetingsEntry() {
   return <MeetingStart />
 }
 
+function StandaloneRoute() {
+  const { pathname, search } = useLocation()
+  return <Suspense key={pathname} fallback={<PageLoader page={loadingPage(pathname, search)} />}><Outlet /></Suspense>
+}
+
 export default function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <NavTrailRecorder />
       <BootLoader />
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          {/* Public routes */}
+      <Routes>
+        {/* Public routes */}
+        <Route element={<StandaloneRoute />}>
           <Route path="/" element={<LandingPage />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/terms" element={<Terms />} />
@@ -71,45 +77,46 @@ export default function App() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/meet/:id" element={<LiveMeetingRoom guest />} />
 
-          {/* Protected routes */}
-          <Route path="/" element={<ProtectedRoute><OrgSetupGate><Layout /></OrgSetupGate></ProtectedRoute>}>
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="meetings" element={<MeetingsEntry />} />
-            <Route path="meetings/workspace" element={<Meetings />} />
-            <Route path="meetings/upcoming" element={<Meetings upcoming />} />
-            <Route path="meetings/room" element={<LiveMeetingRoom />} />
-            <Route path="meetings/room/:id" element={<LiveMeetingRoom />} />
-            <Route path="meetings/:id" element={<MeetingDetail />} />
-            <Route path="projects" element={<Projects />} />
-            <Route path="projects/:id" element={<ProjectDetail />} />
-            <Route path="projects/:id/dashboard" element={<Navigate to=".." relative="path" replace />} />
-            <Route path="project-dashboard" element={<Navigate to="/tasks?view=lanes" replace />} />
-            <Route path="tasks" element={<Tasks />} />
-            <Route path="automations" element={<Automations />} />
-            {/* Workflows and Agents merged into Automations (2026-11-22). The builder stays at /workflows/:id. */}
-            <Route path="workflows" element={<Navigate to="/automations" replace />} />
-            <Route path="agents" element={<Navigate to="/settings" replace state={{ section: 'meeting-agents' }} />} />
-            <Route path="goals" element={<Navigate to="/projects" replace />} />
-            <Route path="analytics" element={<Insights />} />
-            <Route path="insights" element={<Navigate to="/analytics" replace />} />
-            <Route path="reports" element={<Navigate to="/analytics?export=" replace />} />
-            <Route path="calendar" element={<CalendarMoved />} />
-            <Route path="search" element={<Search />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="bot" element={<Bot />} />
-            <Route path="bot-launcher" element={<Navigate to="/bot" replace />} />
-            <Route path="guide" element={<UsersGuide />} />
-            {/* Ask Entomate: every saved conversation, the rail's "View all" (EAI-02c slice 4). */}
-            <Route path="assistant/history" element={<EntoAiHistoryPage />} />
-          </Route>
-
-          {/* Workflow builder - full screen, outside Layout */}
-          <Route path="workflows/:id" element={<ProtectedRoute><WorkflowBuilder /></ProtectedRoute>} />
-
-          {/* Catch-all 404 */}
           <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Suspense>
+        </Route>
+
+        {/* Protected routes */}
+        <Route path="/" element={<ProtectedRoute><OrgSetupGate><Layout /></OrgSetupGate></ProtectedRoute>}>
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="meetings" element={<MeetingsEntry />} />
+          <Route path="meetings/workspace" element={<Meetings />} />
+          <Route path="meetings/upcoming" element={<Meetings upcoming />} />
+          <Route path="meetings/room" element={<LiveMeetingRoom />} />
+          <Route path="meetings/room/:id" element={<LiveMeetingRoom />} />
+          <Route path="meetings/:id" element={<MeetingDetail />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/:id" element={<ProjectDetail />} />
+          <Route path="projects/:id/dashboard" element={<Navigate to=".." relative="path" replace />} />
+          <Route path="project-dashboard" element={<Navigate to="/tasks?view=lanes" replace />} />
+          <Route path="tasks" element={<Tasks />} />
+          <Route path="automations" element={<Automations />} />
+          {/* Workflows and Agents merged into Automations (2026-11-22). The builder stays at /workflows/:id. */}
+          <Route path="workflows" element={<Navigate to="/automations" replace />} />
+          <Route path="agents" element={<Navigate to="/settings" replace state={{ section: 'meeting-agents' }} />} />
+          <Route path="goals" element={<Navigate to="/projects" replace />} />
+          <Route path="analytics" element={<Insights />} />
+          <Route path="insights" element={<Navigate to="/analytics" replace />} />
+          <Route path="reports" element={<Navigate to="/analytics?export=" replace />} />
+          <Route path="calendar" element={<CalendarMoved />} />
+          <Route path="search" element={<Search />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="bot" element={<Bot />} />
+          <Route path="bot-launcher" element={<Navigate to="/bot" replace />} />
+          <Route path="guide" element={<UsersGuide />} />
+          {/* Ask Entomate: every saved conversation, the rail's "View all" (EAI-02c slice 4). */}
+          <Route path="assistant/history" element={<EntoAiHistoryPage />} />
+        </Route>
+
+        {/* Workflow builder - full screen, outside Layout */}
+        <Route element={<ProtectedRoute><StandaloneRoute /></ProtectedRoute>}>
+          <Route path="workflows/:id" element={<WorkflowBuilder />} />
+        </Route>
+      </Routes>
     </BrowserRouter>
   )
 }

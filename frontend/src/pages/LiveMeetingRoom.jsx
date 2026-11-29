@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SkeletonRows } from '../components/PageSkeleton'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Link2, Mic, MicOff, MonitorUp, Video, VideoOff } from 'lucide-react'
@@ -502,7 +503,7 @@ export default function LiveMeetingRoom({ guest = false }) {
     <div className={guest ? 'bs-tokens bs-skin bs-meeting-guest' : 'bs-meeting-workspace'}>
       {!guest && <MeetingNavigation back={{ to: START, label: 'Start' }} />}
       <TitleRule title={pageTitle} crumbs={!guest && <MeetingTrail current="Live room" />} />
-      {loading && <p role="status">Loading live room…</p>}
+      {loading && <SkeletonRows label="Loading live room" shape="setting" count={3} />}
       {error && <p className="bs-meeting-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {!guest && id && room && !room.finished && <div className="bs-meeting-room-actions">

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { meetingsApi } from '../../services/api'
 import cache from '../../services/apiCache'
 import { useToast } from '../vc/ToastProvider'
@@ -258,7 +259,7 @@ export function FollowUpLetter({ state }: { state: FollowUpState }): React.React
     </div>
   ) : null
   if (!data?.row && loadStatus) return loadStatus
-  if (!data) return <p className="bs-sub bs-fu-wait">Drafting the follow-up…</p>
+  if (!data) return <SkeletonRows label="Loading follow-up" shape="text" count={3} />
   const row = data.row
   if (!row) return <p className="bs-sub bs-fu-wait">The follow-up is drafted as soon as the minutes are ready.</p>
   const editable = canEdit(data)

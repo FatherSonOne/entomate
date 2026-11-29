@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
+import { SkeletonBar, SkeletonRows } from '../components/PageSkeleton'
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Search, Loader2, Mic } from 'lucide-react'
 import { ExternalLinkIcon } from '../components/icons/ExternalLinkIcon'
@@ -483,11 +484,9 @@ export default function Meetings({ upcoming = false }) {
           <Key onClick={exitSelectionMode}>Done</Key>
         </div>
       )}
-      <div className="bs-mtg-list" aria-busy={loading || undefined}>
+      <div className="bs-mtg-list">
         {loading ? (
-          <div className="bs-mtg-empty">
-            <Signal tone="brand">Loading meetings</Signal>
-          </div>
+          <SkeletonRows label="Loading meetings" shape="meeting" count={5} />
         ) : error ? (
           <div className="bs-mtg-empty">
             <Signal tone="brand">Error</Signal>
@@ -543,7 +542,7 @@ export default function Meetings({ upcoming = false }) {
       <TitleRule
         title={upcoming ? 'Upcoming' : 'Meeting workspace'}
         crumbs={<MeetingTrail current={upcoming ? 'Upcoming' : 'Meeting workspace'} />}
-        meta={upcoming ? <><b>Upcoming</b> · from your calendar</> : <><b>{total} meetings</b> · {week.length} this week · {formatLength(weekMs)} recorded</>}
+        meta={upcoming ? <><b>Upcoming</b> · from your calendar</> : loading ? <SkeletonBar className="en-skel-meta" /> : <><b>{total} meetings</b> · {week.length} this week · {formatLength(weekMs)} recorded</>}
         actions={(
           <div className="bs-mtg-actions">
             <Key onClick={openRecorder} aria-haspopup="dialog" icon={<Mic aria-hidden="true" />}>Record</Key>

@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { Link } from 'react-router-dom'
 import { settingsApi } from '../../services/api'
 import { useOrg } from '../../contexts/OrgContext'
@@ -66,7 +67,7 @@ export default function MeetingAgentsSettings() {
 
   if (!orgId) return <p className="bs-agents-note">Join or create a workspace to set up meeting agents.</p>
   if (error && !settings) return <p className="bs-agents-note bs-agents-err" role="alert">{error}</p>
-  if (!settings) return <p className="bs-agents-note">Loading…</p>
+  if (!settings) return <SkeletonRows label="Loading meeting agents" shape="setting" count={4} />
 
   return (
     <div className="bs-agents">

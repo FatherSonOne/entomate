@@ -4,6 +4,7 @@
  * (read by services/retentionService.js) and .consent_jurisdiction. Owners and admins only.
  */
 import React, { useEffect, useRef, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { settingsApi } from '../../services/api'
 import { useOrg } from '../../contexts/OrgContext'
 import { Key, Switch } from '../bench'
@@ -73,13 +74,14 @@ export default function PrivacySettings(): React.ReactElement {
 
   if (!policy || !admin) {
     return (
-      <div className="bs-set-sub">
-        <span className="bs-h3">Data and privacy</span>
-        <span className="bs-lbl" role="status">
-          {admin ? status ?? 'Loading data and privacy settings…' : 'Only owners and admins can view or change these settings.'}
-        </span>
-        {admin && status && <Key size="sm" onClick={() => { setStatus(null); setAttempt(value => value + 1) }}>Retry</Key>}
-      </div>
+      <>
+        <div className="bs-set-sub">
+          <span className="bs-h3">Data and privacy</span>
+          {(!admin || status) && <span className="bs-lbl" role="status">{admin ? status : 'Only owners and admins can view or change these settings.'}</span>}
+          {admin && status && <Key size="sm" onClick={() => { setStatus(null); setAttempt(value => value + 1) }}>Retry</Key>}
+        </div>
+        {admin && !status && <SkeletonRows label="Loading data and privacy settings" shape="setting" count={2} />}
+      </>
     )
   }
 

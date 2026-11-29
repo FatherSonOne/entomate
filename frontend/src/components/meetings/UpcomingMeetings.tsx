@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Drawer, Key, Section, Select, Signal, Switch, TextInput, useMediaQuery, PHONE_QUERY, cx } from '../bench'
 import CarryForward, { type CarryForwardData } from './CarryForward'
@@ -505,7 +506,7 @@ export default function UpcomingMeetings(): React.ReactElement {
   }
 
   if (loading && !data) {
-    return <div className="bs-mtg-empty"><Signal tone="brand">Loading your calendar</Signal></div>
+    return <SkeletonRows label="Loading your calendar" shape="calendar" count={5} />
   }
   if (data && !data.connected) {
     const connect = async (): Promise<void> => {
