@@ -3,10 +3,12 @@ import { createAutoMicLevel } from './autoMicLevel'
 
 export const MIC_MODES = {
   'noise-reduction': 'Noise reduction',
+  'strong-noise-reduction': 'Strong noise reduction',
   original: 'Original mic',
 } as const
 
 export type MicMode = keyof typeof MIC_MODES
+type NativeMicMode = Exclude<MicMode, 'strong-noise-reduction'>
 export const MIC_CHECK_MS = 5000
 
 export const MIC_CHECK_LEVELS = {
@@ -49,17 +51,21 @@ export async function measureMicCheck(sample: Blob): Promise<MicCheckLevel | nul
 export function microphoneConstraints(mode: MicMode, deviceId?: string): MediaTrackConstraints {
   return {
     echoCancellation: true,
-    noiseSuppression: mode === 'noise-reduction',
+    noiseSuppression: mode !== 'original',
     ...(deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : {}),
   }
 }
 
-export function reportedMicMode(track: MediaStreamTrack): MicMode | null {
+export function nativeMicMode(mode: MicMode): NativeMicMode {
+  return mode === 'original' ? 'original' : 'noise-reduction'
+}
+
+export function reportedMicMode(track: MediaStreamTrack): NativeMicMode | null {
   const reduction = track.getSettings?.().noiseSuppression
   return typeof reduction === 'boolean' ? reduction ? 'noise-reduction' : 'original' : null
 }
 
-export async function applyMicMode(track: MediaStreamTrack, mode: MicMode): Promise<MicMode | null> {
+export async function applyMicMode(track: MediaStreamTrack, mode: NativeMicMode): Promise<NativeMicMode | null> {
   await track.applyConstraints({
     ...track.getConstraints?.(),
     noiseSuppression: { exact: mode === 'noise-reduction' },
@@ -68,7 +74,10 @@ export async function applyMicMode(track: MediaStreamTrack, mode: MicMode): Prom
 }
 
 export async function captureMicCheck(mode: MicMode, deviceId: string | undefined, signal: AbortSignal, autoMicLevel = false) {
-  const mimeType = typeof MediaRecorder === 'undefined' ? null : pickAudioMime(type => MediaRecorder.isTypeSupported(type))
+  const canRecord = (type: string) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type)
+  // Preserve the quiet input in the comparison before applying RNNoise.
+  const lossless = 'audio/webm;codecs=pcm'
+  const mimeType = mode === 'strong-noise-reduction' && canRecord(lossless) ? lossless : pickAudioMime(canRecord)
   if (!mimeType || !navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot record a mic check.')
   const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(mode, deviceId) })
   let recorder: MediaRecorder | undefined
