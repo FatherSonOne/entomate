@@ -9,7 +9,7 @@ function voicedSignal(seed, seconds) {
   });
 }
 
-test('repairs delayed tab bleed during overlapping speech and keeps the clip on its original clock', () => {
+test.each([0, 24])('repairs overlapping speech with a %i-sample offset between sources and Combined', shift => {
   const tab = voicedSignal(17, 7);
   const speech = voicedSignal(311, 7);
   const delay = 4601;
@@ -25,10 +25,11 @@ test('repairs delayed tab bleed during overlapping speech and keeps the clip on 
     mic[i] = speech[i] * 0.5 + echo;
     if (i >= history && i < history + mix.length / 2) {
       const offset = (i - history) * 2;
-      clean[offset] = tab[i] * 0.91 + speech[i] * 0.5;
-      clean[offset + 1] = tab[i] * 0.71 + speech[i] * 0.5;
-      mix[offset] = clean[offset] + echo;
-      mix[offset + 1] = clean[offset + 1] + echo;
+      const mixedEcho = leaking ? 0.54 * (tab[i - shift - delay] ?? 0) + 0.12 * (tab[i - shift - delay - 6] ?? 0) : 0;
+      clean[offset] = tab[i - shift] * 0.91 + speech[i - shift] * 0.5;
+      clean[offset + 1] = tab[i - shift] * 0.71 + speech[i - shift] * 0.5;
+      mix[offset] = clean[offset] + mixedEcho;
+      mix[offset + 1] = clean[offset + 1] + mixedEcho;
     }
   }
   const original = mix.slice();

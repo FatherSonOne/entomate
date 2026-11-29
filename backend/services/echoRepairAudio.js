@@ -6,6 +6,7 @@ const SCAN_RATE = SAMPLE_RATE / DECIMATION;
 const BLOCK = 3 * SAMPLE_RATE;
 const FADE = Math.round(0.018 * SAMPLE_RATE);
 const TAP_COUNT = 33;
+const ALIGNMENT_SAMPLES = Math.round(0.04 * SAMPLE_RATE);
 
 function downsample(audio) {
   const result = new Float32Array(Math.floor(audio.length / DECIMATION));
@@ -112,6 +113,30 @@ function fitEcho(mic, tab, start, end, delay) {
   return { firstTap, weights };
 }
 
+function alignReference(target, reference, referenceStart) {
+  let targetPower = 0;
+  for (let i = 0; i < target.length; i += 12) targetPower += target[i] ** 2;
+  if (!targetPower) return null;
+
+  let best = { shift: 0, gain: 0, score: 0 };
+  const compare = shift => {
+    let paired = 0;
+    let power = 0;
+    const offset = referenceStart + shift;
+    for (let i = Math.max(0, Math.ceil(-offset / 12) * 12); i < target.length && i + offset < reference.length; i += 12) {
+      const signal = reference[offset + i];
+      paired += target[i] * signal;
+      power += signal * signal;
+    }
+    const score = power > 0 ? paired / Math.sqrt(targetPower * power) : 0;
+    if (score > best.score) best = { shift, gain: paired / power, score };
+  };
+  for (let shift = -ALIGNMENT_SAMPLES; shift <= ALIGNMENT_SAMPLES; shift += 12) compare(shift);
+  const coarse = best.shift;
+  for (let shift = Math.max(-ALIGNMENT_SAMPLES, coarse - 11); shift <= Math.min(ALIGNMENT_SAMPLES, coarse + 11); shift++) compare(shift);
+  return best;
+}
+
 /** Subtract the mic's estimated speaker leak from both channels of Combined.
  * Mic and Tab include any history used for measuring delay before the clip. */
 function repairEcho(mix, mic, tab, history, ranges) {
@@ -127,20 +152,25 @@ function repairEcho(mix, mic, tab, history, ranges) {
       if (delay === null) continue;
       const filter = fitEcho(mic, tab, Math.max(first, start - SAMPLE_RATE / 2), end, delay);
       if (!filter) continue;
-      let echoPower = 0;
-      let micPower = 0;
-      let paired = 0;
-      for (let i = start; i < end; i += 12) {
-        const echo = estimateEcho(tab, i, filter);
-        echoPower += echo * echo;
-        micPower += mic[i] * mic[i];
-        paired += echo * mic[i];
+      // Separate MediaRecorders and codec seek preroll can shift these streams
+      // by a fraction of a frame. Align the direct tab sound, then match the
+      // estimated leak against the part of Combined left after the direct tab.
+      const mixed = new Float32Array(end - start);
+      for (let i = 0; i < mixed.length; i++) {
+        const offset = (start + i - history) * 2;
+        mixed[i] = (mix[offset] + mix[offset + 1]) * 0.5;
       }
-      if (echoPower <= 0 || micPower <= 0 || paired / Math.sqrt(echoPower * micPower) < 0.27) continue;
-      const strength = Math.min(1, paired / echoPower) * 0.9;
+      const direct = alignReference(mixed, tab, start);
+      if (!direct || direct.score < 0.38) continue;
+      const residual = mixed.map((sample, i) => sample - (tab[start + direct.shift + i] ?? 0) * direct.gain);
+      const leakage = new Float32Array(mixed.length + 2 * ALIGNMENT_SAMPLES);
+      for (let i = 0; i < leakage.length; i++) leakage[i] = estimateEcho(tab, start - ALIGNMENT_SAMPLES + i, filter);
+      const match = alignReference(residual, leakage, ALIGNMENT_SAMPLES);
+      if (!match || match.score < 0.3 || match.gain > 1.7) continue;
+      const strength = match.gain * 0.9;
       for (let i = start; i < end; i++) {
         const gain = strength * Math.min(1, (i - start) / FADE, (end - i - 1) / FADE);
-        const echo = estimateEcho(tab, i, filter) * gain;
+        const echo = leakage[ALIGNMENT_SAMPLES + match.shift + i - start] * gain;
         const offset = (i - history) * 2;
         mix[offset] -= echo;
         mix[offset + 1] -= echo;
