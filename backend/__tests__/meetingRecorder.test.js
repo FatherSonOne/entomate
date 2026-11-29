@@ -296,6 +296,28 @@ describe('recorder routes', () => {
     expect(empty.status).toBe(400);
   });
 
+  test('keeps confirmed speaker echo ranges on the recording clock', async () => {
+    const server = app();
+    const id = await startAndUpload(server, 1);
+    await request(server).post(`/api/recordings/${id}/finish`).set(as(MEMBER)).send({
+      pieces: 1,
+      echoRanges: [
+        { startMs: -100, endMs: 900 },
+        { startMs: 1200, endMs: 4100 },
+        { startMs: 3200, endMs: 9000 },
+        { startMs: 9500, endMs: null },
+        { startMs: 24_100, endMs: 33_000 },
+        { startMs: 31_000, endMs: 34_000 },
+      ],
+    }).expect(202);
+    await settle(id);
+    expect(meeting(id).recording_job.echoRanges).toEqual([
+      { startMs: 1200, endMs: 4100 },
+      { startMs: 24_100, endMs: 30_000 },
+    ]);
+    expect(meeting(id).recording_job.tabAudioGaps).toBeUndefined();
+  });
+
   test('finish waits for missing pieces, then transcribes into a full meeting', async () => {
     const server = app();
     const id = await startAndUpload(server, 2);

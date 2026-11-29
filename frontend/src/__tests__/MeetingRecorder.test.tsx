@@ -30,6 +30,10 @@ vi.mock('../services/strongNoise', async (importOriginal) => ({
 vi.mock('../services/strongNoisePreview', () => ({
   compareStrongNoise: vi.fn(async () => ({ before: new Blob(['before']), after: new Blob(['after']) })),
 }))
+vi.mock('../services/recordingEcho', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/recordingEcho')>(),
+  createEchoTap: vi.fn(),
+}))
 
 import MeetingRecorder from '../components/meetings/MeetingRecorder'
 import RecordingStatus from '../components/meetings/RecordingStatus'
@@ -39,6 +43,7 @@ import { installChunkReload } from '../services/chunkReload'
 import { measureMicCheck } from '../services/recordingMicrophone'
 import { createStrongNoise } from '../services/strongNoise'
 import { compareStrongNoise } from '../services/strongNoisePreview'
+import { createEchoTap, type EchoWindow } from '../services/recordingEcho'
 import {
   PieceUploader,
   canRetry,
@@ -835,6 +840,80 @@ describe('MeetingRecorder', () => {
     )
     expect(createStrongNoise).toHaveBeenCalledOnce()
     expect(recorders[0]?.state).toBe('recording')
+  })
+
+  test('shows speaker echo in both controls, rechecks, then saves the affected range', async () => {
+    class EchoAudioContext extends FakeAudioContext {
+      destination = new FakeAudioNode()
+      currentTime = 0
+    }
+    const tap = Object.assign(new FakeAudioNode(), {
+      port: { close: vi.fn(), postMessage: vi.fn(), onmessage: null as ((event: { data: EchoWindow }) => void) | null },
+    })
+    vi.mocked(createEchoTap).mockResolvedValueOnce(tap as unknown as AudioWorkletNode)
+    vi.stubGlobal('AudioContext', EchoAudioContext)
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const popDoc = frame.contentDocument!
+    const open = vi.spyOn(window, 'open').mockReturnValue({
+      document: popDoc, addEventListener: vi.fn(), close: vi.fn(), focus: vi.fn(),
+    } as unknown as Window)
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      renderRecorder()
+      fireEvent.click(screen.getByRole('radio', { name: /browser tab/i }))
+      fireEvent.click(screen.getByRole('checkbox', { name: /save separate mic and tab tracks/i }))
+      fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+      clock.mockReturnValue(100_000)
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+      await screen.findByRole('button', { name: 'Check for echo' })
+      fireEvent.click(screen.getByRole('button', { name: /pop out/i }))
+      const pop = within(popDoc.body)
+      await pop.findByRole('button', { name: 'Check for echo' })
+
+      const context = vi.mocked(createEchoTap).mock.calls[0]?.[0] as unknown as EchoAudioContext
+      let seed = 21
+      const tab = Float32Array.from({ length: 2160 }, () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return (seed / 2 ** 31 - 1) * 0.08
+      })
+      const bleed = Float32Array.from(tab, (_, i) => (tab[i - 214] ?? 0) * 0.38)
+      const silent = new Float32Array(tab.length)
+      const sample = (endMs: number, mic: Float32Array) => {
+        clock.mockReturnValue(100_000 + endMs)
+        context.currentTime = endMs / 1000
+        tap.port.onmessage?.({ data: { tab, mic, sampleRate: 2400, endTime: context.currentTime } })
+      }
+      act(() => {
+        sample(900, bleed)
+        sample(1800, bleed)
+        sample(2700, bleed)
+      })
+      expect(screen.getByText(/possible speaker echo/i)).toBeInTheDocument()
+      expect(pop.getByText(/possible speaker echo/i)).toBeInTheDocument()
+      fireEvent.click(pop.getByRole('button', { name: 'Check again' }))
+      expect(pop.getByText(/checking for speaker echo/i)).toBeInTheDocument()
+      expect(tap.port.postMessage).toHaveBeenCalledWith('reset')
+      act(() => {
+        sample(3600, silent)
+        sample(4500, silent)
+      })
+      expect(pop.getByText('No speaker echo detected.')).toBeInTheDocument()
+      expect(screen.getByText('No speaker echo detected.')).toBeInTheDocument()
+      expect(getDisplayMedia).toHaveBeenCalledOnce()
+      expect(recorders.slice(0, 3).map(recorder => recorder.state)).toEqual(['recording', 'recording', 'recording'])
+      clock.mockReturnValue(105_000)
+      fireEvent.click(pop.getByRole('button', { name: 'Stop recording' }))
+      await waitFor(() => expect(api.finish).toHaveBeenCalledWith('m-1', 1, {
+        echoRanges: [{ startMs: 0, endMs: 2700 }],
+      }))
+      expect(tap.port.close).toHaveBeenCalledOnce()
+    } finally {
+      clock.mockRestore()
+      open.mockRestore()
+      frame.remove()
+    }
   })
 
   test('retries the disconnected mic from the pop-out and saves only the mic gap', async () => {

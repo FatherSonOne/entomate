@@ -804,6 +804,7 @@ export default function MeetingDetail() {
             cloudRoom={recordingJob?.roomCapture === 'daily'}
             sharedClipId={sharedClipId}
             gaps={keptRecording && (browserRecording || roomRecording) ? recordingJob.audioGaps : undefined}
+            echoRanges={keptRecording && browserRecording ? recordingJob.echoRanges : undefined}
             waveformPeaks={keptRecording ? toWaveformPeaks(meeting.recording_job?.waveformPeaks) : null}
             waveformReplacement={rebuildingTranscript
               ? <DebriefLoader source={recordingRebuildSource(recordingJob, meeting.title, meeting.attendees)} />

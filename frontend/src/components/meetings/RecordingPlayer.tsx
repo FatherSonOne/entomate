@@ -3,7 +3,7 @@ import { ChevronDown, Loader2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipF
 import { Display, Key, Tape, Toggle, type TapeMarker } from '../bench'
 import { formatClock, type TranscriptSegment } from '../../services/meetingTranscriptService'
 import { loadRecordingAudio, loadRecordingWaveformPeaks, removeRecordingAudio, type AudioTracks, type RecordingAudio } from '../../services/meetingRecorderService'
-import { ISOLATED_AUDIO_TRACKS, roomParticipantTracks, TRACK_LABELS, type AudioGap, type IsolatedAudioTrack, type PlaybackTrack, type RecordingTrack, type RoomParticipantTrack } from '../../services/recordingAudioTracks'
+import { ISOLATED_AUDIO_TRACKS, roomParticipantTracks, TRACK_LABELS, type AudioGap, type EchoRange, type IsolatedAudioTrack, type PlaybackTrack, type RecordingTrack, type RoomParticipantTrack } from '../../services/recordingAudioTracks'
 import { TrackSaveStatus, type TrackSaveStates } from './TrackSaveStatus'
 import { readRecordingWaveform, waveformFromPeaks } from '../../services/recordingWaveform'
 import { recordingSpeakers } from './recordingSpeakers'
@@ -31,6 +31,7 @@ export interface RecordingPlayerProps {
   cloudRoom?: boolean
   sharedClipId?: string | null
   gaps?: ReadonlyArray<AudioGap>
+  echoRanges?: ReadonlyArray<EchoRange>
   durationMs?: number | null
   waveformPeaks?: ReadonlyArray<number> | null
   /** Progress shown in place of the waveform while the transcript is rebuilt. */
@@ -73,7 +74,7 @@ function rulerMarks(durationMs: number): number[] {
 }
 
 export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayerProps>(function RecordingPlayer(
-  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onStepMoment, onTime, onAudioRemoved },
+  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onStepMoment, onTime, onAudioRemoved },
   ref,
 ) {
   const [clipsOpen, setClipsOpen] = useState(Boolean(sharedClipId))
@@ -277,6 +278,12 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
     const nextTrack = gapPlaybackTrack(gap)
     if (nextTrack === track) seek(gap.startMs, true)
     else switchTrack(nextTrack, gap.startMs, true)
+  }
+
+  const playEcho = (range: EchoRange): void => {
+    if (track && track !== 'adjusted' && (audioTracks?.[track]?.durationMs ?? 0) <= range.startMs) {
+      switchTrack(undefined, range.startMs, true)
+    } else seek(range.startMs, true)
   }
 
   const updatePosition = (audio: HTMLAudioElement): void => {
@@ -706,6 +713,24 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
             </div>
           )
         })}
+        {!audioRemoved && timelineDuration > 0 && echoRanges.length > 0 && (
+          <div className="bs-recording-gaps" role="group" aria-label="Speaker echo markers">
+            <span>Possible speaker echo</span>
+            <div className="bs-recording-gap-lane bs-recording-echo-lane">
+              {echoRanges.filter(range => range.startMs < timelineDuration).map(range => {
+                const end = Math.min(range.endMs, timelineDuration)
+                const label = `Possible speaker echo from ${formatClock(range.startMs)} to ${formatClock(end)}. Play from here.`
+                return (
+                  <button type="button" key={range.startMs} aria-label={label} title={label} onClick={() => playEcho(range)}
+                    style={{
+                      left: `min(${range.startMs / timelineDuration * 100}%, calc(100% - 24px))`,
+                      width: `${(end - range.startMs) / timelineDuration * 100}%`,
+                    }} />
+                )
+              })}
+            </div>
+          </div>
+        )}
         {speakerColorsVisible && (
           <ul className="bs-recording-speakers" role="list" aria-label="Waveform speakers">
             {[...speakers.colors].map(([speaker, color]) => (

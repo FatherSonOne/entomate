@@ -21,7 +21,8 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { lockRecording, recordingJournal, savedTrackCoverage, type SavedRecording } from '../../services/recordingJournal'
-import { ISOLATED_AUDIO_TRACKS, type IsolatedAudioTrack, type RecordingGaps } from '../../services/recordingAudioTracks'
+import { ISOLATED_AUDIO_TRACKS, type IsolatedAudioTrack, type RecordingAudioNotes } from '../../services/recordingAudioTracks'
+import { createEchoTap, detectEcho, EchoTracker, type EchoStatus, type EchoWindow } from '../../services/recordingEcho'
 import { applyMicMode, MIC_CHECK_LEVELS, MIC_MODES, microphoneConstraints, nativeMicMode, reportedMicMode, type MicMode } from '../../services/recordingMicrophone'
 import { createAutoMicLevel, supportsAutoMicLevel } from '../../services/autoMicLevel'
 import { createStrongNoise, STRONG_NOISE_SAMPLE_RATE, supportsStrongNoise } from '../../services/strongNoise'
@@ -81,7 +82,8 @@ interface Capture {
   audioRecorder: MediaRecorder
   sourceTracks: SourceTrackCapture[]
   splitAudio: boolean
-  gaps: RecordingGaps
+  audioNotes: RecordingAudioNotes
+  echo: EchoTracker
   unwatch: Partial<Record<IsolatedAudioTrack, () => void>>
   inputs: Partial<Record<IsolatedAudioTrack, AudioInput>>
   mix: MediaStreamAudioDestinationNode
@@ -329,6 +331,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const [recoveryProgress, setRecoveryProgress] = useState<Partial<Record<string, TrackSaveStates>>>({})
   const [finishedTracks, setFinishedTracks] = useState<TrackSaveStates | null>(null)
   const [, setSourceRevision] = useState(0)
+  const [echoStatus, setEchoStatus] = useState<EchoStatus>('idle')
+  const [echoReady, setEchoReady] = useState(false)
+  const recheckEcho = useRef<(() => void) | null>(null)
   const [savedRecordings, setSavedRecordings] = useState<SavedRecording[]>([])
   const [recovering, setRecovering] = useState<string | null>(null)
   const journal = useRef<{ id: string; release: () => void } | null>(null)
@@ -393,7 +398,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const bankedMs = useRef(0)
   const activeSince = useRef<number | null>(null)
   const msAtLastPiece = useRef(0)
-  const recordedMs = (now = Date.now()): number => bankedMs.current + (activeSince.current === null ? 0 : now - activeSince.current)
+  const recordedMs = useCallback((now = Date.now()): number => bankedMs.current + (activeSince.current === null ? 0 : now - activeSince.current), [])
   const stopping = useRef(false)
   // Read by device 'ended' listeners set up before the meeting id reached state.
   const meetingRef = useRef<string | null>(null)
@@ -549,17 +554,17 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     // Manual mic mute is intentional, even if the browser reports silence.
     const unavailable = (kind === 'tab' || track.enabled) && !hasAudio(track)
     const field = kind === 'mic' ? 'micAudioGaps' : 'tabAudioGaps'
-    const gaps = current.gaps[field] ?? []
+    const gaps = current.audioNotes[field] ?? []
     const last = gaps.at(-1)
     const atMs = Math.round(recordedMs())
     if (unavailable && last?.endMs !== null) {
-      current.gaps = { ...current.gaps, [field]: [...gaps, { startMs: atMs, endMs: null }] }
+      current.audioNotes = { ...current.audioNotes, [field]: [...gaps, { startMs: atMs, endMs: null }] }
       if (kind === 'mic') setMicNotice('')
     } else if (!unavailable && last?.endMs === null) {
       const closed = atMs > last.startMs ? [{ startMs: last.startMs, endMs: atMs }] : []
-      current.gaps = { ...current.gaps, [field]: [...gaps.slice(0, -1), ...closed] }
+      current.audioNotes = { ...current.audioNotes, [field]: [...gaps.slice(0, -1), ...closed] }
     } else return
-    if (journal.current) void recordingJournal.saveGaps(journal.current.id, current.gaps).catch(() => {})
+    if (journal.current) void recordingJournal.saveAudioNotes(journal.current.id, current.audioNotes).catch(() => {})
   }
 
   const watchInput = (current: Capture, kind: IsolatedAudioTrack): void => {
@@ -962,7 +967,8 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       audioRecorder,
       sourceTracks,
       splitAudio: saveSourceTracks,
-      gaps: {},
+      audioNotes: {},
+      echo: new EchoTracker(),
       unwatch: {},
       inputs,
       mix,
@@ -1115,7 +1121,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       await Promise.all((capture.current?.sourceTracks ?? []).map(source => source.uploader.drain().catch(() => {})))
       if (!mounted.current || uploader.current !== pieces) return
       if (pieces.state.recorded === 0) throw new Error('Nothing was recorded. Check the microphone and try again.')
-      const coverage = await finishRecording(id, pieces.state.recorded, capture.current?.gaps)
+      const coverage = await finishRecording(id, pieces.state.recorded, capture.current?.audioNotes)
       if (coverage) setFinishedTracks(receivedRecordingTracks(coverage))
       if (journal.current) {
         await recordingJournal.remove(id).catch(() => {})
@@ -1180,10 +1186,74 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const showSetup = phase === 'setup' || phase === 'starting'
   const mic = c?.inputs.mic
   const tab = c?.inputs.tab
-  const tabGap = c?.gaps.tabAudioGaps?.at(-1)
-  const micGap = c?.gaps.micAudioGaps?.at(-1)
+  const tabGap = c?.audioNotes.tabAudioGaps?.at(-1)
+  const micGap = c?.audioNotes.micAudioGaps?.at(-1)
   const micAvailable = hasAudio(mic?.track)
   const tabAvailable = hasAudio(tab?.track)
+  const echoMic = micAvailable ? c?.micPath?.level.output : undefined
+  const echoTab = tabAvailable ? tab?.node : undefined
+  const microphoneInput = mic?.node
+  useEffect(() => {
+    setEchoStatus('idle')
+    setEchoReady(false)
+    if (!c || !echoMic || !echoTab || phase !== 'recording' || paused
+      || typeof AudioWorkletNode !== 'function' || !c.audioContext.audioWorklet || !c.audioContext.destination) return
+    const { audioContext, echo } = c
+    let tap: AudioWorkletNode | undefined
+    let disposed = false
+    let checkStartedAt = audioContext.currentTime
+    const detach = () => {
+      if (disposed) return
+      disposed = true
+      recheckEcho.current = null
+      echo.endInput()
+      if (!tap) return
+      tap.port.onmessage = null
+      tap.port.close()
+      try { echoMic.disconnect(tap, 0, 0) } catch { /* The capture may have closed. */ }
+      try { echoTab.disconnect(tap, 0, 1) } catch { /* The capture may have closed. */ }
+      tap.disconnect()
+    }
+    void createEchoTap(audioContext).then(node => {
+      if (disposed) {
+        node.port.close()
+        return
+      }
+      tap = node
+      echoMic.connect(tap, 0, 0)
+      echoTab.connect(tap, 0, 1)
+      tap.connect(audioContext.destination)
+      recheckEcho.current = () => {
+        echo.checkAgain()
+        checkStartedAt = audioContext.currentTime
+        node.port.postMessage('reset')
+        setEchoStatus('checking')
+      }
+      node.port.onmessage = ({ data }: MessageEvent<EchoWindow>) => {
+        if (disposed || capture.current !== c || stopping.current || activeSince.current === null) return
+        const duration = data.mic.length / data.sampleRate
+        if (data.endTime - duration < checkStartedAt - 0.02) return
+        const endMs = Math.round(recordedMs() - Math.max(0, audioContext.currentTime - data.endTime) * 1000)
+        if (endMs <= 0) return
+        const startMs = Math.max(0, Math.round(endMs - duration * 1000))
+        const status = echo.observe(detectEcho(data), startMs, endMs)
+        setEchoStatus(previous => previous !== 'idle' || status === 'echo' ? status : previous)
+        const ranges = echo.snapshot()
+        const existing = c.audioNotes.echoRanges
+        if (!ranges.length || (ranges.length === existing?.length && ranges.at(-1)?.endMs === existing.at(-1)?.endMs)) return
+        c.audioNotes = { ...c.audioNotes, echoRanges: ranges }
+        if (journal.current) void recordingJournal.saveAudioNotes(journal.current.id, c.audioNotes).catch(() => {})
+      }
+      node.addEventListener('processorerror', () => {
+        if (disposed) return
+        detach()
+        setEchoReady(false)
+        setEchoStatus('idle')
+      }, { once: true })
+      setEchoReady(true)
+    }).catch(detach)
+    return detach
+  }, [c, echoMic, echoTab, microphoneInput, paused, phase, recordedMs])
   const micDisconnected = mic?.track.readyState === 'ended'
   const micNeedsRecovery = micDisconnected || micGap?.endMs === null
   const liveMicMode = mic?.track.readyState === 'live'
@@ -1195,6 +1265,17 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     <div className="space-y-2 rounded-lg border border-line px-3 py-2">
       <LevelMeter context={c.audioContext} source={mic ?? null} label="Microphone" paused={paused} />
       {tab && <LevelMeter context={c.audioContext} source={tab} label="Tab audio" paused={paused} />}
+      {echoReady && <div className="space-y-1" role="group" aria-label="Speaker echo">
+        {echoStatus === 'echo' && <p role="status" className="text-xs text-semantic-error">
+          Possible speaker echo. Try headphones or lower your speaker volume.
+        </p>}
+        {echoStatus === 'checking' && <p role="status" className="text-xs text-content-secondary">Checking for speaker echo…</p>}
+        {echoStatus === 'waiting' && <p role="status" className="text-xs text-content-secondary">Play tab audio for a few seconds to check for echo.</p>}
+        {echoStatus === 'clear' && <p role="status" className="text-xs text-content-secondary">No speaker echo detected.</p>}
+        <button type="button" className={SECONDARY} disabled={echoStatus === 'checking'} onClick={() => recheckEcho.current?.()}>
+          {echoStatus === 'idle' ? 'Check for echo' : 'Check again'}
+        </button>
+      </div>}
       {tabGap?.endMs === null && <p role="status" className="text-xs text-semantic-error">
         Tab audio interrupted at {formatClock(tabGap.startMs)}. {paused ? 'Recording is paused.'
           : micAvailable ? 'Microphone is still recording.' : 'No audio source is available.'}
