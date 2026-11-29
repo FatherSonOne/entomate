@@ -85,7 +85,7 @@ async function withFreshProposals(messages) {
 
 export default function EntoAssistant({ isOpen, onClose, signals = [], signalTotal = 0, workspaceId = '' }) {
   const { user } = useAuth()
-  const { context, section, sectionSummary, sectionLabel, isLoading: contextLoading, isReady: contextReady } = useAssistantContext(isOpen)
+  const { context, section, sectionSummary, sectionLabel, guideTopic, isLoading: contextLoading, isReady: contextReady } = useAssistantContext(isOpen)
 
   // EAI-03: the thread lives in ento_ai_threads (the backend appends each exchange), so it
   // is read once on the first open and survives a reload and a second device.
@@ -378,6 +378,7 @@ export default function EntoAssistant({ isOpen, onClose, signals = [], signalTot
           threadId: calendarEventId ? null : threadId,
           conversationId: calendarEventId ? null : conversationId,
           calendarEventId,
+          ...(guideTopic && { guideTopic: { sectionId: guideTopic.sectionId, anchor: guideTopic.anchor } }),
           workspaceId: workspaceId || undefined,
         },
         {
@@ -427,7 +428,7 @@ export default function EntoAssistant({ isOpen, onClose, signals = [], signalTot
       setStreamingContent('')
       setToolSteps([])
     }
-  }, [inputValue, isQuerying, context, section, user, threadId, conversationId, workspaceId])
+  }, [inputValue, isQuerying, context, section, guideTopic, user, threadId, conversationId, workspaceId])
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -638,7 +639,7 @@ export default function EntoAssistant({ isOpen, onClose, signals = [], signalTot
           </div>
         </div>
 
-        <ContextCard variant="bar" sectionLabel={sectionLabel} sectionSummary={sectionSummary} context={context.data || {}} />
+        <ContextCard variant="bar" sectionLabel={sectionLabel} guideTopicTitle={guideTopic?.title} sectionSummary={sectionSummary} context={context.data || {}} />
 
         {/* Messages area */}
         <div className="la-messages" role="log" aria-live="polite" aria-busy={isQuerying || undefined}>

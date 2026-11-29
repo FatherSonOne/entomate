@@ -1,4 +1,4 @@
-const { searchUserGuide } = require('../services/entoAi/userGuide');
+const { searchUserGuide, findUserGuidePassage } = require('../services/entoAi/userGuide');
 const { version } = require('../content/user-guide.json');
 
 describe('Ask Entomate guide search', () => {
@@ -25,5 +25,13 @@ describe('Ask Entomate guide search', () => {
 
   test.each(['How do I?', 'infinite polygon rendering'])('returns no guide evidence for %s', (query) => {
     expect(searchUserGuide(query)).toEqual({ version, total: 0, guidePassages: [] });
+  });
+
+  test('resolves an exact subsection and falls back to its chapter for a stale anchor', () => {
+    expect(findUserGuidePassage({ sectionId: 'settings', anchor: 'set-appearance' }))
+      .toMatchObject({ title: 'Appearance', sectionId: 'settings', anchor: 'set-appearance' });
+    expect(findUserGuidePassage({ sectionId: 'settings', anchor: 'recap-clips' }))
+      .toMatchObject({ title: 'Settings', sectionId: 'settings', anchor: null });
+    expect(findUserGuidePassage({ sectionId: 'unknown' })).toBeNull();
   });
 });
