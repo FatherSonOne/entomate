@@ -55,6 +55,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_project: 'Reading the project',
   get_calendar: 'Checking the calendar',
   search_everything: 'Searching everything',
+  search_user_guide: 'Checking the User Guide',
   // EAI-05 write verbs: the step prepares a proposal card; nothing changes until Confirm.
   create_task: 'Preparing a task',
   update_task: 'Preparing a task change',
@@ -78,6 +79,7 @@ const TOOL_NOUNS: Record<string, string> = {
   get_project: 'Project',
   get_calendar: 'Calendar',
   search_everything: 'Search',
+  search_user_guide: 'User Guide',
 };
 
 /** Every read tool has a label (a test pins this). */

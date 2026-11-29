@@ -269,7 +269,7 @@ function News({ groups, onGo }: { groups: ReadonlyArray<ContentsGroup>; onGo: (i
 
 export default function UsersGuide(): React.ReactElement {
   const [params, setParams] = useSearchParams()
-  const { key: locationKey } = useLocation()
+  const { key: locationKey, hash } = useLocation()
   const url = readUrlState(params)
   const outlet = useOutletContext<OutletCtx | undefined>()
   const groups = useMemo(() => buildContents(CATEGORIES, guideSections), [])
@@ -315,11 +315,11 @@ export default function UsersGuide(): React.ReactElement {
 
   // Query-only navigation updates the reader without scrolling the app shell.
   useLayoutEffect(() => {
-    const anchor = nextAnchor.current
+    const anchor = nextAnchor.current ?? /^#guide-([a-z0-9-]+)$/.exec(hash)?.[1]
     nextAnchor.current = null
     readerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
     if (anchor) jumpTo(anchor, false)
-  }, [locationKey, jumpTo])
+  }, [locationKey, hash, jumpTo])
 
   // "/" focuses guide search (⌘K stays the global palette).
   useEffect(() => {

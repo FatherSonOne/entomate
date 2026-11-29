@@ -17,6 +17,7 @@ const autoJoin = require('../calendarAutoJoin');
 const { loadProjectWork } = require('../projectWork');
 const { isDone, rollup, summarizeProjects } = require('../projectRollup');
 const { readProgress, summarizeMilestones } = require('../projectProgress');
+const { searchUserGuide } = require('./userGuide');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
@@ -158,6 +159,22 @@ const OPEN_STATUS = {
 };
 
 const TOOLS = {
+  search_user_guide: {
+    label: 'User Guide',
+    declaration: {
+      description: 'Search the Entomate User Guide for product instructions, setup, shortcuts, and troubleshooting. Use focused feature and action keywords.',
+      parameters: {
+        type: SchemaType.OBJECT,
+        properties: { query: { ...STR, description: 'Product feature and action to find in the guide.' } },
+        required: ['query'],
+      },
+    },
+    async run(args) {
+      const query = typeof args.query === 'string' ? args.query.trim().slice(0, 300) : '';
+      if (!query) throw new ToolInputError('query is required');
+      return searchUserGuide(query);
+    },
+  },
   search_meetings: {
     label: 'Searching meetings',
     declaration: {
@@ -606,12 +623,13 @@ function resultCount(out) {
 }
 
 const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GUIDE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const GUIDE_CITATION_LINE = /^[ \t]*(?:\*\*)?(?:user )?guide(?:\*\*)?:[ \t]*([^\r\n]+)$/gim;
 const MAX_RECORD_LINKS = 20;
 
 /**
- * EAI-02c (LV PR-2333): the meetings and projects a read returned, as { kind, id, label } for
- * the record buttons under the answer. Tasks and action items have no detail page, so only
- * the meeting an item came from is kept.
+ * Linkable workspace records and guide passages returned by read tools.
+ * For a task or action item, link to its source meeting when one is available.
  */
 function recordLinksOf(out) {
   const links = [];
@@ -624,6 +642,13 @@ function recordLinksOf(out) {
     for (const x of Array.isArray(list) ? list : []) add('meeting', x.meetingId, x.meetingTitle);
   };
   if (!out || typeof out !== 'object') return links;
+  for (const { sectionId, anchor, title } of Array.isArray(out.guidePassages) ? out.guidePassages : []) {
+    if (typeof sectionId === 'string' && GUIDE_ID.test(sectionId)
+      && (anchor === null || (typeof anchor === 'string' && GUIDE_ID.test(anchor)))
+      && typeof title === 'string' && title.trim()) {
+      links.push({ kind: 'guide', id: sectionId, label: title, ...(anchor ? { anchor } : {}) });
+    }
+  }
   for (const m of [...(out.meetings || []), ...(out.project?.meetings || [])]) add('meeting', m.id, m.title);
   for (const p of out.projects || []) add('project', p.id, p.name);
   if (out.meeting) { add('meeting', out.meeting.id, out.meeting.title); fromItems(out.meeting.actionItems); }
@@ -639,15 +664,18 @@ function recordLinksOf(out) {
   return links;
 }
 
-/** The records the answer names, one per record, at most 20 (LV `recordLinksForAnswer`). */
+/** Use only guide titles the answer cites, and keep links to workspace records it names. */
 function recordLinksForAnswer(answer, links) {
   if (!answer) return [];
   const lower = answer.toLowerCase();
+  const guideTitles = new Set(Array.from(lower.matchAll(GUIDE_CITATION_LINE),
+    ([, title]) => title.replace(/\*\*/g, '').trim()));
   const out = [];
   for (const l of links) {
     if (out.length >= MAX_RECORD_LINKS) break;
-    if (out.some((o) => o.kind === l.kind && o.id === l.id)) continue;
-    if (lower.includes(l.label.toLowerCase())) out.push(l);
+    if (out.some((o) => o.kind === l.kind && o.id === l.id && o.anchor === l.anchor)) continue;
+    const label = l.label.toLowerCase();
+    if (l.kind === 'guide' ? guideTitles.has(label) : lower.includes(label)) out.push(l);
   }
   return out;
 }
@@ -676,4 +704,4 @@ async function runTool(name, args, ctx, timeoutMs = 10000) {
   }
 }
 
-module.exports = { calendarTimeZone, localDateTime, today, TOOLS, declarations, runTool, resultCount, recordLinksOf, recordLinksForAnswer, CLOSED, ToolInputError, uuidArg, dateArg, trunc };
+module.exports = { calendarTimeZone, localDateTime, today, TOOLS, declarations, runTool, resultCount, recordLinksOf, recordLinksForAnswer, GUIDE_CITATION_LINE, CLOSED, ToolInputError, uuidArg, dateArg, trunc };
