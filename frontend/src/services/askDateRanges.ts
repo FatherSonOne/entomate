@@ -14,7 +14,7 @@ type ProposedWindowLength = {
   count: number | null
   unit: CalendarUnit
   editable?: true
-  countRange?: { min: number; max: number }
+  countRange?: { min: number; max?: number }
 }
 type EventWindowProposal = Record<EventWindowSide, ProposedWindowLength>
 
@@ -158,7 +158,9 @@ const DASH_COUNT_RANGE = String.raw`${NUMERIC_COUNT}(?:${COUNT_DASH}${NUMERIC_CO
 const DASH_RANGE_BOUNDS = new RegExp(String.raw`^(${NUMERIC_COUNT})${COUNT_DASH}(${NUMERIC_COUNT})$`)
 const APPROXIMATE_PREFIX = String.raw`(?:about|roughly)\s+`
 const APPROXIMATE_START = new RegExp('^' + APPROXIMATE_PREFIX, 'i')
-const WINDOW_LENGTH = String.raw`((?:${APPROXIMATE_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*))\s+(days?|weeks?|months?)`
+const OPEN_COUNT_PREFIX = String.raw`(?:at\s+least|up\s+to)\s+`
+const OPEN_COUNT_START = new RegExp('^' + OPEN_COUNT_PREFIX, 'i')
+const WINDOW_LENGTH = String.raw`((?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*))\s+(days?|weeks?|months?)`
 const CUSTOM_MILESTONE_WINDOW = new RegExp(
   String.raw`${WINDOW_START}${WINDOW_LENGTH}\s+before\s+${MILESTONE_TITLE}${COMPARE}${WINDOW_LENGTH}\s+after\b${MILESTONE_END}`, 'i',
 )
@@ -189,6 +191,15 @@ function parseWindowLength(value: string, unit: string): ProposedWindowLength {
   const plural = writtenUnit.endsWith('s')
   const calendarUnit = writtenUnit.replace(/s$/, '') as CalendarUnit
   const countText = value.replace(APPROXIMATE_START, '')
+  const openCount = OPEN_COUNT_START.exec(countText)
+  if (openCount) {
+    const prefix = openCount[0]
+    const boundText = countText.slice(prefix.length)
+    const bound = boundText.toLowerCase() === 'a' && !plural ? 1 : parseWindowCount(boundText)
+    if (!validWindowCount(bound)) return { count: NaN, unit: calendarUnit }
+    const countRange = prefix.toLowerCase().startsWith('at') ? { min: bound } : { min: 1, max: bound }
+    return { count: null, unit: calendarUnit, countRange }
+  }
   const bounds = DASH_RANGE_BOUNDS.exec(countText)?.slice(1) ?? countText.split(/\s+to\s+/i)
   if (bounds.length > 1) {
     const [min = NaN, max = NaN] = bounds.map(parseWindowCount)
@@ -274,7 +285,7 @@ export function eventWindowCount(length: ProposedWindowLength, override?: number
 
 function validWindowSelection(length: ProposedWindowLength, count: number | null): count is number {
   const range = length.countRange
-  return validWindowCount(count) && (!range || (count >= range.min && count <= range.max))
+  return validWindowCount(count) && (!range || (count >= range.min && (range.max === undefined || count <= range.max)))
 }
 
 export function resolveEventWindow(proposal: ComparisonProposal['eventWindow'], counts?: EventWindowCounts): EventWindow | 'invalid' | undefined {

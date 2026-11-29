@@ -301,6 +301,10 @@ describe('a pressed timecode plays the recording', () => {
       comparing: true, custom: true, typed: true, relative: 'dual-count-range-milestone-window', named: true, coverageName: 'Date range coverage' },
     { label: 'manual milestone with two dashed count ranges', question: '2–3 weeks before Security Review vs. 4–5 days after',
       comparing: true, custom: true, typed: true, relative: 'dual-count-range-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
+    { label: 'selected milestone with open-ended count ranges', question: 'at least 2 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'open-count-range-milestone-window', named: true, coverageName: 'Date range coverage' },
+    { label: 'manual milestone with open-ended count ranges', question: 'at least 2 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'open-count-range-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
   ])('$label restores coverage and the exact Before and After links without a second Ask request', async ({ question, comparing, custom, typed, corrected, relative, manual, named, coverageName }) => {
     const relativeCase = {
       days: {
@@ -441,6 +445,21 @@ describe('a pressed timecode plays the recording', () => {
         currentLabel: manual ? /Jul 16\D+20, 2026/ : /Jul 16\D+19, 2026/,
         message: (manual ? '3 weeks before and 5 days after' : '2 weeks before and 4 days after') + '. Both exclude the milestone date.',
       },
+      'open-count-range-milestone-window': {
+        beforeMidnight: [10, 24], afterMidnight: [10, 25],
+        clarifyCounts: { before: manual ? 4 : 3 },
+        beforeMinimum: 2, afterChoice: manual ? 5 : 4,
+        afterOptions: ['1 day', '2 days', '3 days', '4 days', '5 days'],
+        scheduledPreview: { earlierStart: manual ? '2026-06-16' : '2026-06-23', laterEnd: manual ? '2026-07-19' : '2026-07-18' },
+        beforeMeeting: manual ? '2026-06-18T18:00:00Z' : '2026-06-25T18:00:00Z',
+        afterMeeting: '2026-07-17T18:00:00Z',
+        previous: { startDate: manual ? '2026-06-17' : '2026-06-24', endDate: '2026-07-14' },
+        current: { startDate: '2026-07-16', endDate: manual ? '2026-07-20' : '2026-07-19' },
+        previewEnd: manual ? '2026-07-20' : '2026-07-19', draftEnd: manual ? '2026-07-19' : '2026-07-18',
+        previousLabel: manual ? /Jun 17\D+Jul 14, 2026/ : /Jun 24\D+Jul 14, 2026/,
+        currentLabel: manual ? /Jul 16\D+20, 2026/ : /Jul 16\D+19, 2026/,
+        message: (manual ? '4 weeks before and 5 days after' : '3 weeks before and 4 days after') + '. Both exclude the milestone date.',
+      },
     }[relative]
     const scheduledPreview = relativeCase?.scheduledPreview
     const eventComparison = relative === 'launch' || !!scheduledPreview
@@ -559,9 +578,10 @@ describe('a pressed timecode plays the recording', () => {
           if (suggestedBefore) expect(suggestedCountInput()).toHaveValue(2)
           if (suggestedAfter) expect(suggestedCountInput('after')).toHaveValue(1)
           if (suggestedCount) expect(confirmation).toHaveTextContent('You can edit the suggested counts.')
-          if (beforeChoice) {
-            const choices = [{ side: 'before', count: 2, options: ['2 weeks', '3 weeks'] }]
-            if (afterChoice) choices.push({ side: 'after', count: afterChoice, options: ['4 days', '5 days'] })
+          if (beforeChoice || afterChoice) {
+            const choices = []
+            if (beforeChoice) choices.push({ side: 'before', count: 2, options: ['2 weeks', '3 weeks'] })
+            if (afterChoice) choices.push({ side: 'after', count: afterChoice, options: relativeCase.afterOptions ?? ['4 days', '5 days'] })
             if (manual) choices.reverse()
             for (const { side, count, options } of choices) {
               const select = countSelect(side)
@@ -575,8 +595,10 @@ describe('a pressed timecode plays the recording', () => {
               expect(search.askStream).not.toHaveBeenCalled()
               fireEvent.change(select, { target: { value: String(count) } })
             }
-            expect(rangeInput('Earlier period', 'Start date')).toHaveValue('2026-06-30')
-            if (manual) fireEvent.change(countSelect('before'), { target: { value: String(beforeChoice) } })
+            if (beforeChoice) {
+              expect(rangeInput('Earlier period', 'Start date')).toHaveValue('2026-06-30')
+              if (manual) fireEvent.change(countSelect('before'), { target: { value: String(beforeChoice) } })
+            }
           }
           for (const [side, count] of clarifications) {
             const input = countInput(side)
@@ -585,7 +607,14 @@ describe('a pressed timecode plays the recording', () => {
             expect(screen.queryByRole('group', { name: 'Later period' })).not.toBeInTheDocument()
             const confirm = within(confirmation).getByRole('button', { name: 'Compare periods' })
             expect(confirm).toBeDisabled()
-            for (const value of ['0', '2.5']) {
+            const invalidCounts = ['0', '2.5']
+            if (side === 'before' && relativeCase.beforeMinimum) {
+              expect(input).toHaveAttribute('min', '2')
+              expect(input).not.toHaveAttribute('max')
+              expect(input).toHaveAccessibleDescription('Enter a whole number of 2 or more.')
+              invalidCounts.push('1')
+            }
+            for (const value of invalidCounts) {
               fireEvent.change(input, { target: { value } })
               expect(confirm).toBeDisabled()
             }

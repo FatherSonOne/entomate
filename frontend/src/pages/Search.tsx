@@ -562,15 +562,21 @@ function ComparisonForm({ draft, timeZone, workspace, confirmationRef, proposedQ
             const length = eventWindow[side]
             const units = length.unit + 's'
             const range = length.countRange
-            const options = range && range.max - range.min <= 1
-              ? Array.from({ length: range.max - range.min + 1 }, (_, index) => range.min + index)
+            const max = range?.max
+            const options = range && max !== undefined && max - range.min < 5
+              ? Array.from({ length: max - range.min + 1 }, (_, index) => range.min + index)
               : undefined
             const value = eventWindowCount(length, clarifiedCounts?.[side]) ?? ''
+            const label = length.editable
+              ? `${units.charAt(0).toUpperCase() + units.slice(1)} ${side} ${milestoneName}`
+              : `How many ${units} ${side} ${milestoneName} should I include?`
+            const limit = range && !options && (max === undefined
+              ? `Enter a whole number of ${range.min} or more.`
+              : `Enter a whole number from ${range.min} to ${max}.`)
+            const limitId = 'ask-event-count-limit-' + side
             return (
               <label key={side}>
-                {length.editable
-                  ? `${units.charAt(0).toUpperCase() + units.slice(1)} ${side} ${milestoneName}`
-                  : `How many ${units} ${side} ${milestoneName} should I include?`}
+                {label}
                 {options
                   ? <select className="bs-input" required value={value} aria-describedby="ask-event-count-hint"
                       onChange={(e) => onEventCountChange(side, e.target.value ? Number(e.target.value) : null)}>
@@ -578,9 +584,10 @@ function ComparisonForm({ draft, timeZone, workspace, confirmationRef, proposedQ
                       {options.map((count) => <option key={count} value={count}>{count} {count === 1 ? length.unit : units}</option>)}
                     </select>
                   : <TextInput type="number" required min={range?.min ?? 1} max={range?.max} step={1} value={value}
-                      placeholder={range ? `${range.min} to ${range.max}` : undefined}
-                      aria-describedby="ask-event-count-hint"
+                      aria-label={limit ? label : undefined}
+                      aria-describedby={limit ? limitId : 'ask-event-count-hint'}
                       onChange={(e) => onEventCountChange(side, e.target.value ? e.target.valueAsNumber : null)} />}
+                {limit && <small id={limitId}>{limit}</small>}
               </label>
             )
           })}
