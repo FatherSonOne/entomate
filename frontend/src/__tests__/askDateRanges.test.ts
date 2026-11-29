@@ -207,6 +207,35 @@ test('accepts a dashed count range on the later side', () => {
   })
 })
 
+describe('count ranges on both sides of a milestone', () => {
+  const proposal = proposeComparison('2–3 weeks before Security Review vs. 4–5 days after', 'America/New_York')
+
+  test('keeps both ranges unset until both choices are valid', () => {
+    expect(proposal).toEqual({
+      ranges: EMPTY_RANGES, eventBased: true, milestoneName: 'Security Review',
+      eventWindow: {
+        before: { count: null, unit: 'week', countRange: { min: 2, max: 3 } },
+        after: { count: null, unit: 'day', countRange: { min: 4, max: 5 } },
+      },
+    })
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 2 })).toEqual(EMPTY_RANGES)
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { after: 5 })).toEqual(EMPTY_RANGES)
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 3, after: 6 })).toEqual(EMPTY_RANGES)
+  })
+
+  test.each([
+    [2, 4, '2026-07-01', '2026-07-19'],
+    [2, 5, '2026-07-01', '2026-07-20'],
+    [3, 4, '2026-06-24', '2026-07-19'],
+    [3, 5, '2026-06-24', '2026-07-20'],
+  ])('resolves %i weeks before and %i days after independently', (before, after, startDate, endDate) => {
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before, after })).toEqual({
+      previous: { startDate, endDate: '2026-07-14' },
+      current: { startDate: '2026-07-16', endDate },
+    })
+  })
+})
+
 test('uses the entire spelled-out count when it ends in a legacy two-week window', () => {
   const proposal = proposeComparison('twenty two weeks before Security Review vs. two weeks after', 'America/New_York')
   expect(proposal?.eventWindow).toEqual({ before: { count: 22, unit: 'week' }, after: { count: 2, unit: 'week' } })
