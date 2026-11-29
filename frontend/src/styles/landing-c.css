@@ -223,6 +223,9 @@
 
 /* ── 07 Guide ── */
 .lc-guide .guide-master-toggle, .lc-guide .guide-body { --font-display: var(--font-body); }
+.lc-guide .lc-sh h1 { grid-column: span 7; font-family: var(--font-display); font-weight: 800; font-size: clamp(34px, 4.2vw, 60px); line-height: .95; letter-spacing: -.03em; }
+.lc-guide-home { padding-top: 24px; }
+.lc-guide-pdf { margin-bottom: 24px; }
 .lc-guide .guide-cta { text-align: center; margin-top: 32px; }
 .lc-page .guide-note-sq { display: inline-block; width: 8px; height: 8px; background: var(--ai); flex: none; margin-top: 6px; }
 
@@ -285,7 +288,7 @@
   .lc-sh { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 28px; }
   .lc-sh h2 { font-size: clamp(28px, 8.5vw, 34px); overflow-wrap: anywhere; }
   .lc-sh > * { grid-column: auto; }
-  .lc-sh .lc-n, .lc-sh h2, .lc-sh p { grid-column: auto; }
+  .lc-sh .lc-n, .lc-sh h2, .lc-sh p, .lc-guide .lc-sh h1 { grid-column: auto; }
   .lc-minutes { grid-template-columns: 1fr; }
   .lc-minutes .lc-doc, .lc-minutes .lc-side { grid-column: auto; }
   .lc-agents-img { height: 180px; }

@@ -29,6 +29,7 @@ const SignIn = React.lazy(() => import('./pages/SignIn'))
 const AuthCallback = React.lazy(() => import('./pages/AuthCallback'))
 const ResetPassword = React.lazy(() => import('./pages/ResetPassword'))
 const LandingPage = React.lazy(() => import('./pages/LandingPage'))
+const PublicUserGuide = React.lazy(() => import('./pages/PublicUserGuide'))
 const PrivacyPolicy = React.lazy(() => import('./pages/PrivacyPolicy'))
 const Terms = React.lazy(() => import('./pages/Terms'))
 const OptOut = React.lazy(() => import('./pages/OptOut'))
@@ -68,6 +69,7 @@ export default function App() {
         {/* Public routes */}
         <Route element={<StandaloneRoute />}>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/users-guide" element={<PublicUserGuide />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/opt-out/:token" element={<OptOut />} />

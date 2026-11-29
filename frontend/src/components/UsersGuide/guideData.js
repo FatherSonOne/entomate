@@ -1,8 +1,8 @@
 // ─── Entomate User Guide Data ─────────────────────────────────────────────
 // Version tracking — update these when guide content changes
 
-export const guideVersion = '2026-11-25'
-export const guideUpdated = '2026-11-23'
+export const guideVersion = '2026-11-29'
+export const guideUpdated = '2026-11-29'
 
 // ─── Version key for localStorage new-feature detection ───────────────────
 export const GUIDE_VERSION_KEY = 'entomate_guide_version'
@@ -11,7 +11,7 @@ export const GUIDE_VERSION_KEY = 'entomate_guide_version'
 
 export const CATEGORIES = [
   { label: 'Start',           ids: ['introduction', 'getting-started', 'organizations', 'billing'] },
-  { label: 'Meetings',        ids: ['dashboard', 'meetings', 'meeting-details', 'upcoming', 'meeting-intelligence'] },
+  { label: 'Meetings',        ids: ['dashboard', 'meetings', 'live-rooms', 'meeting-details', 'recording-playback', 'upcoming', 'meeting-intelligence'] },
   { label: 'Work',            ids: ['tasks', 'projects'] },
   { label: 'Follow-through',  ids: ['automations', 'analytics'] },
   { label: 'Tools',           ids: ['search', 'ento-assistant', 'ecosystem'] },
@@ -22,6 +22,13 @@ export const CATEGORIES = [
 // Add a line here (and bump guideVersion) whenever a section changes.
 
 export const GUIDE_CHANGES = [
+  { date: '2026-11-29', section: 'meetings', text: 'Meetings has a Start screen and saved workspace. The browser recorder adds a private mic check, noise reduction, Auto mic level, and speaker echo warnings.' },
+  { date: '2026-11-29', section: 'live-rooms', text: 'Host a live room with a guest link, optional transcription, live summary and task approval, and participant audio recording where available.' },
+  { date: '2026-11-29', section: 'recording-playback', text: 'Review gaps and possible echo, listen to aligned participant tracks, adjust a recap mix, and save private audio clips.' },
+  { date: '2026-11-29', section: 'meeting-details', text: 'Download PDF and Word recaps and transcripts, rebuild a transcript from audio, and clean up speaker labels.' },
+  { date: '2026-11-29', section: 'search', text: 'Ask on Search can recap a month, compare confirmed date ranges or milestone windows, and link answers to transcript passages.' },
+  { date: '2026-11-29', section: 'dashboard', text: 'Customize Briefings from Today and expand action items to read the reasoning behind agent suggestions.' },
+  { date: '2026-11-29', section: 'settings', text: 'Settings opens as a full page. Profile supports a photo and Appearance has a logo motion gallery.' },
   { date: '2026-11-25', section: 'settings', text: 'Settings now has a grouped sidebar on desktop and a directory on phones. Profile can upload, replace or remove your photo.' },
   { date: '2026-11-23', section: 'ento-assistant', text: 'History in Ask Entomate: View all conversations opens a page with every chat, search and delete.' },
   { date: '2026-11-23', section: 'meeting-details', text: 'Follow-up tab: an email to the people who were there, sent on its own 20 minutes after the meeting unless you edit or stop it.' },
@@ -60,7 +67,7 @@ export const SHORTCUTS = [
   { keys: ['R'], label: 'Refresh Today' },
   { keys: ['T'], label: 'Open Tasks, from Today' },
   { keys: ['?'], label: 'Today\u2019s keys, on Today' },
-  { keys: ['Tab'], label: 'Ask from the palette' },
+  { keys: ['Tab'], label: 'Ask about the current palette query' },
   { keys: ['⌘', 'S'], label: 'Keep a palette result in Notes' },
   { keys: ['⌘', '↵'], label: 'Open the palette query in Search' },
 ]
@@ -205,6 +212,15 @@ export const guideSections = [
     ],
     subsections: [
       {
+        id: 'dash-briefings',
+        title: 'Briefings',
+        steps: [
+          'Open Briefings on Today to see meeting preparation, deal risk alerts, and action item tracking.',
+          'Choose Customize to select what appears and set the time horizon. Apply your choices with Save preferences.',
+          'Expand an action item on Today to read the reason for its suggested owner, deadline or priority.',
+        ],
+      },
+      {
         id: 'dash-carry',
         title: 'From last time',
         steps: [
@@ -256,28 +272,40 @@ export const guideSections = [
   {
     id: 'meetings',
     title: 'Meetings',
-    summary: 'Every meeting you recorded, and the ones coming up. Record in this browser or send a bot to a call.',
+    summary: 'Start a recording or live room, review saved meetings, and manage upcoming calls from Meetings.',
     steps: [
-      'Open 02 Meetings from the rail. Past lists your meetings by week; Upcoming shows your calendar.',
-      'Filter by All, Live, Ready or Needs you, or search titles, summaries and transcripts.',
-      'Click a row to preview the meeting beside the list. Use \u2191 \u2193 to move through it and Enter to open the full meeting.',
-      'Press Send a bot to send the bot to a Meet, Zoom or Teams call, or Record to record in this browser.',
+      'Open Meetings from the rail. Start gives you Recording options, Start live room, and recent meetings.',
+      'Open Meeting workspace to search and filter saved meetings. Select a row to preview it, then open the full meeting.',
+      'Open Upcoming to see your connected calendar and control where the bot joins.',
     ],
     subsections: [
       {
         id: 'mtg-recording',
         title: 'Recording in this browser',
         steps: [
-          'Press Record (or New recording on Today). The recorder opens above the list.',
-          'Live captions show while you record.',
-          'Stop when you are done. The transcript, summary, decisions and action items are written for you.',
+          'On Meetings › Start, choose Recording options. Enter a meeting title and choose what to record.',
+          'Use your microphone for an in-person meeting or share a browser tab with audio for an online call. You can include your microphone with tab audio and save separate source tracks.',
+          'Get everyone’s consent, then choose Start recording. During capture you can pause, resume, or pop out the recorder while you navigate.',
+          'Choose Stop recording and wait for the remaining audio to save. Open the saved meeting for processing status, minutes, and transcript.',
         ],
+        note: 'Optional browser captions show a live preview. Entomate builds the saved transcript from recorded audio.',
+      },
+      {
+        id: 'mtg-mic-check',
+        title: 'Check and adjust your microphone',
+        steps: [
+          'In Recording options, open Microphone setup. Choose your input and a microphone mode. Use Noise reduction or Strong noise reduction where available. Original mic turns noise reduction off.',
+          'Run a mic check and play the sample back. The level verdict helps you spot quiet or clipped audio. If a comparison is available, switch between Before and After noise reduction.',
+          'Use Auto mic level to help control uneven levels and peaks. If an input disconnects, check the source meter and choose an available microphone.',
+          'If the recorder flags possible speaker echo, use headphones or lower speaker volume. You can revisit the flagged interval in the saved recording.',
+        ],
+        note: 'The mic check stays on your device.',
       },
       {
         id: 'mtg-bot',
         title: 'Sending the bot',
         steps: [
-          'Press Send a bot, paste the meeting link and tick the consent line.',
+          'Choose Send a bot, paste the Google Meet, Zoom or Teams link, and confirm consent. You can choose an intelligence profile before sending.',
           'The bot joins, records and leaves when the call ends. The meeting then shows here like any other.',
           'To have it join on its own, turn on auto-join (see Upcoming meetings).',
         ],
@@ -322,14 +350,54 @@ export const guideSections = [
   },
 
   {
+    id: 'live-rooms',
+    title: 'Live rooms',
+    summary: 'Host a call inside Entomate and invite guests by link. Choose whether to save minutes and record participant audio.',
+    steps: [
+      'Open Meetings › Start › Start live room. Enter a meeting title and choose audio-only mode if you want it.',
+      'Turn on Transcribe the call and save minutes or Enable participant audio recording as needed, then choose Create room.',
+      'Choose Copy guest link and share it with attendees.',
+      'Check your mic and camera before entering. When participant audio recording is enabled, choose Start audio recording after everyone is ready.',
+      'When you finish, stop recording and choose End room › End room for everyone. Open the saved meeting when it is ready.',
+    ],
+    subsections: [
+      {
+        id: 'room-guest',
+        title: 'Join from a guest link',
+        steps: [
+          'Open the link in your browser and enter your display name.',
+          'Check your microphone and camera. Accept the applicable transcription or recording prompts, then choose Join room.',
+        ],
+      },
+      {
+        id: 'room-live-insights',
+        title: 'Review the conversation while it happens',
+        steps: [
+          'In a room with transcription enabled, the host can review Summary so far, decisions, and suggested tasks as transcript evidence becomes available.',
+          'Open a timecode to check the supporting transcript. Approve a suggested task to create it in the workspace.',
+        ],
+      },
+      {
+        id: 'room-participant-audio',
+        title: 'Save participant audio',
+        steps: [
+          'Participant recording supports up to three people. When cloud recording is available for an audio-only room, it can continue if the host disconnects.',
+          'For rooms recorded by the host browser, keep the room open until audio saves. Check the processing status before opening the recap.',
+          'For cloud recording, the host can use Pop out recording and retry processing when the recovery option appears.',
+        ],
+      },
+    ],
+  },
+
+  {
     id: 'meeting-details',
     title: 'Meeting Details',
     summary: 'One meeting: its minutes, transcript, notes and action items, with the recording on a tape you can scrub.',
     steps: [
       'Open a meeting from Meetings, Today or Search.',
-      'The tape at the top plays the recording. \u25c0\u25c0 Prev and Next \u25b6\u25b6 jump between decisions and action items.',
-      'Minutes holds the summary, key points, decisions and action items. Notes are yours, private unless you share them.',
-      'The transcript sits on the right (its own tab on phone). Press a timecode to play that moment.',
+      'Select Minutes for the summary, key points, decisions and action items. Prev and Next jump between marked moments.',
+      'Open Transcript & recording to inspect speakers, follow the transcript, and play saved audio. Select a timecode to jump to that moment.',
+      'Use Notes to capture an observation. Your notes are private unless you share them.',
     ],
     subsections: [
       {
@@ -338,6 +406,15 @@ export const guideSections = [
         steps: [
           'Press Edit on the summary or key points (one key point per line), then Save.',
           'To rename the meeting, open More actions \u203a Rename.',
+        ],
+      },
+      {
+        id: 'md-transcript-rebuild',
+        title: 'Repair the transcript and speaker labels',
+        steps: [
+          'For a missing or incomplete transcript, open More actions › Rebuild transcript from audio when saved audio is available.',
+          'Wait for the rebuild to finish. Review the new transcript and speaker labels before exporting again.',
+          'Use the speaker controls to rename or clean up labels after checking the relevant lines.',
         ],
       },
       {
@@ -389,13 +466,46 @@ export const guideSections = [
         id: 'md-intelligence',
         title: 'Intelligence profile',
         steps: [
-          'Select Intelligence profile in the meeting toolbar to see or change how this meeting is analysed.',
+          'Select Intelligence profile in Minutes, or More actions › Intelligence profile, to choose how the meeting is analyzed.',
         ],
         note: 'See Meeting Intelligence Profiles for the built-in profiles.',
       },
     ],
     tips: [
       'Clip a decision or transcript line to keep it in your Notes on Search.',
+    ],
+  },
+
+  {
+    id: 'recording-playback',
+    title: 'Recording playback, mixes & clips',
+    summary: 'Listen to the recorded conversation and review when people spoke, when audio dropped, and what each source captured.',
+    steps: [
+      'Open a saved meeting and choose Transcript & recording. Press Play or scrub the waveform to review an exact moment.',
+      'Use Speaker colors to see speaker turns when the transcript provides them. Select a gap or possible echo marker to hear that interval.',
+      'For browser recordings that saved separate tracks, switch between Combined, Microphone and Tab audio in the player.',
+      'For a supported cloud room recap, use the participant timeline to see join and leave markers on a shared clock. Solo, mute or change a track’s volume, or download the aligned tracks as a ZIP.',
+    ],
+    subsections: [
+      {
+        id: 'recap-mixer',
+        title: 'Build an adjusted recap mix',
+        steps: [
+          'In a supported cloud recording, open Recap mixer. Make manual volume changes or choose Balance voices.',
+          'Switch between Original Combined and the adjusted preview to hear the difference.',
+          'Choose Save adjusted mix. Download the saved mix when you need a copy.',
+        ],
+        note: 'The original recording remains available.',
+      },
+      {
+        id: 'recap-clips',
+        title: 'Save a private clip',
+        steps: [
+          'In a supported cloud recording, use Recap clips to set a start and end time or select a range on the waveform.',
+          'Choose Preview clip, then give it a name and save it.',
+          'Select the saved clip to copy its link or download it from an available audio source. Link recipients need access to the meeting.',
+        ],
+      },
     ],
   },
 
@@ -451,7 +561,7 @@ export const guideSections = [
     steps: [
       'Open 03 Tasks from the rail, or Tasks in the dock on phone.',
       'Items are grouped Overdue, Due today, Next 7 days, Later, No date and Done.',
-      'Tick the box to complete an item. An action item completes in its meeting too.',
+      'Tick the box to complete an item. Reopen it from Done if needed. A meeting action item updates in its meeting and connected apps where sync is configured.',
       'Click a row to open it in the inspector. Below 1200px and on phone it opens as a drawer.',
       'Press N for a new task and / to search the list.',
     ],
@@ -526,6 +636,15 @@ export const guideSections = [
           'The shared project brief keeps the outcome, scope, success criteria, lead, and resource links with the project. Project owners and workspace admins can edit it.',
           'Link meetings to bring in their action items and decisions. Unlink removes them.',
           'Edit project changes name, status, dates and deal value. Delete project is in the same place.',
+        ],
+      },
+      {
+        id: 'project-milestones',
+        title: 'Milestones and status updates',
+        steps: [
+          'In a project, choose Add milestone and enter a name, date and optional owner. Mark it complete when finished.',
+          'Use Post update to log project health and a short note for your team.',
+          'Use the milestone name as the anchor for a before-and-after comparison in Search › Ask.',
         ],
       },
     ],
@@ -629,8 +748,8 @@ export const guideSections = [
     steps: [
       'Press \u2318K anywhere for the palette, or open Search from the rail.',
       'Type a few words. Results group by type and show the words that matched.',
-      'Press \u25b6 on a meeting result to jump to that moment.',
-      'Press Tab in the palette, or Ask on the page, for an answer with sources.',
+      'Choose View source on a timed result to open the supporting transcript at that moment.',
+      'Choose Ask Entomate or press Tab after typing a query in the palette. On Search, switch to Ask to submit a question with sources.',
       'Press \u2318S or + Notes to keep a result.',
     ],
     subsections: [
@@ -644,11 +763,23 @@ export const guideSections = [
         ],
       },
       {
+        id: 'search-ask-periods',
+        title: 'Recap a month or compare two periods',
+        steps: [
+          'Open Search › Ask. Try “What changed in October 2026?” to recap workspace meeting evidence for that month.',
+          'Choose Compare date ranges or type a question such as “Compare last week with the week before.” Review the exact dates and workspace before choosing Compare periods.',
+          'For “Compare the 2 weeks before launch with the 10 days after,” pick the matching project milestone or enter a date. Check the two windows and edit them when needed.',
+          'Enter day or week counts on either side. If you give a range, an approximate count, or a minimum or maximum, choose a precise count when prompted.',
+          'Open the answer’s citations to review the supporting transcript passages.',
+        ],
+        note: 'Search › Ask provides the date and milestone comparison controls. The Ask Entomate panel also answers general workspace questions.',
+      },
+      {
         id: 'search-meaning',
         title: 'Matches by meaning',
         steps: [
-          'Once meetings are indexed, search also finds matches by meaning, not only exact words.',
-          'There is no switch: both run and the results merge.',
+          'Once meetings are indexed, Search combines matches by meaning with exact word matches.',
+          'Use View source to check the passage and jump to its timecode when one is available.',
         ],
       },
     ],
@@ -761,7 +892,7 @@ export const guideSections = [
     summary: 'Profiles that shape how a meeting is analysed, summarised and followed up.',
     steps: [
       'Before a bot meeting, select Intelligence profile in Upcoming or Send the bot to set the focus for the first summary.',
-      'Open a meeting and select Intelligence profile in the meeting toolbar.',
+      'On a saved meeting, select Intelligence profile in Minutes or in the More actions menu.',
       'Choose a profile to see what Entomate will look for in the transcript.',
       'Fill in any profile details, such as a grant name or deal stage, then save.',
       'To update existing minutes, select Rewrite summary. Existing action items are kept.',
@@ -802,7 +933,7 @@ export const guideSections = [
     steps: [
       'Open Settings from the toolbar, or press \u2318,.',
       'Type in Find a setting to jump straight to one.',
-      'On desktop, choose a section from the sidebar. On phones, choose a section from the directory to open it in a bottom sheet.',
+      'On desktop, choose a section from the sidebar. On phones, choose a section from the directory and swipe right to return.',
     ],
     subsections: [
       {
@@ -822,6 +953,7 @@ export const guideSections = [
           'Theme: Light, Dark or System.',
           'Design style and palette for this browser.',
           'Reduce motion for fewer animations.',
+          'Open the logo motion gallery to preview designs and choose your active logo. Your signed-in logo choices follow your account.',
         ],
       },
       {

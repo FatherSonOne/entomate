@@ -1,8 +1,7 @@
 /**
  * Screenshots in the User Guide, keyed by section or subsection id.
- * Files live in public/guide/<id>-light.webp and <id>-dark.webp, shot from the
- * seeded qntmecos workspace on production (Playwright, 1440x900 at 2x, cropped to
- * the faceplate, 1200px wide WebP). Only seed rows (ids 5eed2026-) are shown.
+ * Files live in public/guide/<id>-light.webp and <id>-dark.webp.
+ * Screenshots use seeded or local sample workspaces.
  */
 export interface GuideShot {
   caption: string
@@ -24,24 +23,44 @@ export const GUIDE_SHOTS: Readonly<Record<string, GuideShot>> = {
     w: 1200, h: 857,
   },
   meetings: {
-    caption: 'Meetings lists every recording by week, with its tape, length, decisions and status.',
-    alt: 'The Meetings list with seed meetings grouped by week, each row showing a waveform, length, decision count and Ready status.',
-    w: 1200, h: 857,
+    caption: 'Start is where you record, set up a room, or send a bot. Open Meeting workspace for saved meetings.',
+    alt: 'Meetings Start with shortcuts for Record, Recording options, Start live room and Send a bot, above recent sample meetings.',
+    w: 1200, h: 669,
+  },
+  'mtg-mic-check': {
+    caption: 'Run a mic check before a meeting to compare noise reduction and check your levels.',
+    alt: 'Microphone setup with Strong noise reduction and Auto mic level selected, a level verdict and a mic check player.',
+    w: 762, h: 590,
+  },
+  'live-rooms': {
+    caption: 'Choose whether your live room uses video, transcription, and participant audio recording.',
+    alt: 'The Start live room form for a sample launch review, with audio-only mode, transcription and participant recording enabled.',
+    w: 1200, h: 602,
+  },
+  'room-guest': {
+    caption: 'The guest lobby asks for a display name and the applicable consent before joining.',
+    alt: 'An audio-only guest lobby with a display name, a microphone control and two consent checkboxes above Join room.',
+    w: 750, h: 855,
   },
   'meeting-details': {
-    caption: 'A meeting opens on its minutes, with the transcript and speakers on the right.',
-    alt: 'The Bluepine renewal prep meeting with a waveform player, the Minutes tab showing a summary and decisions, and the transcript.',
-    w: 1200, h: 857,
+    caption: 'Open a saved meeting to see its player, minutes, transcript and export controls.',
+    alt: 'A sample launch review with the recording, participant tracks, meeting toolbar and a Minutes tab next to Transcript & recording.',
+    w: 1200, h: 709,
   },
-  'md-ask-ai': {
-    caption: 'Ask a question on the Ask tab and the answer comes from the transcript, with a confidence score.',
-    alt: 'The Ask tab of a meeting showing a question about the renewal and an AI answer naming the owners of the next steps.',
-    w: 1200, h: 857,
+  'recording-playback': {
+    caption: 'Each participant has a lane on the same clock. Select a marker or solo a track to review it.',
+    alt: 'Two waveform lanes with Solo and Mute controls and marked join and leave times.',
+    w: 1200, h: 132,
   },
-  calendar: {
-    caption: 'The calendar shows meetings and due tasks by month, with the next two weeks listed on the right.',
-    alt: 'The November month view of the calendar with meetings and tasks on their days, an Upcoming list and Quick Stats.',
-    w: 1200, h: 857,
+  'recap-mixer': {
+    caption: 'Preview the adjusted mix and compare it with the original before saving.',
+    alt: 'The Recap mixer controls for balancing voices, listening to the original or adjusted mix, and saving.',
+    w: 1200, h: 86,
+  },
+  'recap-clips': {
+    caption: 'Select a time range, then name and save the clip.',
+    alt: 'Recap clip controls with a start of 20 seconds, an end of 45 seconds and a name for the handoff.',
+    w: 1200, h: 236,
   },
   tasks: {
     caption: 'Tasks lists your own tasks and meeting action items together, overdue first.',
@@ -83,6 +102,11 @@ export const GUIDE_SHOTS: Readonly<Record<string, GuideShot>> = {
     alt: 'The Search screen with results for Bluepine grouped into Meetings and Action items, matches highlighted, and a Notes panel.',
     w: 1200, h: 857,
   },
+  'search-ask-periods': {
+    caption: 'Check the dates of both periods before running a comparison in Search › Ask.',
+    alt: 'The date-range form showing start and end dates for two weeks and the Compare periods button.',
+    w: 1200, h: 196,
+  },
   analytics: {
     caption: 'Insights shows how many action items were done on time and who still owes what.',
     alt: 'The Insights screen with an on-time chart for the last 30 days, a Who owes what table by owner and a list of exports.',
@@ -93,20 +117,15 @@ export const GUIDE_SHOTS: Readonly<Record<string, GuideShot>> = {
     alt: 'The Logos Vision and Pulse drawer in Settings showing the Ecosystem Bridge with both apps connected and delivery counts.',
     w: 1200, h: 906,
   },
-  'meeting-intelligence': {
-    caption: 'The Context tab of a meeting is where you choose its intelligence profile.',
-    alt: 'The Context tab of a meeting showing Meeting Intelligence with profiles such as Board Meeting, Client Check-in and Sales Discovery.',
-    w: 1200, h: 857,
-  },
   settings: {
-    caption: 'Settings brings together your account preferences, meeting setup and workspace administration.',
-    alt: 'The Settings screen showing the You section with notifications and appearance, and an On this page list of sections.',
-    w: 1200, h: 857,
+    caption: 'Use the Settings sidebar or Find a setting. Profile is where you set your name and photo.',
+    alt: 'Full-page Settings with grouped sections, a search box and the Profile form.',
+    w: 1200, h: 695,
   },
   'set-appearance': {
-    caption: 'Appearance sets the theme, reduced motion, design style and palette for this browser.',
-    alt: 'The Appearance section of Settings with Light, Dark and System theme buttons, a Reduce motion switch, design styles and palettes.',
-    w: 1200, h: 920,
+    caption: 'Choose your theme, reduce motion, or change the Entomate logo in Appearance.',
+    alt: 'Appearance settings showing theme choices, reduced motion, design style, palette and logo controls.',
+    w: 1110, h: 900,
   },
   organizations: {
     caption: 'Use People & access in Settings to view your team and invite people.',
