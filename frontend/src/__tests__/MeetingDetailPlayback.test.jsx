@@ -337,6 +337,10 @@ describe('a pressed timecode plays the recording', () => {
       comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, coverageName: 'Date range coverage' },
     { label: 'manual milestone with between count limits', question: 'between 2 and 5 weeks before Security Review vs. up to 5 days after',
       comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
+    { label: 'selected milestone with a through count range', question: '2 through 5 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, coverageName: 'Date range coverage' },
+    { label: 'manual milestone with a through count range', question: '2 through 5 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'inclusive-count-limits-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
   ])('$label restores coverage and the exact Before and After links without a second Ask request', async ({ question, comparing, custom, typed, corrected, relative, manual, named, coverageName }) => {
     const relativeCase = {
       days: {

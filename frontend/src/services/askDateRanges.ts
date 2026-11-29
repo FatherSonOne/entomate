@@ -156,6 +156,7 @@ const WINDOW_COUNT = `(?:${NUMERIC_COUNT}|${WORD_COUNT})`
 const COUNT_DASH = String.raw`\s*[-–—]\s*`
 const DASH_COUNT_RANGE = String.raw`${NUMERIC_COUNT}(?:${COUNT_DASH}${NUMERIC_COUNT})+`
 const DASH_RANGE_BOUNDS = new RegExp(String.raw`^(${NUMERIC_COUNT})${COUNT_DASH}(${NUMERIC_COUNT})$`)
+const COUNT_RANGE_SEPARATOR = /\s+(?:to|through)\s+/i
 const BETWEEN_COUNT_RANGE = String.raw`between\s+${WINDOW_COUNT}\s+and\s+${WINDOW_COUNT}`
 const BETWEEN_RANGE_BOUNDS = new RegExp(String.raw`^between\s+(${WINDOW_COUNT})\s+and\s+(${WINDOW_COUNT})$`, 'i')
 const APPROXIMATE_PREFIX = String.raw`(?:about|roughly)\s+`
@@ -169,7 +170,7 @@ const COMBINED_COUNT_SEPARATOR = new RegExp(String.raw`${COMBINED_COUNT_CONNECTO
 const LOWER_COUNT_LIMIT = String.raw`(?:${LOWER_COUNT_PREFIX})\s+${WINDOW_COUNT}`
 const UPPER_COUNT_LIMIT = String.raw`(?:${UPPER_COUNT_PREFIX})\s+${WINDOW_COUNT}`
 const COMBINED_COUNT_LIMITS = String.raw`(?:${LOWER_COUNT_LIMIT}${COMBINED_COUNT_CONNECTOR}${UPPER_COUNT_LIMIT}|${UPPER_COUNT_LIMIT}${COMBINED_COUNT_CONNECTOR}${LOWER_COUNT_LIMIT})`
-const SINGLE_COUNT_EXPRESSION = String.raw`(?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*)`
+const SINGLE_COUNT_EXPRESSION = String.raw`(?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:(?:${COUNT_RANGE_SEPARATOR.source}|\s+or\s+)${WINDOW_COUNT})*)`
 const WINDOW_LENGTH = String.raw`(${COMBINED_COUNT_LIMITS}|${BETWEEN_COUNT_RANGE}|${SINGLE_COUNT_EXPRESSION})\s+(days?|weeks?|months?)`
 const CUSTOM_MILESTONE_WINDOW = new RegExp(
   String.raw`${WINDOW_START}${WINDOW_LENGTH}\s+before\s+${MILESTONE_TITLE}${COMPARE}${WINDOW_LENGTH}\s+after\b${MILESTONE_END}`, 'i',
@@ -227,7 +228,7 @@ function parseWindowLength(value: string, unit: string): ProposedWindowLength {
     return { count: null, unit: calendarUnit, countRange }
   }
   const bounds = (BETWEEN_RANGE_BOUNDS.exec(countText) ?? DASH_RANGE_BOUNDS.exec(countText))?.slice(1)
-    ?? countText.split(/\s+to\s+/i)
+    ?? countText.split(COUNT_RANGE_SEPARATOR)
   if (bounds.length > 1) {
     const [min = NaN, max = NaN] = bounds.map(parseWindowCount)
     return bounds.length === 2 && validWindowCount(min) && validWindowCount(max) && min <= max
