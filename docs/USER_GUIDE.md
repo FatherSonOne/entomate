@@ -1,7 +1,7 @@
 # Entomate User's Guide
 
 **Version**: 1.0.0  
-**Last Updated**: November 23, 2026
+**Last Updated**: November 29, 2026
 
 > This file is generated from the in-app guide (`/guide`). Edit `frontend/src/components/UsersGuide/guideData.js`, then run `node scripts/build-user-guide-md.mjs` in `frontend/`.
 
@@ -21,32 +21,34 @@
 
 5. [Today](#5-today)
 6. [Meetings](#6-meetings)
-7. [Meeting Details](#7-meeting-details)
-8. [Upcoming meetings](#8-upcoming-meetings)
-9. [Meeting Intelligence Profiles](#9-meeting-intelligence-profiles)
+7. [Live rooms](#7-live-rooms)
+8. [Meeting Details](#8-meeting-details)
+9. [Recording playback, mixes & clips](#9-recording-playback-mixes--clips)
+10. [Upcoming meetings](#10-upcoming-meetings)
+11. [Meeting Intelligence Profiles](#11-meeting-intelligence-profiles)
 
 **Work**
 
-10. [Tasks](#10-tasks)
-11. [Projects](#11-projects)
+12. [Tasks](#12-tasks)
+13. [Projects](#13-projects)
 
 **Follow-through**
 
-12. [Automations](#12-automations)
-13. [Insights](#13-insights)
+14. [Automations](#14-automations)
+15. [Insights](#15-insights)
 
 **Tools**
 
-14. [Search](#14-search)
-15. [Ask Entomate](#15-ask-entomate)
-16. [Ecosystem Integration](#16-ecosystem-integration)
+16. [Search](#16-search)
+17. [Ask Entomate](#17-ask-entomate)
+18. [Ecosystem Integration](#18-ecosystem-integration)
 
 **Settings & help**
 
-17. [Settings](#17-settings)
-18. [Keyboard Shortcuts](#18-keyboard-shortcuts)
-19. [Troubleshooting](#19-troubleshooting)
-20. [What's new](#20-whats-new)
+19. [Settings](#19-settings)
+20. [Keyboard Shortcuts](#20-keyboard-shortcuts)
+21. [Troubleshooting](#21-troubleshooting)
+22. [What's new](#22-whats-new)
 
 ---
 
@@ -114,7 +116,7 @@ The rail on the left has six numbered modules, then Tools.
 Create your workspace, invite your team, set roles, and archive or delete a workspace.
 
 1. After your first sign-in, give your workspace a name and press Create workspace. It starts on the Free plan.
-2. Invite people from Settings › Workspace › Team. They see an Invite waiting card when they sign in.
+2. Invite people from Settings › Workspace › People & access. They see an Invite waiting card when they sign in.
 3. Each member is an Owner, Admin or Member. Owners and admins can send the bot, change retention and consent, and manage billing.
 
 ### Accepting an Invitation
@@ -127,7 +129,7 @@ Create your workspace, invite your team, set roles, and archive or delete a work
 
 Archive first, with a 30-day window to change your mind.
 
-1. Owners archive the workspace from Settings › Workspace.
+1. Owners and admins can archive the workspace in Settings › Workspace › General.
 2. Members lose access at once and open invitations stop working.
 3. A recovery screen shows the days left. Restore it, delete it for good, or start fresh.
 4. Deleting for good asks you to type the workspace name to confirm.
@@ -142,7 +144,7 @@ Archive first, with a 30-day window to change your mind.
 
 Your plan, its bot hours, and invoices.
 
-1. Open Settings › Workspace and press Plan and billing to see your plan, usage and invoices.
+1. Open Settings › Workspace › Plan & billing to see your plan, usage and invoices.
 2. Every new workspace starts on Free, which includes 2 bot hours a month.
 3. Paid plans add more bot hours: Solo has 15 a month and Team has 75, shared by the workspace.
 4. When the bot hours run out, the bot will not join until they reset at the start of the next period, or you upgrade.
@@ -161,6 +163,12 @@ Where you land: the live call or next meeting, open action items, agent calls, t
 2. The top shows the meeting being recorded now, or a countdown to your next calendar meeting with Send a bot and Record here. With neither, it shows your latest meeting’s summary.
 3. Beside it: meetings this week, items due today (and how many are overdue), and agent calls today.
 4. Press New recording to record in this browser, Ask Entomate to ask a question, or Briefings for meeting prep written by the agents.
+
+### Briefings
+
+1. Open Briefings on Today to see meeting preparation, deal risk alerts, and action item tracking.
+2. Choose Customize to select what appears and set the time horizon. Apply your choices with Save preferences.
+3. Expand an action item on Today to read the reason for its suggested owner, deadline or priority.
 
 ### From last time
 
@@ -197,22 +205,33 @@ Where you land: the live call or next meeting, open action items, agent calls, t
 
 ## 6. Meetings
 
-Every meeting you recorded, and the ones coming up. Record in this browser or send a bot to a call.
+Start a recording or live room, review saved meetings, and manage upcoming calls from Meetings.
 
-1. Open 02 Meetings from the rail. Past lists your meetings by week; Upcoming shows your calendar.
-2. Filter by All, Live, Ready or Needs you, or search titles, summaries and transcripts.
-3. Click a row to preview the meeting beside the list. Use ↑ ↓ to move through it and Enter to open the full meeting.
-4. Press Send a bot to send the bot to a Meet, Zoom or Teams call, or Record to record in this browser.
+1. Open Meetings from the rail. Start gives you Recording options, Start live room, and recent meetings.
+2. Open Meeting workspace to search and filter saved meetings. Select a row to preview it, then open the full meeting.
+3. Open Upcoming to see your connected calendar and control where the bot joins.
 
 ### Recording in this browser
 
-1. Press Record (or New recording on Today). The recorder opens above the list.
-2. Live captions show while you record.
-3. Stop when you are done. The transcript, summary, decisions and action items are written for you.
+1. On Meetings › Start, choose Recording options. Enter a meeting title and choose what to record.
+2. Use your microphone for an in-person meeting or share a browser tab with audio for an online call. You can include your microphone with tab audio and save separate source tracks.
+3. Get everyone’s consent, then choose Start recording. During capture you can pause, resume, or pop out the recorder while you navigate.
+4. Choose Stop recording and wait for the remaining audio to save. Open the saved meeting for processing status, minutes, and transcript.
+
+> **Note:** Optional browser captions show a live preview. Entomate builds the saved transcript from recorded audio.
+
+### Check and adjust your microphone
+
+1. In Recording options, open Microphone setup. Choose your input and a microphone mode. Use Noise reduction or Strong noise reduction where available. Original mic turns noise reduction off.
+2. Run a mic check and play the sample back. The level verdict helps you spot quiet or clipped audio. If a comparison is available, switch between Before and After noise reduction.
+3. Use Auto mic level to help control uneven levels and peaks. If an input disconnects, check the source meter and choose an available microphone.
+4. If the recorder flags possible speaker echo, use headphones or lower speaker volume. You can revisit the flagged interval in the saved recording.
+
+> **Note:** The mic check stays on your device.
 
 ### Sending the bot
 
-1. Press Send a bot, paste the meeting link and tick the consent line.
+1. Choose Send a bot, paste the Google Meet, Zoom or Teams link, and confirm consent. You can choose an intelligence profile before sending.
 2. The bot joins, records and leaves when the call ends. The meeting then shows here like any other.
 3. To have it join on its own, turn on auto-join (see Upcoming meetings).
 
@@ -248,19 +267,53 @@ Each summary is written for the kind of meeting it was.
 
 ---
 
-## 7. Meeting Details
+## 7. Live rooms
+
+Host a call inside Entomate and invite guests by link. Choose whether to save minutes and record participant audio.
+
+1. Open Meetings › Start › Start live room. Enter a meeting title and choose audio-only mode if you want it.
+2. Turn on Transcribe the call and save minutes or Enable participant audio recording as needed, then choose Create room.
+3. Choose Copy guest link and share it with attendees.
+4. Check your mic and camera before entering. When participant audio recording is enabled, choose Start audio recording after everyone is ready.
+5. When you finish, stop recording and choose End room › End room for everyone. Open the saved meeting when it is ready.
+
+### Join from a guest link
+
+1. Open the link in your browser and enter your display name.
+2. Check your microphone and camera. Accept the applicable transcription or recording prompts, then choose Join room.
+
+### Review the conversation while it happens
+
+1. In a room with transcription enabled, the host can review Summary so far, decisions, and suggested tasks as transcript evidence becomes available.
+2. Open a timecode to check the supporting transcript. Approve a suggested task to create it in the workspace.
+
+### Save participant audio
+
+1. Participant recording supports up to three people. When cloud recording is available for an audio-only room, it can continue if the host disconnects.
+2. For rooms recorded by the host browser, keep the room open until audio saves. Check the processing status before opening the recap.
+3. For cloud recording, the host can use Pop out recording and retry processing when the recovery option appears.
+
+---
+
+## 8. Meeting Details
 
 One meeting: its minutes, transcript, notes and action items, with the recording on a tape you can scrub.
 
 1. Open a meeting from Meetings, Today or Search.
-2. The tape at the top plays the recording. ◀◀ Prev and Next ▶▶ jump between decisions and action items.
-3. Minutes holds the summary, key points, decisions and action items. Notes are yours, private unless you share them.
-4. The transcript sits on the right (its own tab on phone). Press a timecode to play that moment.
+2. Select Minutes for the summary, key points, decisions and action items. Prev and Next jump between marked moments.
+3. Open Transcript & recording to inspect speakers, follow the transcript, and play saved audio. Select a timecode to jump to that moment.
+4. Use Notes to capture an observation. Your notes are private unless you share them.
 
 ### Editing
 
 1. Press Edit on the summary or key points (one key point per line), then Save.
 2. To rename the meeting, open More actions › Rename.
+
+### Repair the transcript and speaker labels
+
+1. For a missing or incomplete transcript, open More actions › Rebuild transcript from audio when saved audio is available.
+2. Wait for the rebuild to finish. Review the new transcript and speaker labels before exporting again.
+3. Use the speaker controls to rename or clean up labels after checking the relevant lines.
 
 ### Ask this meeting
 
@@ -280,11 +333,12 @@ One meeting: its minutes, transcript, notes and action items, with the recording
 5. Replies go to you, and Send me a copy puts a copy in your inbox. Private notes are never included.
 6. To stop follow-ups going out on their own, turn off Send on their own in the Follow-up tab.
 
-### Share recap
+### Export or share the recap
 
-1. Press Share recap. Post it to a chat channel, or Download PDF. Email the people who were there opens the Follow-up tab.
-2. Send to CRM pushes the action items to Logos Vision.
-3. More actions › Add to calendar puts the meeting and its summary on your Google Calendar.
+1. Press Export to download the recap or transcript as a PDF or Word document.
+2. Press Share recap to post to a chat channel. Email the people who were there opens the Follow-up tab.
+3. Send to CRM pushes the action items to Logos Vision.
+4. More actions › Add to calendar puts the meeting and its summary on your Google Calendar.
 
 ### Action items
 
@@ -293,7 +347,7 @@ One meeting: its minutes, transcript, notes and action items, with the recording
 
 ### Intelligence profile
 
-1. Open More actions › Intelligence profile to see or change how this meeting is analysed.
+1. Select Intelligence profile in Minutes, or More actions › Intelligence profile, to choose how the meeting is analyzed.
 
 > **Note:** See Meeting Intelligence Profiles for the built-in profiles.
 
@@ -301,7 +355,32 @@ One meeting: its minutes, transcript, notes and action items, with the recording
 
 ---
 
-## 8. Upcoming meetings
+## 9. Recording playback, mixes & clips
+
+Listen to the recorded conversation and review when people spoke, when audio dropped, and what each source captured.
+
+1. Open a saved meeting and choose Transcript & recording. Press Play or scrub the waveform to review an exact moment.
+2. Use Speaker colors to see speaker turns when the transcript provides them. Select a gap or possible echo marker to hear that interval.
+3. For browser recordings that saved separate tracks, switch between Combined, Microphone and Tab audio in the player.
+4. For a supported cloud room recap, use the participant timeline to see join and leave markers on a shared clock. Solo, mute or change a track’s volume, or download the aligned tracks as a ZIP.
+
+### Build an adjusted recap mix
+
+1. In a supported cloud recording, open Recap mixer. Make manual volume changes or choose Balance voices.
+2. Switch between Original Combined and the adjusted preview to hear the difference.
+3. Choose Save adjusted mix. Download the saved mix when you need a copy.
+
+> **Note:** The original recording remains available.
+
+### Save a private clip
+
+1. In a supported cloud recording, use Recap clips to set a start and end time or select a range on the waveform.
+2. Choose Preview clip, then give it a name and save it.
+3. Select the saved clip to copy its link or download it from an available audio source. Link recipients need access to the meeting.
+
+---
+
+## 10. Upcoming meetings
 
 Your calendar for the next 60 days, and which meetings the bot will join. Replaces the old Calendar page.
 
@@ -334,14 +413,15 @@ Your calendar for the next 60 days, and which meetings the bot will join. Replac
 
 ---
 
-## 9. Meeting Intelligence Profiles
+## 11. Meeting Intelligence Profiles
 
 Profiles that shape how a meeting is analysed, summarised and followed up.
 
-1. Open a meeting, then More actions › Intelligence profile.
-2. Entomate suggests a profile that fits, with how sure it is. Accept it or pick another.
-3. Fill in any fields the profile asks for, such as a grant name or deal stage.
-4. The profile shapes the summary, what the analysis focuses on and which action items are pulled out.
+1. Before a bot meeting, select Intelligence profile in Upcoming or Send the bot to set the focus for the first summary.
+2. On a saved meeting, select Intelligence profile in Minutes or in the More actions menu.
+3. Choose a profile to see what Entomate will look for in the transcript.
+4. Fill in any profile details, such as a grant name or deal stage, then save.
+5. To update existing minutes, select Rewrite summary. Existing action items are kept.
 
 ### Built-in profiles
 
@@ -355,21 +435,21 @@ Profiles that shape how a meeting is analysed, summarised and followed up.
 
 ### How suggestions work
 
-1. Entomate looks at the title, the attendees and words in the meeting.
-2. It matches them against each profile’s rules and shows how sure it is.
+1. Entomate checks the meeting title and description against the profiles’ matching rules.
+2. The best match is marked Suggested when a rule matches.
 3. You can always choose a different profile.
 
 **Tip:** Profiles are different from summary types: the type sets the summary’s sections, the profile sets what the analysis looks for.
 
 ---
 
-## 10. Tasks
+## 12. Tasks
 
 One work list for your tasks and the action items from meetings, grouped by when they are due.
 
 1. Open 03 Tasks from the rail, or Tasks in the dock on phone.
 2. Items are grouped Overdue, Due today, Next 7 days, Later, No date and Done.
-3. Tick the box to complete an item. An action item completes in its meeting too.
+3. Tick the box to complete an item. Reopen it from Done if needed. A meeting action item updates in its meeting and connected apps where sync is configured.
 4. Click a row to open it in the inspector. Below 1200px and on phone it opens as a drawer.
 5. Press N for a new task and / to search the list.
 
@@ -407,29 +487,38 @@ One work list for your tasks and the action items from meetings, grouped by when
 
 ---
 
-## 11. Projects
+## 13. Projects
 
 Which project is slipping and what needs you. Projects gather tasks and the action items of their linked meetings.
 
 1. Open 04 Projects from the rail.
-2. Deadlines shows every active project as a track with a Now line. Give a project an end date to see it there.
+2. Deadlines shows exact dates and days remaining or overdue for active and planning projects. Select a row to open the project. Expand No end date to find projects without a deadline.
 3. The table lists projects with their progress and how many items are late. Filter by Active, Planning, Done or All, or search.
-4. Needs you lists late items across all projects.
+4. Needs you lists late items for the projects on the current page.
 5. Press New project, give it a name, and optionally a description, dates and tags.
 
 ### A project
 
 1. Open items lists its tasks and the action items from its meetings. Switch List and Lanes.
-2. Add task adds one straight to the project.
-3. Who owes what shows the open items per owner.
-4. Link meetings to bring in their action items and decisions. Unlink removes them.
-5. Edit project changes name, status, dates and deal value. Delete project is in the same place.
+2. Open a meeting action item and choose Edit action item to correct the original commitment in Projects, Tasks, and its meeting.
+3. Add task adds one straight to the project.
+4. Who owes what shows the open items per owner.
+5. The project timeline shows elapsed calendar days separately from completed work items.
+6. The shared project brief keeps the outcome, scope, success criteria, lead, and resource links with the project. Project owners and workspace admins can edit it.
+7. Link meetings to bring in their action items and decisions. Unlink removes them.
+8. Edit project changes name, status, dates and deal value. Delete project is in the same place.
+
+### Milestones and status updates
+
+1. In a project, choose Add milestone and enter a name, date and optional owner. Mark it complete when finished.
+2. Use Post update to log project health and a short note for your team.
+3. Use the milestone name as the anchor for a before-and-after comparison in Search › Ask.
 
 **Tip:** Counts include the action items of each linked meeting, not only tasks you added.
 
 ---
 
-## 12. Automations
+## 14. Automations
 
 Recipes that run after a meeting, on a schedule or from a webhook. Workflows and meeting agents live here now.
 
@@ -466,7 +555,7 @@ A full-screen visual editor for the steps of an automation.
 
 ---
 
-## 13. Insights
+## 15. Insights
 
 Is what you agree in meetings getting done, and who is behind? Follow-through, who owes what, weekly trend, agent calls and every export in one place.
 
@@ -494,14 +583,14 @@ Is what you agree in meetings getting done, and who is behind? Follow-through, w
 
 ---
 
-## 14. Search
+## 16. Search
 
 One search for meetings, decisions, action items, tasks, projects and your notes. The ⌘K palette runs the same search.
 
 1. Press ⌘K anywhere for the palette, or open Search from the rail.
 2. Type a few words. Results group by type and show the words that matched.
-3. Press ▶ on a meeting result to jump to that moment.
-4. Press Tab in the palette, or Ask on the page, for an answer with sources.
+3. Choose View source on a timed result to open the supporting transcript at that moment.
+4. Choose Ask Entomate or press Tab after typing a query in the palette. On Search, switch to Ask to submit a question with sources.
 5. Press ⌘S or + Notes to keep a result.
 
 ### Notes
@@ -510,10 +599,20 @@ One search for meetings, decisions, action items, tasks, projects and your notes
 2. Notes are private to you. Edit them in place.
 3. Copy as Markdown to paste them anywhere.
 
+### Recap a month or compare two periods
+
+1. Open Search › Ask. Try “What changed in October 2026?” to recap workspace meeting evidence for that month.
+2. Choose Compare date ranges or type a question such as “Compare last week with the week before.” Review the exact dates and workspace before choosing Compare periods.
+3. For “Compare the 2 weeks before launch with the 10 days after,” pick the matching project milestone or enter a date. Check the two windows and edit them when needed.
+4. Enter day or week counts on either side. If you give a range, an approximate count, or a minimum or maximum, choose a precise count when prompted.
+5. Open the answer’s citations to review the supporting transcript passages.
+
+> **Note:** Search › Ask provides the date and milestone comparison controls. The Ask Entomate panel also answers general workspace questions.
+
 ### Matches by meaning
 
-1. Once meetings are indexed, search also finds matches by meaning, not only exact words.
-2. There is no switch: both run and the results merge.
+1. Once meetings are indexed, Search combines matches by meaning with exact word matches.
+2. Use View source to check the passage and jump to its timecode when one is available.
 
 **Tip:** ⌘↵ in the palette opens the same query on the Search page.
 
@@ -521,7 +620,7 @@ One search for meetings, decisions, action items, tasks, projects and your notes
 
 ---
 
-## 15. Ask Entomate
+## 17. Ask Entomate
 
 An assistant that answers from your own meetings, tasks, projects and calendar, from any page.
 
@@ -530,6 +629,7 @@ An assistant that answers from your own meetings, tasks, projects and calendar, 
 3. While it works you see what it is checking: meetings, tasks, projects, the calendar. The answer streams in.
 4. Your conversation is kept, so it is still there after a reload or on another device.
 5. Press New chat to start fresh.
+6. Press History to see your recent conversations. View all conversations opens a page with every one: search their titles and messages, open one, or delete one or many.
 
 ### It knows the page you are on
 
@@ -539,7 +639,9 @@ An assistant that answers from your own meetings, tasks, projects and calendar, 
 
 ### Heads-ups
 
-1. When something needs you, such as overdue tasks or a meeting within the hour, Ask Entomate shows a marker. No pop-ups.
+1. When something needs you, such as an overdue task or action item, or a meeting within the hour, the Ask Entomate button says how many are waiting. No pop-ups.
+2. Open it to see them under Needs attention. Press one and Ask Entomate helps you deal with it.
+3. A heads-up goes away by itself when the task is done or its date moves.
 
 **Tip:** Try "What did I promise this week?" or "What is still open from my last client call?"
 
@@ -547,11 +649,11 @@ An assistant that answers from your own meetings, tasks, projects and calendar, 
 
 ---
 
-## 16. Ecosystem Integration
+## 18. Ecosystem Integration
 
 Connect Entomate with Pulse and Logos Vision for cross-app meeting sync and intelligence sharing.
 
-1. Open Settings › Connections and press Manage on Logos Vision and Pulse.
+1. Open Settings › Integrations and press Manage on Logos Vision and Pulse.
 2. Connect Pulse and/or Logos Vision by entering the API URL and service token.
 3. Click Test Connection to verify the link is working.
 4. Once connected, meeting recaps and action items sync automatically.
@@ -588,63 +690,64 @@ Sync action items and contacts with the Logos Vision CRM.
 3. The recordings list is posted to the Pulse bot channel with an Export All option.
 4. Individual recordings can be requested on-demand.
 
-**Tip:** Press Test all in Settings › Connections to catch issues early.
+**Tip:** Press Test all in Settings › Integrations to catch issues early.
 
 **Tip:** The event log is your best tool for diagnosing sync failures.
 
 ---
 
-## 17. Settings
+## 19. Settings
 
-Six sections on one page: You, Appearance, Recording, Meeting agents, Connections and Workspace.
+Settings groups Personal, Meetings & integrations, and Workspace.
 
 1. Open Settings from the toolbar, or press ⌘,.
 2. Type in Find a setting to jump straight to one.
-3. The sections are numbered 01 to 06. Some parts open in a drawer.
+3. On desktop, choose a section from the sidebar. On phones, choose a section from the directory and swipe right to return.
 
-### 01 You
+### Profile and notifications
 
-1. Edit profile changes your name.
+1. Open Profile to edit your display name. Choose Upload photo to add a photo, or use Replace photo or Remove photo, then choose Save profile.
 2. Overdue task emails: one email a morning listing tasks assigned to you that are past due.
 3. Browser alerts: desktop alerts from this browser when Entomate is not in front.
 4. Sign out.
 
-### 02 Appearance
+### Appearance
 
 1. Theme: Light, Dark or System.
 2. Design style and palette for this browser.
 3. Reduce motion for fewer animations.
+4. Open the logo motion gallery to preview designs and choose your active logo. Your signed-in logo choices follow your account.
 
-### 03 Recording
+### Recording
 
 1. Pick your microphone and allow it in the browser.
 2. Add meetings to Google Calendar after they are processed, with the summary.
 3. Bot auto-join: connect Google Calendar, turn auto-join on and choose which meetings. The next 24 hours show what the bot will do.
 
-### 04 Meeting agents
+### Meeting agents
 
 1. Turn the Owner, Priority, Deadline and Follow-up agents on or off.
 2. Set how sure an agent must be before it applies a change.
-3. What the agents learned: approve or reject patterns taken from calls you overrode.
+3. What the agents learned: review suggested and approved Owner and Priority preferences for this workspace.
 
-### 05 Connections
+### Integrations
 
 1. The status of each service: AI, database, Google Calendar, Logos Vision, Pulse and Slack.
 2. Press Test all to check them at once, or Set up / Manage on one.
 3. Two-way Slack is on hold until each workspace can connect its own Slack.
 
-### 06 Workspace
+### Workspace
 
-1. Team: invite people, change roles, revoke invites and remove members.
-2. Plan and billing.
-3. Data and privacy: how long recordings are kept, and the consent rules the bot follows.
-4. Archive the workspace (owners only).
+1. People & access is where you invite people, change roles, revoke invites and remove members.
+2. Plan & billing shows your subscription and usage.
+3. Data & privacy sets how long recordings are kept and which consent rules the bot follows.
+4. In General, owners and admins can archive the workspace. Owners can permanently delete it.
 
 **Tip:** Old links to a Settings tab still land on the right section.
 
 ---
 
-## 18. Keyboard Shortcuts
+## 20. Keyboard Shortcuts
 
 The keys that work today. Cmd on Mac, Ctrl on Windows.
 
@@ -659,23 +762,28 @@ The keys that work today. Cmd on Mac, Ctrl on Windows.
 | ⌘ M | New meeting |
 | ⌘ , | Settings |
 | Esc | Close a drawer or dialog |
+| Ctrl / Cmd | Hold to peek at navigation shortcuts |
+| Ctrl / Cmd 1-6 | Today, Meetings, Tasks, Projects, Automations, Insights |
+| Ctrl / Cmd 7 / 8 / 9 / 0 | Search / User Guide / Bot (admins) / Notes |
+| > | Find commands only in the toolbar palette |
+| Right | Complete the best palette match at the end of the input |
 | / | Search on Tasks, Search and this guide |
 | N | New task on Tasks, new recording on Today |
 | R | Refresh Today |
 | T | Open Tasks, from Today |
 | ? | Today’s keys, on Today |
-| Tab | Ask from the palette |
+| Tab | Ask about the current palette query |
 | ⌘ S | Keep a palette result in Notes |
 | ⌘ ↵ | Open the palette query in Search |
 
 ---
 
-## 19. Troubleshooting
+## 21. Troubleshooting
 
 Common issues, fixes, and frequently asked questions.
 
 1. Check this section when something does not work as expected.
-2. Most issues can be found by pressing Test all in Settings › Connections.
+2. Most issues can be found by pressing Test all in Settings › Integrations.
 
 ### Sign-In Issues
 
@@ -686,7 +794,7 @@ Common issues, fixes, and frequently asked questions.
 
 ### Meeting & Transcription Issues
 
-1. Open Settings › Connections and press Test all. AI must show Up.
+1. Open Settings › Integrations and press Test all. AI must show Up.
 2. Check that the microphone is Allowed in Settings › Recording.
 3. If no action items appear, the meeting may not have a transcript yet. It shows Being written until it lands.
 4. If the bot did not record, the meeting page says why: for example it was not let in, or the bot hours ran out.
@@ -714,11 +822,11 @@ Common issues, fixes, and frequently asked questions.
 ### Slack Issues
 
 1. Two-way Slack is on hold until each workspace can connect its own Slack.
-2. Settings › Connections shows its status.
+2. Settings › Integrations shows its status.
 
 ### Notification Issues
 
-1. In Settings › You, check Browser alerts says Allowed. If it is blocked, allow it in your browser’s site settings.
+1. In Settings › Notifications, check that Browser alerts says Allowed. If it is blocked, allow it in your browser’s site settings.
 2. Overdue task emails are on the same section.
 
 ### Can I use Entomate without recording meetings?
@@ -729,13 +837,14 @@ Common issues, fixes, and frequently asked questions.
 - Create tasks and projects directly from their pages.
 - Automations can run on a schedule or from a webhook, not only after meetings.
 
-### How does the AI learn from my feedback?
+### How do meeting agents learn?
 
-*You want to understand how accepting or overriding recommendations improves the AI.*
+*You keep changing the owner or priority Entomate assigns to a recurring action item.*
 
-- When you accept, modify, or override AI recommendations, the system tracks these decisions.
-- Over time, it detects patterns in your preferences.
-- Review and approve them in Settings › Meeting agents › What the agents learned, or from the Learning row on Today.
+- Edit the action item to change the priority an agent set or replace an agent-assigned owner with a workspace member.
+- Repeated corrections across at least three meetings with the same title and action-item wording can suggest a preference.
+- A workspace owner or admin can approve it in Settings › Meeting agents › What the agents learned, or from the Learning row on Today.
+- On matching action items, Priority uses the approved priority and Owner uses the approved owner when the item is unassigned.
 
 ### Can I export my data?
 
@@ -750,7 +859,7 @@ Common issues, fixes, and frequently asked questions.
 
 - Each workspace only sees its own data, enforced by the database itself.
 - All connections are encrypted.
-- Settings › Workspace sets how long recordings are kept and the consent rules the bot follows.
+- Settings › Workspace › Data & privacy sets how long recordings are kept and the consent rules the bot follows.
 
 ### What languages does transcription support?
 
@@ -772,14 +881,23 @@ Common issues, fixes, and frequently asked questions.
 
 *You want to upgrade, downgrade, or switch billing cycles.*
 
-- Owners and admins can change it from Settings › Workspace › Plan and billing.
+- Owners and admins can change it from Settings › Workspace › Plan & billing.
 
-**Tip:** Most issues show up when you press Test all in Settings › Connections.
+**Tip:** Most issues show up when you press Test all in Settings › Integrations.
 
 ---
 
-## 20. What's new
+## 22. What's new
 
+- **November 29, 2026** (Meetings): Meetings has a Start screen and saved workspace. The browser recorder adds a private mic check, noise reduction, Auto mic level, and speaker echo warnings.
+- **November 29, 2026** (Live rooms): Host a live room with a guest link, optional transcription, live summary and task approval, and participant audio recording where available.
+- **November 29, 2026** (Recording playback, mixes & clips): Review gaps and possible echo, listen to aligned participant tracks, adjust a recap mix, and save private audio clips.
+- **November 29, 2026** (Meeting Details): Download PDF and Word recaps and transcripts, rebuild a transcript from audio, and clean up speaker labels.
+- **November 29, 2026** (Search): Ask on Search can recap a month, compare confirmed date ranges or milestone windows, and link answers to transcript passages.
+- **November 29, 2026** (Today): Customize Briefings from Today and expand action items to read the reasoning behind agent suggestions.
+- **November 29, 2026** (Settings): Settings opens as a full page. Profile supports a photo and Appearance has a logo motion gallery.
+- **November 25, 2026** (Settings): Settings now has a grouped sidebar on desktop and a directory on phones. Profile can upload, replace or remove your photo.
+- **November 23, 2026** (Ask Entomate): History in Ask Entomate: View all conversations opens a page with every chat, search and delete.
 - **November 23, 2026** (Meeting Details): Follow-up tab: an email to the people who were there, sent on its own 20 minutes after the meeting unless you edit or stop it.
 - **November 23, 2026** (Upcoming meetings): Upcoming in Meetings replaces Calendar: 60 days, a month calendar and Skip or Join per meeting.
 - **November 23, 2026** (Today): Today rewritten for the current page: action items, agents, decisions and schedule.

@@ -11,7 +11,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const guide = await import(resolve(here, '../src/components/UsersGuide/guideData.js'))
+const guide = await import(new URL('../src/components/UsersGuide/guideData.js', import.meta.url))
 const pkg = JSON.parse(readFileSync(resolve(here, '../package.json'), 'utf8'))
 const out = resolve(here, '../../docs/USER_GUIDE.md')
 

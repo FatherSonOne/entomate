@@ -2,13 +2,9 @@ import React, { useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { guideSections, CATEGORIES, guideVersion, guideUpdated } from '../UsersGuide/guideData'
 
-/**
- * Public User Guide section of the landing page (section 07).
- * Moved out of the old LandingPage.jsx unchanged in behaviour: a master toggle,
- * collapsible categories and entries, steps, sub-features, tips and use cases,
- * all driven by UsersGuide/guideData.
- */
-export default function LandingGuide() {
+const guidePdf = '/assets/entomate-users-guide.pdf'
+
+export default function LandingGuide({ standalone = false }) {
   const [guideOpen, setGuideOpen] = useState(false)          // master toggle
   const [openCats, setOpenCats] = useState(new Set())         // open category indices
   const [openSections, setOpenSections] = useState(new Set()) // open section ids
@@ -31,12 +27,19 @@ export default function LandingGuide() {
     setOpenSections(new Set())
   }, [])
 
+  const Heading = standalone ? 'h1' : 'h2'
+
   return (
     <section className="lc-pad lc-wrap lc-guide" id="guide" aria-labelledby="lc-guide-h">
       <div className="lc-sh">
-        <span className="lc-n">07</span>
-        <h2 id="lc-guide-h">The user guide, in the open.</h2>
-        <p>{guideSections.length} sections covering every feature in Entomate. Browse it here, or sign in for the full interactive guide.</p>
+        {!standalone && <span className="lc-n">07</span>}
+        <Heading id="lc-guide-h">Entomate User’s Guide</Heading>
+        <p>Learn to record and review meetings, find answers with Ask Entomate, and turn decisions into work you can track.</p>
+      </div>
+
+      <div className="lc-ctas lc-guide-pdf">
+        <a className="lc-btn is-primary" href={guidePdf} target="_blank" rel="noopener">View guide PDF (opens in a new tab)</a>
+        <a className="lc-btn" href={guidePdf} download>Download guide PDF</a>
       </div>
 
       {/* Master toggle */}
@@ -195,7 +198,7 @@ export default function LandingGuide() {
 
 
       <div className="guide-cta">
-        <Link to="/sign-in" className="lc-btn">Full interactive guide <span aria-hidden="true">→</span></Link>
+        <Link to="/guide" className="lc-btn">Full interactive guide <span aria-hidden="true">→</span></Link>
       </div>
     </section>
   )
