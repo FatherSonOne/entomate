@@ -290,6 +290,41 @@ test.each([
   })
 })
 
+test.each([
+  'more than 2 but fewer than 5 weeks before Security Review vs. up to 5 days after',
+  'MORE THAN two but FEWER THAN five weeks before Security Review versus up to five days after',
+])('requires two selections within the combined limits for %s', (question) => {
+  const proposal = proposeComparison(question, 'America/New_York')
+  expect(proposal).toEqual({
+    ranges: EMPTY_RANGES, eventBased: true, milestoneName: 'Security Review',
+    eventWindow: {
+      before: { count: null, unit: 'week', countRange: { min: 3, max: 4 } },
+      after: { count: null, unit: 'day', countRange: { min: 1, max: 5 } },
+    },
+  })
+  for (const counts of [{ before: 3 }, { after: 5 }, { before: 2, after: 5 }, { before: 5, after: 5 }, { before: 4, after: 6 }]) {
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, counts)).toEqual(EMPTY_RANGES)
+  }
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 3, after: 5 })).toEqual({
+    previous: { startDate: '2026-06-24', endDate: '2026-07-14' },
+    current: { startDate: '2026-07-16', endDate: '2026-07-20' },
+  })
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 4, after: 1 })).toEqual({
+    previous: { startDate: '2026-06-17', endDate: '2026-07-14' },
+    current: { startDate: '2026-07-16', endDate: '2026-07-16' },
+  })
+})
+
+test('keeps the only eligible count unselected when both limits apply after a milestone', () => {
+  const proposal = proposeComparison('a week before Security Review vs. more than 0 but fewer than 2 days after', 'America/New_York')
+  expect(proposal?.eventWindow).toMatchObject({ after: { count: null, unit: 'day', countRange: { min: 1, max: 1 } } })
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow)).toEqual(EMPTY_RANGES)
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { after: 1 })).toEqual({
+    previous: { startDate: '2026-07-08', endDate: '2026-07-14' },
+    current: { startDate: '2026-07-16', endDate: '2026-07-16' },
+  })
+})
+
 test('moves an exclusive zero lower bound up to the first positive count', () => {
   const proposal = proposeComparison('fewer than two weeks before Security Review vs. more than 0 days after', 'America/New_York')
   expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 1, after: 1 })).toEqual({
@@ -342,6 +377,10 @@ test.each(['0 days before Security Review vs. 7 days after',
   'more than 2 weeks before Security Review vs. fewer than 1 day after',
   'more than 2.5 weeks before Security Review vs. fewer than 5 days after',
   'more than 9007199254740991 weeks before Security Review vs. fewer than 5 days after',
+  'more than 2 but fewer than 3 weeks before Security Review vs. up to 5 days after',
+  'more than 4 but fewer than 2 weeks before Security Review vs. up to 5 days after',
+  'more than 2 but fewer than 5.5 weeks before Security Review vs. up to 5 days after',
+  'more than 2 but fewer than 9007199254740992 weeks before Security Review vs. up to 5 days after',
   'a weeks before Security Review vs. a month after',
   'a week before Security Review vs. a months after',
 ])('requires a correction for %s', (question) => {

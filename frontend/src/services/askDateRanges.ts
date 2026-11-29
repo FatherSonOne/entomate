@@ -160,7 +160,11 @@ const APPROXIMATE_PREFIX = String.raw`(?:about|roughly)\s+`
 const APPROXIMATE_START = new RegExp('^' + APPROXIMATE_PREFIX, 'i')
 const OPEN_COUNT_PREFIX = String.raw`(?:at\s+least|up\s+to|more\s+than|fewer\s+than)\s+`
 const OPEN_COUNT_START = new RegExp('^' + OPEN_COUNT_PREFIX, 'i')
-const WINDOW_LENGTH = String.raw`((?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*))\s+(days?|weeks?|months?)`
+const COMBINED_COUNT_TAIL = String.raw`\s+but\s+fewer\s+than\s+`
+const COMBINED_COUNT_SEPARATOR = new RegExp(COMBINED_COUNT_TAIL, 'i')
+const COMBINED_COUNT_LIMITS = String.raw`more\s+than\s+${WINDOW_COUNT}${COMBINED_COUNT_TAIL}${WINDOW_COUNT}`
+const SINGLE_COUNT_EXPRESSION = String.raw`(?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*)`
+const WINDOW_LENGTH = String.raw`(${COMBINED_COUNT_LIMITS}|${SINGLE_COUNT_EXPRESSION})\s+(days?|weeks?|months?)`
 const CUSTOM_MILESTONE_WINDOW = new RegExp(
   String.raw`${WINDOW_START}${WINDOW_LENGTH}\s+before\s+${MILESTONE_TITLE}${COMPARE}${WINDOW_LENGTH}\s+after\b${MILESTONE_END}`, 'i',
 )
@@ -194,12 +198,17 @@ function parseWindowLength(value: string, unit: string): ProposedWindowLength {
   const openCount = OPEN_COUNT_START.exec(countText)
   if (openCount) {
     const prefix = openCount[0].toLowerCase()
-    const boundText = countText.slice(openCount[0].length)
+    const [boundText = '', upperText] = countText.slice(openCount[0].length).split(COMBINED_COUNT_SEPARATOR)
     const bound = boundText.toLowerCase() === 'a' && !plural ? 1 : parseWindowCount(boundText)
     let limit = bound
     if (prefix.startsWith('more')) limit += 1
     if (prefix.startsWith('fewer')) limit -= 1
     if (!Number.isSafeInteger(bound) || bound < 0 || !validWindowCount(limit)) return { count: NaN, unit: calendarUnit }
+    if (upperText !== undefined) {
+      const upper = parseWindowCount(upperText)
+      if (!validWindowCount(upper) || limit >= upper) return { count: NaN, unit: calendarUnit }
+      return { count: null, unit: calendarUnit, countRange: { min: limit, max: upper - 1 } }
+    }
     const lower = prefix.startsWith('at') || prefix.startsWith('more')
     const countRange = lower ? { min: limit } : { min: 1, max: limit }
     return { count: null, unit: calendarUnit, countRange }
