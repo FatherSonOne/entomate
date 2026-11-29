@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   listClips: vi.fn(), clip: vi.fn(), saveClip: vi.fn(), downloadClip: vi.fn(),
   recordingMix: vi.fn(), balanceRecordingMix: vi.fn(), previewRecordingMix: vi.fn(),
   saveRecordingMix: vi.fn(), downloadRecordingMix: vi.fn(),
+  previewEchoClip: vi.fn(),
 }))
 const cacheMock = vi.hoisted(() => ({ invalidate: vi.fn() }))
 vi.mock('../services/api', () => ({ recordingsApi: api, meetingsApi: { renameSpeaker: vi.fn() } }))
@@ -396,6 +397,37 @@ describe('RecordingPlayer', () => {
       play.mockRestore()
       pause.mockRestore()
     }
+  })
+
+  test('recap repair compares the same clip position and downloads the repaired preview', async () => {
+    vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:echo-original').mockReturnValueOnce('blob:echo-repaired')
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    api.previewEchoClip.mockImplementation((_id, _range, version) => Promise.resolve(new Blob([version])))
+    try {
+      render(<RecordingPlayer meetingId={MEETING} durationMs={60_000}
+        audioTracks={{ mic: { pieces: 2, durationMs: 60_000 }, tab: { pieces: 2, durationMs: 60_000 } }}
+        echoRanges={[{ startMs: 7240, endMs: 11_550 }]} />)
+      const open = screen.getByRole('button', { name: 'Review echo repair' })
+      fireEvent.click(open)
+      const panel = within(screen.getByRole('region', { name: 'Echo repair' }))
+      fireEvent.change(panel.getByLabelText('Clip start (seconds)'), { target: { value: '6.25' } })
+      fireEvent.click(panel.getByRole('button', { name: 'Preview echo repair' }))
+      const audio = await panel.findByLabelText('Echo repair playback') as HTMLAudioElement
+      expect(api.previewEchoClip).toHaveBeenCalledWith(MEETING, { startMs: 6250, endMs: 12_550 }, 'repaired', expect.any(AbortSignal))
+      expect(panel.getByRole('button', { name: 'Original' })).toHaveAttribute('aria-pressed', 'true')
+      expect(audio.src).toBe('blob:echo-original')
+      audio.currentTime = 2.125
+      audio.playbackRate = 1.25
+      fireEvent.click(panel.getByRole('button', { name: 'Reduced echo' }))
+      audio.currentTime = 0
+      audio.playbackRate = 1
+      fireEvent.loadedMetadata(audio)
+      expect(audio.currentTime).toBe(2.125)
+      expect(audio.playbackRate).toBe(1.25)
+      expect(audio.src).toBe('blob:echo-repaired')
+      expect(panel.getByRole('link', { name: 'Download repaired clip' })).toHaveAttribute('href', audio.src)
+      expect(api.playback).not.toHaveBeenCalled()
+    } finally { pause.mockRestore() }
   })
 
   test('downloads nothing until asked, then seeks with the Slate slider without starting playback', async () => {

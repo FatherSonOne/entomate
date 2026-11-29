@@ -149,6 +149,20 @@ async function exportAudioRange(input, output, startMs, endMs) {
   ]);
 }
 
+/** Read a bounded, indexed cloud-storage excerpt on a common sample clock. */
+async function decodeEchoClip(url, output, startMs, endMs, channels, sampleRate) {
+  if (new URL(url).protocol !== 'https:') throw new Error('Expected a signed HTTPS recording URL');
+  await run('ffmpeg', [
+    '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+    '-protocol_whitelist', 'https,tls,tcp,crypto', '-rw_timeout', '8000000',
+    '-ss', String(startMs / 1000), '-i', url,
+    '-map', '0:a:0', '-vn', '-ac', String(channels), '-ar', String(sampleRate),
+    '-af', 'apad', '-t', String((endMs - startMs) / 1000), '-c:a', 'pcm_f32le', '-f', 'f32le', output,
+  ], 24_000);
+  const bytes = await fs.readFile(output);
+  return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+}
+
 async function measureWaveform(inputArgs) {
   let output;
   try {
@@ -198,6 +212,6 @@ async function readWaveformPeaksFromAudio(audio) {
 
 module.exports = {
   makeSeekable, extractSpeechAudio, prepareTranscriptionAudio, extractTranscriptionClip, renderAlignedAudio, audioDuration,
-  exportAudioRange, measureAudioLoudness,
+  exportAudioRange, decodeEchoClip, measureAudioLoudness,
   readWaveformPeaks, readWaveformPeaksFromAudio,
 };

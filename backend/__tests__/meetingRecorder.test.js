@@ -249,6 +249,25 @@ describe('parseTimestampedTranscript', () => {
 });
 
 describe('recorder routes', () => {
+  test('echo preview checks meeting access, the clip range, and source coverage', async () => {
+    const id = '00000000-0000-4000-8000-000000000053';
+    const source = { pieces: 1, durationMs: 8000, playbackFile: 'playback' };
+    mockDb.meetings.push({
+      id, org_id: ORG_A, created_by: MEMBER,
+      recording_job: {
+        status: 'done', mode: 'tab', source: 'browser', durationMs: 12_000, playbackFile: 'playback',
+        audioTracks: { mic: source, tab: source }, echoRanges: [{ startMs: 4500, endMs: 10_000 }],
+      },
+    });
+    const server = app();
+    const route = `/api/recordings/${id}/echo-preview`;
+    const range = { startMs: 9000, endMs: 9500, variant: 'repaired' };
+    await request(server).post(route).send(range).expect(401);
+    await request(server).post(route).set(as(OUTSIDER)).send(range).expect(404);
+    await request(server).post(route).set(as(MEMBER)).send({ ...range, endMs: 13000 }).expect(400);
+    await request(server).post(route).set(as(MEMBER)).send(range).expect(422);
+  });
+
   test('writing final live-room minutes keeps approved tasks and skips automatic action creation', async () => {
     const id = '00000000-0000-4000-8000-000000000047';
     mockDb.meetings.push({

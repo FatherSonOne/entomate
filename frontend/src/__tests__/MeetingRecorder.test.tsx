@@ -33,6 +33,7 @@ vi.mock('../services/strongNoisePreview', () => ({
 vi.mock('../services/recordingEcho', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/recordingEcho')>(),
   createEchoTap: vi.fn(),
+  prepareSpeakerEchoCheck: vi.fn(),
 }))
 
 import MeetingRecorder from '../components/meetings/MeetingRecorder'
@@ -43,7 +44,7 @@ import { installChunkReload } from '../services/chunkReload'
 import { measureMicCheck } from '../services/recordingMicrophone'
 import { createStrongNoise } from '../services/strongNoise'
 import { compareStrongNoise } from '../services/strongNoisePreview'
-import { createEchoTap, type EchoWindow } from '../services/recordingEcho'
+import { createEchoTap, prepareSpeakerEchoCheck, type EchoWindow } from '../services/recordingEcho'
 import {
   PieceUploader,
   canRetry,
@@ -538,6 +539,32 @@ describe('MeetingRecorder', () => {
       vi.useRealTimers()
       URL.createObjectURL = priorCreate
       URL.revokeObjectURL = priorRevoke
+    }
+  })
+
+  test('the optional preflight reports speaker echo locally and releases its microphone', async () => {
+    const mic = new FakeTrack('audio')
+    mic.settings.echoCancellation = false
+    getUserMedia.mockResolvedValueOnce(new FakeStream([mic]))
+    const start = vi.fn()
+    const close = vi.fn()
+    vi.mocked(prepareSpeakerEchoCheck).mockResolvedValueOnce({ start, result: () => 'echo', close })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:speaker-check')
+    vi.useFakeTimers()
+    try {
+      renderRecorder()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check speaker echo' })) })
+      expect(start).toHaveBeenCalledOnce()
+      expect(screen.getByText(/playing a short test sound/i)).toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      expect(screen.getByText(/possible speaker echo.*echo cancellation off/i)).toBeInTheDocument()
+      expect(mic.stopped).toBe(true)
+      expect(close).toHaveBeenCalledOnce()
+      expect(api.start).not.toHaveBeenCalled()
+      expect(getDisplayMedia).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      create.mockRestore()
     }
   })
 

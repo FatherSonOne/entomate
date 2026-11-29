@@ -1114,6 +1114,7 @@ module.exports = {
   discardRecording,
   purgeRecordingAudio,
   getPlayback,
+  loadPlaybackMeeting,
   getRecordingWaveform,
   removeAudio,
   transcribeMeeting,

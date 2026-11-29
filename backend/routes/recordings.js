@@ -33,6 +33,7 @@ const meetingNotes = require('../services/meetingNotesService');
 const recorder = require('../services/meetingRecorder');
 const clips = require('../services/recordingClips');
 const mixes = require('../services/recordingMixes');
+const echoRepair = require('../services/recordingEchoRepair');
 const log = require('../utils/log');
 
 const router = express.Router();
@@ -289,6 +290,11 @@ router.post('/:id/mix/preview', authenticate, mixRoute(async (req, res, orgId, i
 }));
 router.get('/:id/mix/download', authenticate, mixRoute(async (req, res, orgId, id) => {
   await mixes.downloadMix(orgId, id, file => sendWebm(res, file, 'Entomate-adjusted-mix.webm'));
+}));
+
+router.post('/:id/echo-preview', authenticate, mixRoute(async (req, res, orgId, id) => {
+  const audio = await echoRepair.renderEchoClip(orgId, id, req.body || {});
+  res.type('audio/wav').send(audio);
 }));
 
 router.delete('/:id/audio', authenticate, async (req, res) => {
