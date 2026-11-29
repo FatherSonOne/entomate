@@ -69,6 +69,7 @@ export function RecordingStatus({ meetingId, recordingJob, recoveryUserId, onRef
   }, [meetingId, cloud, processing, waiting, onRefresh])
 
   if (cloud && job && job.status !== 'done') {
+    const tracks = Object.values(job.audioTracks || {}).filter(track => track !== undefined)
     const retry = async () => {
       setBusy(true)
       setError(null)
@@ -80,7 +81,7 @@ export function RecordingStatus({ meetingId, recordingJob, recoveryUserId, onRef
       } finally { setBusy(false) }
     }
     return <>
-      <CloudRecordingProgress status={job.status} stage={job.cloudStage} tracks={Object.values(job.audioTracks || {})}
+      <CloudRecordingProgress status={job.status} stage={job.cloudStage} tracks={tracks}
         busy={busy} onRetry={job.cloudCanRetry && recoveryUserId && recoveryUserId === job.startedBy ? () => void retry() : undefined} />
       {error && <p role="alert" className="bs-recstat-err">{error}</p>}
     </>

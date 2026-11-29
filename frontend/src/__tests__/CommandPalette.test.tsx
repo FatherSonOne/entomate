@@ -94,7 +94,7 @@ describe('CommandPalette', () => {
     await screen.findAllByText('▶ 14:55')
     expect(screen.queryByText('Searching workspace...')).not.toBeInTheDocument()
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.getByTestId('where')).toHaveTextContent('/meetings/m1?t=895000')
+    expect(screen.getByTestId('where')).toHaveTextContent('/meetings/m1?tab=transcript&t=895000')
   })
 
   test('searches the shared engine and groups results with the moment', async () => {
@@ -111,7 +111,7 @@ describe('CommandPalette', () => {
     fireEvent.change(input, { target: { value: 'pricing' } })
     await screen.findAllByText('▶ 14:55')
     fireEvent.keyDown(input, { key: 'Enter' })
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/meetings/m1?t=895000'))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/meetings/m1?tab=transcript&t=895000'))
     expect(onClose).toHaveBeenCalled()
   })
 
