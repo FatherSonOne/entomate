@@ -7,10 +7,11 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
-const { makeSeekable, exportAudioRange } = require('../services/playbackFile');
+const { makeSeekable, exportAudioRange, renderAlignedAudio, readMicBleedAudio } = require('../services/playbackFile');
+const { encodeStereoWave } = require('../services/echoRepairAudio');
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 const maybe = hasFfmpeg ? test : test.skip;
@@ -52,6 +53,48 @@ describe('makeSeekable', () => {
     await expect(makeSeekable(Buffer.from('x'), 'mp3')).rejects.toThrow(/No playback format/);
   });
 });
+
+maybe('renders only the delayed pickup out of a participant mix during overlapping audio', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'entomate-bleed-render-'));
+  try {
+    const reference = path.join(dir, 'reference.wav');
+    const target = path.join(dir, 'target.wav');
+    const before = path.join(dir, 'before.webm');
+    const after = path.join(dir, 'after.webm');
+    const tone = (frequency, index) => Math.sin(2 * Math.PI * frequency * index / 48000);
+    const stereo = value => encodeStereoWave(Float32Array.from({ length: 48000 * 3 * 2 }, (_, i) => value(i >> 1)));
+    await writeFile(reference, stereo(i => 0.20 * tone(263, i)));
+    await writeFile(target, stereo(i => 0.08 * tone(263, i - 240) + 0.09 * tone(503, i)));
+    const clips = [
+      { track: 'p1', file: reference, startMs: 0, endMs: 3000, gainDb: -90 },
+      { track: 'p2', file: target, startMs: 0, endMs: 3000, gainDb: 0 },
+    ];
+    await renderAlignedAudio(clips, 3000, before, true);
+    await renderAlignedAudio(clips, 3000, after, true, [
+      { source: 'p1', target: 'p2', startMs: 500, endMs: 2500, delaySamples: 40, gain: 0.4 },
+    ]);
+    const read = (file, start, end) => readMicBleedAudio(file, path.join(dir, 'clip.pcm'), start, end, 8000);
+    const power = (audio, frequency) => {
+      let sine = 0;
+      let cosine = 0;
+      for (let i = 0; i < audio.length; i++) {
+        const phase = 2 * Math.PI * frequency * i / 8000;
+        sine += audio[i] * Math.sin(phase);
+        cosine += audio[i] * Math.cos(phase);
+      }
+      return Math.hypot(sine, cosine);
+    };
+    const original = await read(before, 750, 1750);
+    const reduced = await read(after, 750, 1750);
+    expect(power(reduced, 263) / power(original, 263)).toBeLessThan(0.25);
+    expect(power(reduced, 503) / power(original, 503)).toBeCloseTo(1, 1);
+    const preceding = await read(before, 50, 250);
+    const precedingAfter = await read(after, 50, 250);
+    expect(power(precedingAfter, 263) / power(preceding, 263)).toBeCloseTo(1, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
 
 
 maybe('exports only the selected part of the recording clock', async () => {

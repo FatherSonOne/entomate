@@ -280,13 +280,16 @@ router.get('/:id/mix', authenticate, mixRoute(async (req, res, orgId, id) => {
   res.json({ mix: await mixes.getMix(orgId, id) });
 }));
 router.put('/:id/mix', authenticate, mixRoute(async (req, res, orgId, id) => {
-  res.json({ mix: await mixes.saveMix(orgId, id, req.body?.gains) });
+  res.json({ mix: await mixes.saveMix(orgId, id, req.body?.gains, req.body?.bleedEdits) });
 }));
 router.post('/:id/mix/balance', authenticate, mixRoute(async (req, res, orgId, id) => {
   res.json({ gains: await mixes.balanceVoices(orgId, id) });
 }));
 router.post('/:id/mix/preview', authenticate, mixRoute(async (req, res, orgId, id) => {
-  await mixes.renderMix(orgId, id, req.body?.gains, file => sendWebm(res, file));
+  await mixes.renderMix(orgId, id, req.body?.gains, file => sendWebm(res, file), null, req.body?.bleedEdits);
+}));
+router.post('/:id/mix/mic-bleed', authenticate, mixRoute(async (req, res, orgId, id) => {
+  res.json(await mixes.analyzeMicBleed(orgId, id, req.body?.startMs));
 }));
 router.get('/:id/mix/download', authenticate, mixRoute(async (req, res, orgId, id) => {
   await mixes.downloadMix(orgId, id, file => sendWebm(res, file, 'Entomate-adjusted-mix.webm'));

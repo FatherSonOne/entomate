@@ -8,7 +8,8 @@ const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { supabase } = require('../config/supabase');
 const { RecorderError, loadAlignedRecording, alignedDownloadSources, alignedParticipantTracks } = require('./meetingRecorder');
-const { measureAudioLoudness, renderAlignedAudio, exportAudioRange } = require('./playbackFile');
+const { measureAudioLoudness, renderAlignedAudio, exportAudioRange, readMicBleedAudio } = require('./playbackFile');
+const { findMicBleed, validBleedEdits, SAMPLE_RATE } = require('./roomMicBleed');
 
 const TABLE = 'meeting_recording_mixes';
 const MIN_GAIN = -24;
@@ -27,17 +28,26 @@ function normalizeGains(job, gains) {
 
 async function getMix(orgId, meetingId) {
   await loadAlignedRecording(orgId, meetingId);
-  const { data, error } = await supabase.from(TABLE).select('gains').eq('meeting_id', meetingId).maybeSingle();
+  const { data, error } = await supabase.from(TABLE).select('gains,bleed_edits').eq('meeting_id', meetingId).maybeSingle();
   if (error) throw error;
-  return data;
+  return data && { gains: data.gains, ...(data.bleed_edits?.length ? { bleedEdits: data.bleed_edits } : {}) };
 }
 
-async function saveMix(orgId, meetingId, gains) {
+function normalizeBleed(job, edits = []) {
+  if (!validBleedEdits(edits, Object.fromEntries(alignedParticipantTracks(job)))) {
+    throw new RecorderError(400, 'Choose valid mic bleed ranges from available participant audio.');
+  }
+  return edits.map(({ source, target, startMs, endMs, delaySamples, gain }) =>
+    ({ source, target, startMs, endMs, delaySamples, gain: Math.round(gain * 1000) / 1000 }));
+}
+
+async function saveMix(orgId, meetingId, gains, edits) {
   const { recording_job: job } = await loadAlignedRecording(orgId, meetingId);
   const mix = { gains: normalizeGains(job, gains) };
-  const { error } = await supabase.from(TABLE).upsert({ meeting_id: meetingId, ...mix }, { onConflict: 'meeting_id' });
+  const bleedEdits = normalizeBleed(job, edits);
+  const { error } = await supabase.from(TABLE).upsert({ meeting_id: meetingId, ...mix, bleed_edits: bleedEdits }, { onConflict: 'meeting_id' });
   if (error) throw error;
-  return mix;
+  return { ...mix, ...(bleedEdits.length ? { bleedEdits } : {}) };
 }
 
 async function withParticipants(orgId, meetingId, work) {
@@ -84,9 +94,28 @@ async function balanceVoices(orgId, meetingId) {
   });
 }
 
-async function renderMix(orgId, meetingId, gains, send, clip) {
+async function analyzeMicBleed(orgId, meetingId, startMs) {
+  const { recording_job: job } = await loadAlignedRecording(orgId, meetingId);
+  if (!Number.isSafeInteger(startMs) || startMs < 0 || startMs >= job.durationMs) {
+    throw new RecorderError(400, 'Choose a point within the recording.');
+  }
+  if (alignedParticipantTracks(job).length < 2) return { suggestions: [] };
+  const endMs = Math.min(job.durationMs, startMs + 60_000);
+  const origin = Math.max(0, startMs - 120);
+  return withParticipants(orgId, meetingId, async (tracks, dir) => {
+    const decoded = [];
+    for (const { track, file } of tracks) {
+      const audio = await readMicBleedAudio(file, path.join(dir, track + '.pcm'), origin, Math.min(job.durationMs, endMs + 120), SAMPLE_RATE);
+      decoded.push({ ...job.participantTracks[track], track, audio });
+    }
+    return { suggestions: findMicBleed(decoded, origin, startMs, endMs) };
+  });
+}
+
+async function renderMix(orgId, meetingId, gains, send, clip, edits) {
   const { recording_job: job } = await loadAlignedRecording(orgId, meetingId);
   const volume = normalizeGains(job, gains);
+  const bleedEdits = normalizeBleed(job, edits);
   const { durationMs } = job;
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0 ||
       (clip && (clip.startMs < 0 || clip.endMs > durationMs || clip.endMs <= clip.startMs))) {
@@ -95,7 +124,7 @@ async function renderMix(orgId, meetingId, gains, send, clip) {
   return withParticipants(orgId, meetingId, async (tracks, dir) => {
     const file = path.join(dir, 'adjusted.webm');
     const inputs = tracks.map(track => ({ ...track, startMs: 0, endMs: durationMs, gainDb: volume[track.track] ?? 0 }));
-    await renderAlignedAudio(inputs, durationMs, file, true);
+    await renderAlignedAudio(inputs, durationMs, file, true, bleedEdits);
     if (!clip) return send(file);
     const segment = path.join(dir, 'adjusted-clip.webm');
     await exportAudioRange(file, segment, clip.startMs, clip.endMs);
@@ -106,7 +135,7 @@ async function renderMix(orgId, meetingId, gains, send, clip) {
 async function downloadMix(orgId, meetingId, send, clip) {
   const mix = await getMix(orgId, meetingId);
   if (!mix) throw new RecorderError(404, 'Save an adjusted mix before downloading it.');
-  return renderMix(orgId, meetingId, mix.gains, send, clip);
+  return renderMix(orgId, meetingId, mix.gains, send, clip, mix.bleedEdits);
 }
 
-module.exports = { getMix, saveMix, balanceVoices, renderMix, downloadMix };
+module.exports = { getMix, saveMix, balanceVoices, renderMix, downloadMix, analyzeMicBleed };
