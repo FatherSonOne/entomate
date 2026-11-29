@@ -163,8 +163,10 @@ const UPPER_COUNT_PREFIX = String.raw`up\s+to|fewer\s+than`
 const OPEN_COUNT_PREFIX = String.raw`(?:${LOWER_COUNT_PREFIX}|${UPPER_COUNT_PREFIX})\s+`
 const OPEN_COUNT_START = new RegExp('^' + OPEN_COUNT_PREFIX, 'i')
 const COMBINED_COUNT_CONNECTOR = String.raw`\s+but\s+`
-const COMBINED_COUNT_SEPARATOR = new RegExp(String.raw`${COMBINED_COUNT_CONNECTOR}(${UPPER_COUNT_PREFIX})\s+`, 'i')
-const COMBINED_COUNT_LIMITS = String.raw`(?:${LOWER_COUNT_PREFIX})\s+${WINDOW_COUNT}${COMBINED_COUNT_CONNECTOR}(?:${UPPER_COUNT_PREFIX})\s+${WINDOW_COUNT}`
+const COMBINED_COUNT_SEPARATOR = new RegExp(String.raw`${COMBINED_COUNT_CONNECTOR}(${OPEN_COUNT_PREFIX})`, 'i')
+const LOWER_COUNT_LIMIT = String.raw`(?:${LOWER_COUNT_PREFIX})\s+${WINDOW_COUNT}`
+const UPPER_COUNT_LIMIT = String.raw`(?:${UPPER_COUNT_PREFIX})\s+${WINDOW_COUNT}`
+const COMBINED_COUNT_LIMITS = String.raw`(?:${LOWER_COUNT_LIMIT}${COMBINED_COUNT_CONNECTOR}${UPPER_COUNT_LIMIT}|${UPPER_COUNT_LIMIT}${COMBINED_COUNT_CONNECTOR}${LOWER_COUNT_LIMIT})`
 const SINGLE_COUNT_EXPRESSION = String.raw`(?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*)`
 const WINDOW_LENGTH = String.raw`(${COMBINED_COUNT_LIMITS}|${SINGLE_COUNT_EXPRESSION})\s+(days?|weeks?|months?)`
 const CUSTOM_MILESTONE_WINDOW = new RegExp(
@@ -192,6 +194,14 @@ function parseWindowCount(value: string): number {
   return words.length === 2 && ones > 0 && ones < 10 ? base + ones : NaN
 }
 
+function parseCountLimit(value: string, prefix: string, plural: boolean): number {
+  const bound = value.toLowerCase() === 'a' && !plural ? 1 : parseWindowCount(value)
+  if (!Number.isSafeInteger(bound) || bound < 0) return NaN
+  if (prefix.startsWith('more')) return bound + 1
+  if (prefix.startsWith('fewer')) return bound - 1
+  return bound
+}
+
 function parseWindowLength(value: string, unit: string): ProposedWindowLength {
   const writtenUnit = unit.toLowerCase()
   const plural = writtenUnit.endsWith('s')
@@ -200,19 +210,17 @@ function parseWindowLength(value: string, unit: string): ProposedWindowLength {
   const openCount = OPEN_COUNT_START.exec(countText)
   if (openCount) {
     const prefix = openCount[0].toLowerCase()
-    const [boundText = '', upperPrefix = '', upperText] = countText.slice(openCount[0].length).split(COMBINED_COUNT_SEPARATOR)
-    const bound = boundText.toLowerCase() === 'a' && !plural ? 1 : parseWindowCount(boundText)
-    let limit = bound
-    if (prefix.startsWith('more')) limit += 1
-    if (prefix.startsWith('fewer')) limit -= 1
-    if (!Number.isSafeInteger(bound) || bound < 0 || !validWindowCount(limit)) return { count: NaN, unit: calendarUnit }
-    if (upperText !== undefined) {
-      const upper = parseWindowCount(upperText)
-      const max = upperPrefix.toLowerCase().startsWith('fewer') ? upper - 1 : upper
-      if (!validWindowCount(upper) || limit > max) return { count: NaN, unit: calendarUnit }
-      return { count: null, unit: calendarUnit, countRange: { min: limit, max } }
-    }
+    const [boundText = '', secondPrefix = '', secondText] = countText.slice(openCount[0].length).split(COMBINED_COUNT_SEPARATOR)
+    const limit = parseCountLimit(boundText, prefix, plural)
+    if (!validWindowCount(limit)) return { count: NaN, unit: calendarUnit }
     const lower = prefix.startsWith('at') || prefix.startsWith('more')
+    if (secondText !== undefined) {
+      const secondLimit = parseCountLimit(secondText, secondPrefix.toLowerCase(), plural)
+      const min = lower ? limit : secondLimit
+      const max = lower ? secondLimit : limit
+      if (!validWindowCount(secondLimit) || min > max) return { count: NaN, unit: calendarUnit }
+      return { count: null, unit: calendarUnit, countRange: { min, max } }
+    }
     const countRange = lower ? { min: limit } : { min: 1, max: limit }
     return { count: null, unit: calendarUnit, countRange }
   }

@@ -321,6 +321,10 @@ describe('a pressed timecode plays the recording', () => {
       comparing: true, custom: true, typed: true, relative: 'inclusive-upper-milestone-window', named: true, coverageName: 'Date range coverage' },
     { label: 'manual milestone with an inclusive upper count limit', question: 'more than 2 but up to 5 weeks before Security Review vs. up to 5 days after',
       comparing: true, custom: true, typed: true, relative: 'inclusive-upper-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
+    { label: 'selected milestone with reversed count limits', question: 'up to 5 but at least 2 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'reversed-count-limits-milestone-window', named: true, coverageName: 'Date range coverage' },
+    { label: 'manual milestone with reversed count limits', question: 'up to 5 but at least 2 weeks before Security Review vs. up to 5 days after',
+      comparing: true, custom: true, typed: true, relative: 'reversed-count-limits-milestone-window', named: true, manual: true, coverageName: 'Date range coverage' },
   ])('$label restores coverage and the exact Before and After links without a second Ask request', async ({ question, comparing, custom, typed, corrected, relative, manual, named, coverageName }) => {
     const relativeCase = {
       days: {
@@ -540,6 +544,22 @@ describe('a pressed timecode plays the recording', () => {
         previousLabel: manual ? /Jun 24\D+Jul 14, 2026/ : /Jun 10\D+Jul 14, 2026/,
         currentLabel: manual ? /Jul 16\D+19, 2026/ : /Jul 16\D+20, 2026/,
         message: (manual ? '3 weeks before and 4 days after' : '5 weeks before and 5 days after') + '. Both exclude the milestone date.',
+      },
+      'reversed-count-limits-milestone-window': {
+        beforeMidnight: [10, 24], afterMidnight: [10, 25],
+        beforeChoice: manual ? 5 : 2, afterChoice: manual ? 4 : 5,
+        beforeOptions: ['2 weeks', '3 weeks', '4 weeks', '5 weeks'],
+        afterOptions: ['1 day', '2 days', '3 days', '4 days', '5 days'],
+        scheduledPreview: { earlierStart: manual ? '2026-06-09' : '2026-06-30', laterEnd: manual ? '2026-07-18' : '2026-07-19' },
+        beforeMeeting: manual ? '2026-06-11T18:00:00Z' : '2026-07-02T18:00:00Z',
+        afterMeeting: '2026-07-17T18:00:00Z',
+        previous: { startDate: manual ? '2026-06-10' : '2026-07-01', endDate: '2026-07-14' },
+        current: { startDate: '2026-07-16', endDate: manual ? '2026-07-19' : '2026-07-20' },
+        previewEnd: manual ? '2026-07-19' : '2026-07-20',
+        draftEnd: manual ? '2026-07-18' : '2026-07-19',
+        previousLabel: manual ? /Jun 10\D+Jul 14, 2026/ : /Jul 1\D+14, 2026/,
+        currentLabel: manual ? /Jul 16\D+19, 2026/ : /Jul 16\D+20, 2026/,
+        message: (manual ? '5 weeks before and 4 days after' : '2 weeks before and 5 days after') + '. Both exclude the milestone date.',
       },
     }[relative]
     const scheduledPreview = relativeCase?.scheduledPreview
