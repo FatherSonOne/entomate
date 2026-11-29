@@ -193,9 +193,28 @@ class FakeRecorder {
     this.stopFns.forEach((f) => f())
   }
 }
+class FakeAudioNode extends EventTarget {
+  destinations = new Set<unknown>()
+  connect<T>(node: T): T { this.destinations.add(node); return node }
+  disconnect(node: unknown): void { this.destinations.delete(node) }
+}
+class FakeAudioWorkletNode extends FakeAudioNode {
+  constructor() { super(); worklets.push(this) }
+}
+const worklets: FakeAudioWorkletNode[] = []
+const mediaSources = new Map<FakeTrack, FakeAudioNode>()
+const addWorkletModule = vi.fn(async () => {})
+
 class FakeAudioContext {
+  audioWorklet = { addModule: addWorkletModule }
   createMediaStreamDestination(): { stream: FakeStream } { return { stream: new FakeStream([new FakeTrack('audio')]) } }
-  createMediaStreamSource(): { connect: () => void; disconnect: () => void } { return { connect: () => {}, disconnect: () => {} } }
+  createGain(): FakeAudioNode { return new FakeAudioNode() }
+  createMediaStreamSource(stream: FakeStream): FakeAudioNode {
+    const node = new FakeAudioNode()
+    const track = stream.getAudioTracks()[0]
+    if (track) mediaSources.set(track, node)
+    return node
+  }
   createAnalyser(): { fftSize: number; frequencyBinCount: number; getByteFrequencyData: () => void; getByteTimeDomainData: (a: Uint8Array) => void } {
     return { fftSize: 0, frequencyBinCount: 8, getByteFrequencyData: () => {}, getByteTimeDomainData: (a) => a.fill(128) }
   }
@@ -208,6 +227,8 @@ const getDisplayMedia = vi.fn()
 
 beforeEach(() => {
   recorders.length = 0
+  worklets.length = 0
+  mediaSources.clear()
   vi.stubGlobal('MediaRecorder', FakeRecorder)
   vi.stubGlobal('MediaStream', FakeStream)
   vi.stubGlobal('AudioContext', FakeAudioContext)
@@ -499,6 +520,42 @@ describe('MeetingRecorder', () => {
     }
   })
 
+  test('mic check records the levelled signal only after opt-in and keeps Original mic direct', async () => {
+    const noise = new FakeTrack('audio')
+    noise.settings.noiseSuppression = true
+    const original = new FakeTrack('audio')
+    original.settings.noiseSuppression = false
+    getUserMedia.mockResolvedValueOnce(new FakeStream([noise])).mockResolvedValueOnce(new FakeStream([original]))
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:level-check', revokeObjectURL: () => {},
+    }))
+    vi.useFakeTimers()
+    try {
+      renderRecorder()
+      const toggle = screen.getByRole('checkbox', { name: 'Auto mic level' })
+      expect(toggle).not.toBeChecked()
+      fireEvent.click(toggle)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run five-second mic check/i })) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      expect(screen.getByText(/mic check ready.*auto mic level on/i)).toBeInTheDocument()
+      expect(worklets).toHaveLength(1)
+      expect(mediaSources.get(noise)?.destinations.has(worklets[0])).toBe(true)
+      expect(recorders[0]?.stream.getAudioTracks()).not.toContain(noise)
+      expect(api.start).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Microphone mode' }), { target: { value: 'original' } })
+      expect(screen.queryByRole('checkbox', { name: 'Auto mic level' })).toBeNull()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run five-second mic check/i })) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      expect(screen.getByText(/mic check ready.*original mic/i)).toBeInTheDocument()
+      expect(addWorkletModule).toHaveBeenCalledOnce()
+      expect(recorders[1]?.stream.getAudioTracks()).toContain(original)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('live mode changes from the pop-out stay on the mic and carry through to a replacement device', async () => {
     const first = new FakeTrack('audio')
     first.settings = { deviceId: 'mic-a', noiseSuppression: true }
@@ -555,6 +612,90 @@ describe('MeetingRecorder', () => {
       open.mockRestore()
       frame.remove()
     }
+  })
+
+  test('the pop-out levels only the mic and bypasses processing in Original mic', async () => {
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    const mic = new FakeTrack('audio')
+    mic.settings = { deviceId: 'mic-a', noiseSuppression: true }
+    const tab = new FakeTrack('audio')
+    getUserMedia.mockResolvedValueOnce(new FakeStream([mic]))
+    getDisplayMedia.mockResolvedValueOnce(new FakeStream([new FakeTrack('video'), tab]))
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const popDoc = frame.contentDocument!
+    const popup = { document: popDoc, addEventListener: vi.fn(), close: vi.fn(), focus: vi.fn() }
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+    try {
+      renderRecorder()
+      fireEvent.click(screen.getByRole('radio', { name: /browser tab/i }))
+      fireEvent.click(screen.getByRole('checkbox', { name: /save separate mic and tab tracks/i }))
+      fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+      await screen.findByRole('button', { name: 'Stop recording' })
+      expect(addWorkletModule).not.toHaveBeenCalled()
+      const micNode = mediaSources.get(mic)!
+      const tabNode = mediaSources.get(tab)!
+      const bus = Array.from(micNode.destinations).find((node): node is FakeAudioNode => node instanceof FakeAudioNode)!
+      expect(Array.from(bus.destinations, node => (node as { stream: FakeStream }).stream)).toEqual([
+        recorders[0]?.stream, recorders[1]?.stream,
+      ])
+      fireEvent.click(screen.getByRole('button', { name: /pop out/i }))
+      const pop = within(popDoc.body)
+      const toggle = await pop.findByRole('checkbox', { name: 'Auto mic level' })
+      const tabConnections = [...tabNode.destinations]
+      expect(toggle).not.toBeChecked()
+      fireEvent.click(toggle)
+      await waitFor(() => expect(toggle).toBeChecked())
+      const level = worklets[0]!
+      expect(micNode.destinations.has(bus)).toBe(false)
+      expect(micNode.destinations.has(level)).toBe(true)
+      expect(level.destinations.has(bus)).toBe(true)
+      expect(screen.getByRole('checkbox', { name: 'Auto mic level' })).toBeChecked()
+      fireEvent.click(toggle)
+      await waitFor(() => expect(toggle).not.toBeChecked())
+      expect(micNode.destinations.has(bus)).toBe(true)
+      fireEvent.click(toggle)
+      await waitFor(() => expect(toggle).toBeChecked())
+      expect(addWorkletModule).toHaveBeenCalledOnce()
+
+      const mode = pop.getByRole('combobox', { name: 'Microphone mode' })
+      fireEvent.change(mode, { target: { value: 'original' } })
+      await waitFor(() => expect(mode).toHaveValue('original'))
+      expect(pop.queryByRole('checkbox', { name: 'Auto mic level' })).toBeNull()
+      expect(micNode.destinations.has(bus)).toBe(true)
+      expect(micNode.destinations.has(level)).toBe(false)
+
+      fireEvent.change(mode, { target: { value: 'noise-reduction' } })
+      expect(await pop.findByRole('checkbox', { name: 'Auto mic level', checked: true })).toBeInTheDocument()
+      expect(micNode.destinations.has(level)).toBe(true)
+      act(() => { level.dispatchEvent(new Event('processorerror')) })
+      expect(pop.getByText(/auto mic level stopped.*recording continues/i)).toBeInTheDocument()
+      expect(pop.getByRole('checkbox', { name: 'Auto mic level' })).not.toBeChecked()
+      expect(micNode.destinations.has(bus)).toBe(true)
+      expect(Array.from(tabNode.destinations)).toEqual(tabConnections)
+      expect(getUserMedia).toHaveBeenCalledOnce()
+      expect(getDisplayMedia).toHaveBeenCalledOnce()
+      expect(recorders.slice(0, 3).map(recorder => recorder.state)).toEqual(['recording', 'recording', 'recording'])
+    } finally {
+      open.mockRestore()
+      frame.remove()
+    }
+  })
+
+  test('the recorder starts with auto mic level when selected during setup', async () => {
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    const mic = new FakeTrack('audio')
+    mic.settings.noiseSuppression = true
+    getUserMedia.mockResolvedValueOnce(new FakeStream([mic]))
+    renderRecorder()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto mic level' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+    await screen.findByRole('button', { name: 'Stop recording' })
+    expect(screen.getByRole('checkbox', { name: 'Auto mic level' })).toBeChecked()
+    expect(mediaSources.get(mic)?.destinations.has(worklets[0])).toBe(true)
+    expect(recorders[0]?.state).toBe('recording')
   })
 
   test('retries the disconnected mic from the pop-out and saves only the mic gap', async () => {

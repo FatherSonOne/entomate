@@ -7,9 +7,10 @@ interface MicCheckPlayback {
   label: string
   mode: MicMode | null
   level: MicCheckLevel | null
+  levelStatus: 'on' | 'unavailable' | null
 }
 
-export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled: boolean) {
+export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled: boolean, autoMicLevel: boolean) {
   const [playback, setPlayback] = useState<MicCheckPlayback | null>(null)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
@@ -22,7 +23,7 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
     setPlayback(null)
     setError('')
   }, [])
-  useEffect(() => { clear() }, [mode, deviceId, enabled, clear])
+  useEffect(() => { clear() }, [mode, deviceId, enabled, autoMicLevel, clear])
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
     if (playback) return () => URL.revokeObjectURL(playback.url)
@@ -36,10 +37,10 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
     setPlayback(null)
     setError('')
     try {
-      const { sample, label, mode: active } = await captureMicCheck(mode, deviceId, controller.signal)
+      const { sample, label, mode: active, levelStatus } = await captureMicCheck(mode, deviceId, controller.signal, autoMicLevel)
       if (controller.signal.aborted) return
       const level = await measureMicCheck(sample)
-      if (!controller.signal.aborted) setPlayback({ url: URL.createObjectURL(sample), label, mode: active, level })
+      if (!controller.signal.aborted) setPlayback({ url: URL.createObjectURL(sample), label, mode: active, level, levelStatus })
     } catch (err) {
       if (!controller.signal.aborted) setError(captureErrorMessage(err, 'mic'))
     } finally {
