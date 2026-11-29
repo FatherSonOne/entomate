@@ -10,7 +10,7 @@ import { AgentPipeline, ToolsUsed, applyToolEvent, toolLabel } from '../componen
 // The read tools declared in backend/services/entoAi/tools.js (EAI-04).
 const BACKEND_TOOLS = [
   'search_meetings', 'get_meeting', 'list_action_items', 'list_tasks', 'get_task',
-  'list_projects', 'get_project', 'get_calendar', 'search_everything',
+  'list_projects', 'get_project', 'get_calendar', 'search_everything', 'search_user_guide',
 ]
 
 describe('applyToolEvent', () => {

@@ -462,7 +462,7 @@ describe('History rail (EAI-02b)', () => {
 
 describe('tools', () => {
   test('every declared tool has a label and an object schema', () => {
-    expect(declarations).toHaveLength(9);
+    expect(declarations).toHaveLength(10);
     for (const d of declarations) {
       expect(TOOLS[d.name].label).toEqual(expect.any(String));
       expect(d.parameters.type).toBe('object');
@@ -595,6 +595,25 @@ describe('record links (EAI-02c slice 3)', () => {
     const res = await request(app).post('/api/ento-ai/query')
       .set('Authorization', 'Bearer good-token').send({ question: 'hi' });
     expect(events(res.text).at(-1).recordLinks).toEqual([]);
+  });
+
+  test('answers a how-to from guide passages and saves only citations backed by the lookup', async () => {
+    mockScript.push(
+      { calls: [{ name: 'search_user_guide', args: { query: 'calendar bot auto-join' } }] },
+      { text: 'Turn auto-join on in Settings → Recording.\n\nGuide: **Auto-join**\n\nGuide: Invented bot setup' },
+    );
+    const res = await request(app).post('/api/ento-ai/query')
+      .set('Authorization', 'Bearer good-token').send({ question: 'How do I turn on bot auto-join?' });
+    expect(res.status).toBe(200);
+    expect(mockModelParams[0].systemInstruction).toContain('call search_user_guide before answering');
+    const response = mockSent[1].at(-1).parts[0].functionResponse.response;
+    expect(response.guidePassages).toEqual(expect.arrayContaining([expect.objectContaining({
+      sectionId: 'upcoming', anchor: 'up-autojoin', title: 'Auto-join',
+      content: expect.arrayContaining([expect.stringContaining('Settings › Recording')]),
+    })]));
+    const links = [{ kind: 'guide', id: 'upcoming', anchor: 'up-autojoin', label: 'Auto-join' }];
+    expect(events(res.text).at(-1)).toMatchObject({ answer: 'Turn auto-join on in Settings → Recording.', recordLinks: links });
+    expect(mockUserQueries.find((q) => q.rpc).args.p_messages[1].recordLinks).toEqual(links);
   });
 
   test('a failed read adds no links', async () => {

@@ -55,10 +55,18 @@ describe('recordLinkPath', () => {
     expect(recordLinkPath({ kind: 'meeting', id: `${M1}/edit` })).toBeNull()
     expect(recordLinkPath(null)).toBeNull()
   })
+
+  test('opens a guide chapter or subsection and rejects invalid guide URLs', () => {
+    expect(recordLinkPath({ kind: 'guide', id: 'settings' })).toBe('/guide?s=settings')
+    expect(recordLinkPath({ kind: 'guide', id: 'settings', anchor: 'set-appearance' })).toBe('/guide?s=settings#guide-set-appearance')
+    expect(recordLinkPath({ kind: 'guide', id: 'settings&new=1' })).toBeNull()
+    expect(recordLinkPath({ kind: 'guide', id: 'settings', anchor: '../billing' })).toBeNull()
+  })
 })
 
 function Where() {
-  return <div data-testid="where">{useLocation().pathname}</div>
+  const { pathname, search, hash } = useLocation()
+  return <div data-testid="where">{pathname}{search}{hash}</div>
 }
 
 function BriefTestShell() {
@@ -109,6 +117,18 @@ describe('record buttons in the panel', () => {
     await openThread({ content: 'Ship it.', recordLinks: [{ kind: 'task', id: M1, label: 'Ship it' }, { kind: 'meeting', id: 'x', label: 'Bad' }] })
     await screen.findByText('Ship it.')
     expect(screen.queryByRole('group', { name: 'Records in this answer' })).toBeNull()
+  })
+
+  test('a saved User Guide citation opens its exact subsection and dismisses Ask Entomate', async () => {
+    await openThread({ content: 'Choose an active logo from the motion gallery.', recordLinks: [
+      { kind: 'guide', id: 'settings', anchor: 'set-appearance', label: 'Appearance' },
+    ] })
+    const group = await screen.findByRole('group', { name: 'Sources in this answer' })
+    const source = within(group).getByRole('link', { name: 'Open Appearance in the User Guide' })
+    expect(source.getAttribute('href')).toBe('/guide?s=settings#guide-set-appearance')
+    fireEvent.click(source)
+    expect(screen.getByTestId('where').textContent).toBe('/guide?s=settings#guide-set-appearance')
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   test('an answer saved before this slice (no recordLinks) shows no row', async () => {

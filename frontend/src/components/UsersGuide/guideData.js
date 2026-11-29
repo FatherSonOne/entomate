@@ -1,5 +1,6 @@
 // ─── Entomate User Guide Data ─────────────────────────────────────────────
-// Version tracking — update these when guide content changes
+// Update the version when guide content changes, then run
+// node frontend/scripts/sync-user-guide-source.mjs from the repo root.
 
 export const guideVersion = '2026-11-29'
 export const guideUpdated = '2026-11-29'
