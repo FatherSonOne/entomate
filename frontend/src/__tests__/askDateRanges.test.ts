@@ -269,6 +269,35 @@ test('allows an upper limit before a milestone and a lower limit afterward', () 
   })
 })
 
+test.each([
+  'more than 2 weeks before Security Review vs. fewer than 5 days after',
+  'more than two weeks before Security Review versus fewer than five days after',
+])('excludes the stated endpoints in %s', (question) => {
+  const proposal = proposeComparison(question, 'America/New_York')
+  expect(proposal).toEqual({
+    ranges: EMPTY_RANGES, eventBased: true, milestoneName: 'Security Review',
+    eventWindow: {
+      before: { count: null, unit: 'week', countRange: { min: 3 } },
+      after: { count: null, unit: 'day', countRange: { min: 1, max: 4 } },
+    },
+  })
+  for (const counts of [{ before: 3 }, { after: 4 }, { before: 2, after: 4 }, { before: 3, after: 5 }]) {
+    expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, counts)).toEqual(EMPTY_RANGES)
+  }
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 3, after: 4 })).toEqual({
+    previous: { startDate: '2026-06-24', endDate: '2026-07-14' },
+    current: { startDate: '2026-07-16', endDate: '2026-07-19' },
+  })
+})
+
+test('moves an exclusive zero lower bound up to the first positive count', () => {
+  const proposal = proposeComparison('fewer than two weeks before Security Review vs. more than 0 days after', 'America/New_York')
+  expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 1, after: 1 })).toEqual({
+    previous: { startDate: '2026-07-08', endDate: '2026-07-14' },
+    current: { startDate: '2026-07-16', endDate: '2026-07-16' },
+  })
+})
+
 test('uses the entire spelled-out count when it ends in a legacy two-week window', () => {
   const proposal = proposeComparison('twenty two weeks before Security Review vs. two weeks after', 'America/New_York')
   expect(proposal?.eventWindow).toEqual({ before: { count: 22, unit: 'week' }, after: { count: 2, unit: 'week' } })
@@ -310,6 +339,9 @@ test.each(['0 days before Security Review vs. 7 days after',
   '2 – 3 – 4 weeks before Security Review vs. a month after',
   'at least 0 weeks before Security Review vs. up to 5 days after',
   'at least 2 weeks before Security Review vs. up to 2.5 days after',
+  'more than 2 weeks before Security Review vs. fewer than 1 day after',
+  'more than 2.5 weeks before Security Review vs. fewer than 5 days after',
+  'more than 9007199254740991 weeks before Security Review vs. fewer than 5 days after',
   'a weeks before Security Review vs. a month after',
   'a week before Security Review vs. a months after',
 ])('requires a correction for %s', (question) => {

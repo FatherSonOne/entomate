@@ -158,7 +158,7 @@ const DASH_COUNT_RANGE = String.raw`${NUMERIC_COUNT}(?:${COUNT_DASH}${NUMERIC_CO
 const DASH_RANGE_BOUNDS = new RegExp(String.raw`^(${NUMERIC_COUNT})${COUNT_DASH}(${NUMERIC_COUNT})$`)
 const APPROXIMATE_PREFIX = String.raw`(?:about|roughly)\s+`
 const APPROXIMATE_START = new RegExp('^' + APPROXIMATE_PREFIX, 'i')
-const OPEN_COUNT_PREFIX = String.raw`(?:at\s+least|up\s+to)\s+`
+const OPEN_COUNT_PREFIX = String.raw`(?:at\s+least|up\s+to|more\s+than|fewer\s+than)\s+`
 const OPEN_COUNT_START = new RegExp('^' + OPEN_COUNT_PREFIX, 'i')
 const WINDOW_LENGTH = String.raw`((?:${APPROXIMATE_PREFIX}|${OPEN_COUNT_PREFIX})?(?:${DASH_COUNT_RANGE}|${WINDOW_COUNT}(?:\s+(?:or|to)\s+${WINDOW_COUNT})*))\s+(days?|weeks?|months?)`
 const CUSTOM_MILESTONE_WINDOW = new RegExp(
@@ -193,11 +193,15 @@ function parseWindowLength(value: string, unit: string): ProposedWindowLength {
   const countText = value.replace(APPROXIMATE_START, '')
   const openCount = OPEN_COUNT_START.exec(countText)
   if (openCount) {
-    const prefix = openCount[0]
-    const boundText = countText.slice(prefix.length)
+    const prefix = openCount[0].toLowerCase()
+    const boundText = countText.slice(openCount[0].length)
     const bound = boundText.toLowerCase() === 'a' && !plural ? 1 : parseWindowCount(boundText)
-    if (!validWindowCount(bound)) return { count: NaN, unit: calendarUnit }
-    const countRange = prefix.toLowerCase().startsWith('at') ? { min: bound } : { min: 1, max: bound }
+    let limit = bound
+    if (prefix.startsWith('more')) limit += 1
+    if (prefix.startsWith('fewer')) limit -= 1
+    if (!Number.isSafeInteger(bound) || bound < 0 || !validWindowCount(limit)) return { count: NaN, unit: calendarUnit }
+    const lower = prefix.startsWith('at') || prefix.startsWith('more')
+    const countRange = lower ? { min: limit } : { min: 1, max: limit }
     return { count: null, unit: calendarUnit, countRange }
   }
   const bounds = DASH_RANGE_BOUNDS.exec(countText)?.slice(1) ?? countText.split(/\s+to\s+/i)
