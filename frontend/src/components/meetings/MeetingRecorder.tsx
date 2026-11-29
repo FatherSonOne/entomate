@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { lockRecording, recordingJournal, savedTrackCoverage, type SavedRecording } from '../../services/recordingJournal'
 import { ISOLATED_AUDIO_TRACKS, type IsolatedAudioTrack, type RecordingAudioNotes } from '../../services/recordingAudioTracks'
-import { createEchoTap, detectEcho, EchoTracker, type EchoStatus, type EchoWindow } from '../../services/recordingEcho'
+import { createEchoTap, detectEcho, echoCancellationLabel, EchoTracker, type EchoStatus, type EchoWindow } from '../../services/recordingEcho'
 import { applyMicMode, MIC_CHECK_LEVELS, MIC_MODES, microphoneConstraints, nativeMicMode, reportedMicMode, type MicMode } from '../../services/recordingMicrophone'
 import { createAutoMicLevel, supportsAutoMicLevel } from '../../services/autoMicLevel'
 import { createStrongNoise, STRONG_NOISE_SAMPLE_RATE, supportsStrongNoise } from '../../services/strongNoise'
@@ -334,6 +334,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const [echoStatus, setEchoStatus] = useState<EchoStatus>('idle')
   const [echoReady, setEchoReady] = useState(false)
   const recheckEcho = useRef<(() => void) | null>(null)
+  const echoInput = useRef<{ capture: Capture; mic: AudioNode } | null>(null)
   const [savedRecordings, setSavedRecordings] = useState<SavedRecording[]>([])
   const [recovering, setRecovering] = useState<string | null>(null)
   const journal = useRef<{ id: string; release: () => void } | null>(null)
@@ -1251,6 +1252,11 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
         setEchoStatus('idle')
       }, { once: true })
       setEchoReady(true)
+      if (microphoneInput) {
+        const previous = echoInput.current
+        echoInput.current = { capture: c, mic: microphoneInput }
+        if (previous?.capture === c && previous.mic !== microphoneInput) recheckEcho.current()
+      }
     }).catch(detach)
     return detach
   }, [c, echoMic, echoTab, microphoneInput, paused, phase, recordedMs])
@@ -1265,6 +1271,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     <div className="space-y-2 rounded-lg border border-line px-3 py-2">
       <LevelMeter context={c.audioContext} source={mic ?? null} label="Microphone" paused={paused} />
       {tab && <LevelMeter context={c.audioContext} source={tab} label="Tab audio" paused={paused} />}
+      {mic?.track.readyState === 'live' && <p className="text-xs text-content-secondary">{echoCancellationLabel(mic.track)}</p>}
       {echoReady && <div className="space-y-1" role="group" aria-label="Speaker echo">
         {echoStatus === 'echo' && <p role="status" className="text-xs text-semantic-error">
           Possible speaker echo. Try headphones or lower your speaker volume.
@@ -1479,9 +1486,14 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
               <button type="button" className={SECONDARY} disabled={micCheck.running} onClick={() => void micCheck.start()}>
                 {micCheck.playback ? 'Repeat mic check' : 'Run five-second mic check'}
               </button>
+              <button type="button" className={SECONDARY} disabled={micCheck.running} onClick={() => void micCheck.start(true)}>
+                Check speaker echo
+              </button>
               {micCheck.running && <button type="button" className={SECONDARY} onClick={micCheck.clear}>Cancel mic check</button>}
             </div>
-            {micCheck.running && <p role="status" className="text-xs text-content-secondary">Recording a five-second mic sample…</p>}
+            {micCheck.running && <p role="status" className="text-xs text-content-secondary">
+              {micCheck.checkingSpeakers ? 'Playing a short test sound. Keep quiet while Entomate checks for echo…' : 'Recording a five-second mic sample…'}
+            </p>}
             {micCheck.error && <p role="alert" className="text-xs text-semantic-error">{micCheck.error}</p>}
             {micCheck.playback && <div className="space-y-1">
               <p role="status" className="text-xs text-content-secondary">
@@ -1491,8 +1503,13 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
                 {micCheck.playback.level ? <>
                   <strong className="mt-1 block text-content-primary">{MIC_CHECK_LEVELS[micCheck.playback.level][0]}</strong>
                   {MIC_CHECK_LEVELS[micCheck.playback.level][1]}
-                </> : <span className="mt-1 block">Level unavailable. Play the sample to hear your microphone.</span>}
+                </> : !micCheck.playback.echo && <span className="mt-1 block">Level unavailable. Play the sample to hear your microphone.</span>}
               </p>
+              {micCheck.playback.echo && <p role="status" className="text-xs text-content-secondary">
+                {micCheck.playback.echo === 'echo' ? 'Possible speaker echo. Try headphones or lower your speaker volume.'
+                  : micCheck.playback.echo === 'clear' ? 'No speaker echo detected.'
+                    : 'Speaker echo check unavailable.'} {micCheck.playback.echoCancellation}
+              </p>}
               {micCheck.playback.notice && <p role="status" className="text-xs text-content-secondary">{micCheck.playback.notice}</p>}
               <MicCheckPlayer key={micCheck.playback.url} audioRef={micCheckAudio}
                 beforeUrl={micCheck.playback.url} afterUrl={micCheck.playback.afterUrl} />

@@ -3,6 +3,7 @@ import type { EchoRange } from './recordingAudioTracks'
 
 type EchoEvidence = { kind: 'quiet' | 'clear' } | { kind: 'echo'; delayMs: number }
 export type EchoStatus = 'idle' | 'checking' | 'waiting' | 'echo' | 'clear'
+export type SpeakerEchoResult = 'echo' | 'clear' | 'unavailable'
 
 export interface EchoWindow {
   mic: Float32Array
@@ -25,6 +26,40 @@ export async function createEchoTap(context: AudioContext): Promise<AudioWorklet
     channelCountMode: 'explicit',
     outputChannelCount: [1],
   })
+}
+
+export function echoCancellationLabel(track: MediaStreamTrack): string {
+  const enabled = track.getSettings?.().echoCancellation
+  return enabled === true ? 'Echo cancellation on'
+    : enabled === false ? 'Echo cancellation off' : 'Echo cancellation status unavailable'
+}
+
+export async function prepareSpeakerEchoCheck(context: AudioContext, mic: MediaStream, durationMs: number) {
+  const tap = await createEchoTap(context)
+  const probe = context.createBufferSource()
+  const buffer = context.createBuffer(1, Math.round(context.sampleRate * (durationMs - 90) / 1000), context.sampleRate)
+  const samples = buffer.getChannelData(0)
+  let random = 782341
+  let smooth = 0
+  // Use broadband sound so the detector can distinguish a delay from a repeating tone.
+  for (let i = 0; i < samples.length; i++) {
+    random = (Math.imul(random, 1664525) + 1013904223) >>> 0
+    smooth += 0.16 * (random / 2147483648 - 1 - smooth)
+    samples[i] = smooth * 0.19 * Math.min(1, i / 500, (samples.length - i - 1) / 500)
+  }
+  probe.buffer = buffer
+  context.createMediaStreamSource(mic).connect(tap, 0, 0)
+  probe.connect(tap, 0, 1)
+  probe.connect(context.destination)
+  tap.connect(context.destination)
+  const tracker = new EchoTracker()
+  let result: SpeakerEchoResult = 'unavailable'
+  tap.port.onmessage = ({ data }: MessageEvent<EchoWindow>) => {
+    const end = Math.round(data.endTime * 1000)
+    const status = tracker.observe(detectEcho(data), end - 900, end)
+    if (status === 'echo' || (status === 'clear' && result === 'unavailable')) result = status
+  }
+  return { start: () => probe.start(), result: () => result, close: () => tap.port.close() }
 }
 
 export function detectEcho({ mic, tab, sampleRate }: EchoWindow): EchoEvidence {

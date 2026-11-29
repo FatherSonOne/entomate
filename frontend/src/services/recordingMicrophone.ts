@@ -1,5 +1,6 @@
 import { pickAudioMime, recorderOptions } from './meetingRecorderService'
 import { createAutoMicLevel } from './autoMicLevel'
+import { echoCancellationLabel, prepareSpeakerEchoCheck, type SpeakerEchoResult } from './recordingEcho'
 
 export const MIC_MODES = {
   'noise-reduction': 'Noise reduction',
@@ -73,7 +74,7 @@ export async function applyMicMode(track: MediaStreamTrack, mode: NativeMicMode)
   return reportedMicMode(track)
 }
 
-export async function captureMicCheck(mode: MicMode, deviceId: string | undefined, signal: AbortSignal, autoMicLevel = false) {
+export async function captureMicCheck(mode: MicMode, deviceId: string | undefined, signal: AbortSignal, autoMicLevel = false, speakerEcho = false) {
   const canRecord = (type: string) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type)
   // Preserve the quiet input in the comparison before applying RNNoise.
   const lossless = 'audio/webm;codecs=pcm'
@@ -84,7 +85,10 @@ export async function captureMicCheck(mode: MicMode, deviceId: string | undefine
   let timer: number | undefined
   let clearListeners: (() => void) | undefined
   let context: AudioContext | undefined
+  let echoCheck: Awaited<ReturnType<typeof prepareSpeakerEchoCheck>> | undefined
   const release = () => {
+    echoCheck?.close()
+    echoCheck = undefined
     stream.getTracks().forEach(track => track.stop())
     const current = context
     context = undefined
@@ -116,6 +120,14 @@ export async function captureMicCheck(mode: MicMode, deviceId: string | undefine
     }
     signal.throwIfAborted()
     if (track.readyState !== 'live') throw new Error('The microphone disconnected during the mic check.')
+    if (speakerEcho) {
+      try {
+        context ??= new AudioContext()
+        await context.resume()
+        echoCheck = await prepareSpeakerEchoCheck(context, stream, MIC_CHECK_MS)
+      } catch { /* The microphone sample is available even if the speaker check fails. */ }
+      signal.throwIfAborted()
+    }
     const check = new MediaRecorder(checkStream, recorderOptions('audio', mimeType))
     recorder = check
     const parts: Blob[] = []
@@ -143,9 +155,11 @@ export async function captureMicCheck(mode: MicMode, deviceId: string | undefine
         check.ondataavailable = null
       }
       check.start()
+      echoCheck?.start()
       timer = window.setTimeout(() => { if (check.state !== 'inactive') check.stop() }, MIC_CHECK_MS)
     })
-    return { sample, label: track.label, mode: activeMode, levelStatus }
+    const echo: SpeakerEchoResult | undefined = speakerEcho ? echoCheck?.result() ?? 'unavailable' : undefined
+    return { sample, label: track.label, mode: activeMode, levelStatus, echo, echoCancellation: echoCancellationLabel(track) }
   } finally {
     if (timer !== undefined) window.clearTimeout(timer)
     clearListeners?.()

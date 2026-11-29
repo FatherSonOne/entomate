@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { captureErrorMessage } from '../../services/meetingRecorderService'
 import { captureMicCheck, measureMicCheck, type MicCheckLevel, type MicMode } from '../../services/recordingMicrophone'
 import { compareStrongNoise } from '../../services/strongNoisePreview'
+import type { SpeakerEchoResult } from '../../services/recordingEcho'
 
 interface MicCheckPlayback {
   url: string
@@ -11,11 +12,14 @@ interface MicCheckPlayback {
   level: MicCheckLevel | null
   levelStatus: 'on' | 'unavailable' | null
   notice?: string
+  echo?: SpeakerEchoResult
+  echoCancellation?: string
 }
 
 export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled: boolean, autoMicLevel: boolean) {
   const [playback, setPlayback] = useState<MicCheckPlayback | null>(null)
   const [running, setRunning] = useState(false)
+  const [checkingSpeakers, setCheckingSpeakers] = useState(false)
   const [error, setError] = useState('')
   const request = useRef<AbortController | null>(null)
 
@@ -23,6 +27,7 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
     request.current?.abort()
     request.current = null
     setRunning(false)
+    setCheckingSpeakers(false)
     setPlayback(null)
     setError('')
   }, [])
@@ -35,16 +40,17 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
     }
   }, [playback])
 
-  const start = async () => {
+  const start = async (speakerEcho = false) => {
     if (!enabled || request.current) return
     const controller = new AbortController()
     request.current = controller
     setRunning(true)
+    setCheckingSpeakers(speakerEcho)
     setPlayback(null)
     setError('')
     try {
       const compare = mode === 'strong-noise-reduction'
-      const raw = await captureMicCheck(mode, deviceId, controller.signal, autoMicLevel && !compare)
+      const raw = await captureMicCheck(mode, deviceId, controller.signal, autoMicLevel && !compare, speakerEcho)
       if (controller.signal.aborted) return
       let before = raw.sample
       let after: Blob | undefined
@@ -60,7 +66,7 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
         }
       }
       if (controller.signal.aborted) return
-      const level = await measureMicCheck(after ?? before)
+      const level = speakerEcho ? null : await measureMicCheck(after ?? before)
       if (!controller.signal.aborted) setPlayback({
         url: URL.createObjectURL(before),
         afterUrl: after ? URL.createObjectURL(after) : undefined,
@@ -69,6 +75,8 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
         level,
         levelStatus: after && autoMicLevel ? 'on' : raw.levelStatus,
         notice,
+        echo: raw.echo,
+        echoCancellation: raw.echoCancellation,
       })
     } catch (err) {
       if (!controller.signal.aborted) setError(captureErrorMessage(err, 'mic'))
@@ -76,8 +84,9 @@ export function useMicCheck(mode: MicMode, deviceId: string | undefined, enabled
       if (request.current === controller) {
         request.current = null
         setRunning(false)
+        setCheckingSpeakers(false)
       }
     }
   }
-  return { playback, running, error, start, clear, pending: () => request.current !== null }
+  return { playback, running, checkingSpeakers, error, start, clear, pending: () => request.current !== null }
 }
