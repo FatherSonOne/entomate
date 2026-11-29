@@ -21,6 +21,7 @@ export interface RecordingPlayerHandle {
   /** Play from this moment, optionally stopping at the end of a preview. */
   playFrom: (atMs: number, endMs?: number) => void
   cueAt: (atMs: number) => void
+  getBleedEdits: () => MicBleedEdit[] | undefined
 }
 
 export interface RecordingPlayerProps {
@@ -41,7 +42,7 @@ export interface RecordingPlayerProps {
   decisions?: ReadonlyArray<TapeMarker>
   actions?: ReadonlyArray<TapeMarker>
   onMoment?: (atMs: number) => void
-  onReviewBleed?: (marker: MicBleedEdit, appliedEdits: MicBleedEdit[], speaker: string) => void
+  onReviewBleed?: (marker: MicBleedEdit, speaker: string) => void
   onStepMoment?: (direction: number) => void
   /** The position in whole seconds, as ms, for the active transcript line. */
   onTime?: (atMs: number | null) => void
@@ -352,7 +353,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
 
   const reviewBleed = (edit: MicBleedEdit) => {
     seek(edit.startMs, true, edit.endMs)
-    onReviewBleed?.(edit, mixer.bleedEdits, labelOf(edit.target))
+    onReviewBleed?.(edit, labelOf(edit.target))
   }
 
   const seek = (atMs: number, resume = false, endMs?: number): void => {
@@ -385,6 +386,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
   useImperativeHandle(ref, () => ({
     isReady: () => mediaReady.current,
     playFrom: (atMs, endMs) => seek(atMs, true, endMs),
+    getBleedEdits: () => mixer.loaded ? mixer.bleedEdits : undefined,
     cueAt,
   }))
 

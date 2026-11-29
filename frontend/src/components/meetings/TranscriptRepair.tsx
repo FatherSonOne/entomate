@@ -4,7 +4,7 @@ import { recordingsApi } from '../../services/api'
 import { formatClock, type TranscriptSegment } from '../../services/meetingTranscriptService'
 import type { MicBleedEdit } from '../../services/recordingAudioTracks'
 
-export type RepairRange = { startMs: number; endMs: number; bleedEdits?: MicBleedEdit[] }
+type RepairRange = { startMs: number; endMs: number }
 
 type RepairEdit = {
   position: number
@@ -72,13 +72,14 @@ export function TranscriptLineEditor({ meetingId, line, onSaved, onClose }: {
   </form>
 }
 
-export function TranscriptRepair({ meetingId, durationMs, selection, disabled, onSaved, onListen }: {
+export function TranscriptRepair({ meetingId, durationMs, selection, disabled, onSaved, onListen, getBleedEdits }: {
   meetingId: string
   durationMs: number
   selection?: RepairRange
   disabled: boolean
   onSaved: SaveRepair
   onListen: (startMs: number, endMs: number) => void
+  getBleedEdits: () => MicBleedEdit[] | undefined
 }) {
   const panelId = useId()
   const [open, setOpen] = useState(Boolean(selection))
@@ -115,7 +116,7 @@ export function TranscriptRepair({ meetingId, durationMs, selection, disabled, o
     setSuggestions([])
     try {
       const result = await recordingsApi.suggestTranscriptFixes(meetingId, {
-        startMs, endMs, bleedEdits: selection?.bleedEdits,
+        startMs, endMs, bleedEdits: getBleedEdits(),
       }) as unknown as { suggestions: RepairEdit[] }
       if (currentSelection.current !== selection) return
       setSuggestions(result.suggestions)
@@ -162,7 +163,7 @@ export function TranscriptRepair({ meetingId, durationMs, selection, disabled, o
           <Key size="sm" type="button" disabled={!valid} onClick={() => onListen(startMs, endMs)}>Listen to range</Key>
           <Key size="sm" type="submit" disabled={!valid || Boolean(busy) || disabled}>Suggest transcript fixes</Key>
         </div>
-        <p className="text-xs text-content-secondary">Choose up to 30 seconds on the recording clock.</p>
+        <p className="text-xs text-content-secondary">Choose up to 30 seconds on the recording clock. Suggestions use current mic bleed reductions.</p>
       </form>
       {suggestions.length > 0 && <ul className="space-y-2" aria-label="Suggested transcript fixes">
         {suggestions.map(edit => <li key={edit.position} className="space-y-1 rounded border border-line p-2">

@@ -515,14 +515,14 @@ export default function MeetingDetail() {
     setMeeting(prev => prev?.id === id ? { ...prev, ...updated } : prev)
     cache.invalidate(`/meetings/${id}`)
   }
-  const reviewBleed = (marker, appliedEdits, speaker) => {
+  const reviewBleed = (marker, speaker) => {
     const transcriptStart = marker.startMs + roomOffsetMs
     const transcriptEnd = marker.endMs + roomOffsetMs
     const nearby = timedSegments.filter(line => line.atMs < transcriptEnd && (line.endMs ?? line.atMs + 2000) > transcriptStart)
     const focus = nearby.find(line => line.speaker === speaker) ?? nearby[0]
     const startMs = Math.max(0, marker.startMs - 2000)
     const endMs = Math.min(roomRecordingDuration, marker.endMs + 2000, startMs + 30_000)
-    setRepairSelection({ meetingId: id, startMs, endMs, bleedEdits: appliedEdits })
+    setRepairSelection({ meetingId: id, startMs, endMs })
     jumpToTranscript(focus?.atMs ?? transcriptStart, false, focus?.eventId, focus?.sourcePosition)
     setTab('room')
     if (!focus) requestAnimationFrame(() => document.getElementById('meeting-transcript')?.scrollIntoView({ block: 'nearest' }))
@@ -742,6 +742,7 @@ export default function MeetingDetail() {
             {canRepairTranscript && <TranscriptRepair key={id} meetingId={id} durationMs={roomRecordingDuration}
               selection={repairSelection?.meetingId === id ? repairSelection : undefined}
               disabled={rebuildingTranscript || requestingTranscriptRebuild} onSaved={repairSaved}
+              getBleedEdits={() => playerRef.current?.getBleedEdits()}
               onListen={(startMs, endMs) => playerRef.current?.playFrom(startMs, endMs)} />}
             <TranscriptPanel
               key={meeting.id}
