@@ -5899,6 +5899,14 @@ html.dark .la-sheet-handle-bar {
   font-weight: 700;
   color: var(--la-sw-ink);
 }
+.logos-assistant.la-swiss .la-context-bar-command[data-guide-topic] .la-context-command-line {
+  flex: 1;
+}
+.la-context-bar-command[data-guide-topic] .la-context-command-line .la-section-chip {
+  flex: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .logos-assistant.la-swiss .la-context-bar-command .la-section-summary {
   min-width: 0;
   overflow: hidden;

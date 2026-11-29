@@ -62,4 +62,10 @@ function searchUserGuide(query) {
   return { version, total: guidePassages.length, guidePassages };
 }
 
-module.exports = { searchUserGuide };
+function findUserGuidePassage(topic) {
+  const { sectionId, anchor } = topic || {};
+  const chapter = index.filter(({ entry }) => entry.sectionId === sectionId);
+  return chapter.find(({ entry }) => entry.anchor === anchor)?.entry || chapter[0]?.entry || null;
+}
+
+module.exports = { searchUserGuide, findUserGuidePassage };

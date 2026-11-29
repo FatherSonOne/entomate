@@ -92,7 +92,7 @@ function Reader({ entry, q, updated, groups, onGo, onJump }: {
     navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600) }).catch(() => { /* clipboard refused */ })
   }
   return (
-    <article aria-labelledby="guide-section-title" data-chapter={chapterKey(entry.group)}>
+    <article aria-labelledby="guide-section-title" data-chapter={chapterKey(entry.group)} data-guide-section={s.id} data-guide-title={s.title}>
       <header className="bs-guide-head">
       <span className="bs-guide-bar" aria-hidden="true" />
       <div className="bs-guide-eyebrow">
@@ -131,7 +131,7 @@ function Reader({ entry, q, updated, groups, onGo, onJump }: {
         </div>
       )}
       {(s.subsections ?? []).map((sub) => (
-        <div key={sub.id} className="bs-guide-blk" id={`guide-${sub.id}`} tabIndex={-1}>
+        <div key={sub.id} className="bs-guide-blk" id={`guide-${sub.id}`} data-guide-anchor={sub.id} data-guide-title={sub.title} tabIndex={-1}>
           <Section level={3} title={<Hl text={sub.title} q={q} />} />
           {sub.description && <p className="bs-guide-desc">{sub.description}</p>}
           <GuideFigure id={sub.id} />
@@ -143,7 +143,7 @@ function Reader({ entry, q, updated, groups, onGo, onJump }: {
         <div className="bs-guide-blk">
           <Section level={3} title="Questions" aside={String(s.useCases?.length ?? 0)} />
           {(s.useCases ?? []).map((uc) => (
-            <div key={uc.id} id={`guide-q-${uc.id}`} className="bs-guide-q" tabIndex={-1}>
+            <div key={uc.id} id={`guide-q-${uc.id}`} className="bs-guide-q" data-guide-anchor={`q-${uc.id}`} data-guide-title={uc.title} tabIndex={-1}>
               <p className="bs-guide-qt"><Hl text={uc.title} q={q} /></p>
               <Steps items={uc.steps} q={q} />
             </div>
@@ -380,7 +380,7 @@ export default function UsersGuide(): React.ReactElement {
             </div>
           </div>
         </aside>
-        <div className="bs-guide-reader" role="region" aria-label="Guide reader" tabIndex={0} ref={readerRef} aria-live="polite">
+        <div className="bs-guide-reader" data-guide-reader role="region" aria-label="Guide reader" tabIndex={0} ref={readerRef} aria-live="polite">
           {searching
             ? <Results hits={hits} q={url.query} onPick={(id, anchor) => go(id, anchor, url.query.trim())} onAsk={outlet?.openAssistant} />
             : url.news

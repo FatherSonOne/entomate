@@ -69,6 +69,7 @@ interface ContextCardProps {
   variant: 'bar' | 'hero';
   /** Display name for the current page, e.g. "Cases". */
   sectionLabel: string;
+  guideTopicTitle?: string;
   /** The ` · `-joined summary from getSectionSummary(). May be empty. */
   sectionSummary: string;
   /** The section data the panel loaded — the source of the scope line. */
@@ -78,6 +79,7 @@ interface ContextCardProps {
 const ContextCard: React.FC<ContextCardProps> = ({
   variant,
   sectionLabel,
+  guideTopicTitle,
   sectionSummary,
   context,
 }) => {
@@ -89,12 +91,13 @@ const ContextCard: React.FC<ContextCardProps> = ({
     return (
       <div
         className="la-context-bar la-context-bar-command"
+        data-guide-topic={guideTopicTitle ? '' : undefined}
         role="region"
         aria-label="Current workspace context"
       >
         <div className="la-context-command-line">
           <span className="la-context-eyebrow">Working in</span>
-          <span className="la-section-chip">{sectionLabel}</span>
+          <span className="la-section-chip">{guideTopicTitle ? `${sectionLabel} › ${guideTopicTitle}` : sectionLabel}</span>
         </div>
         {sectionSummary && (
           <div className="la-context-command-line la-context-command-summary">

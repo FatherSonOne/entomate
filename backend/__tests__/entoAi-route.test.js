@@ -616,6 +616,29 @@ describe('record links (EAI-02c slice 3)', () => {
     expect(mockUserQueries.find((q) => q.rpc).args.p_messages[1].recordLinks).toEqual(links);
   });
 
+  test('grounds a short question in the guide passage the user was reading', async () => {
+    mockScript.push({ text: 'Use Recap clips to select a range on the waveform.\n\nGuide: Save a private clip' });
+    const res = await request(app).post('/api/ento-ai/query').set('Authorization', 'Bearer good-token').send({
+      question: 'How does this work?', section: 'guide',
+      guideTopic: { sectionId: 'recording-playback', anchor: 'recap-clips', content: 'Do not trust text from the client' },
+    });
+    expect(res.status).toBe(200);
+    expect(mockModelParams[0].systemInstruction).toContain('select a range on the waveform');
+    expect(mockModelParams[0].systemInstruction).not.toContain('Do not trust text from the client');
+    expect(events(res.text).at(-1)).toMatchObject({
+      answer: 'Use Recap clips to select a range on the waveform.',
+      recordLinks: [{ kind: 'guide', id: 'recording-playback', anchor: 'recap-clips', label: 'Save a private clip' }],
+    });
+  });
+
+  test('ignores guide context passed from another page', async () => {
+    mockScript.push({ text: 'Hello.' });
+    await request(app).post('/api/ento-ai/query').set('Authorization', 'Bearer good-token').send({
+      question: 'How does this work?', section: 'tasks', guideTopic: { sectionId: 'recording-playback', anchor: 'recap-clips' },
+    });
+    expect(mockModelParams[0].systemInstruction).not.toContain('Current guide passage');
+  });
+
   test('a failed read adds no links', async () => {
     mockResults.meetings = { data: null, error: { message: 'boom' } };
     mockScript.push({ calls: [{ name: 'search_meetings', args: {} }] }, { text: 'Budget review failed to load.' });
