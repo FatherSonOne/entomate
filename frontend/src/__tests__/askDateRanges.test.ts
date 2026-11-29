@@ -366,6 +366,8 @@ test.each([
   'UP TO five but AT LEAST two weeks before Security Review versus up to five days after',
   'at least 2 and up to 5 weeks before Security Review vs. up to 5 days after',
   'UP TO five AND AT LEAST two weeks before Security Review versus up to five days after',
+  'at least 2, up to 5 weeks before Security Review vs. up to 5 days after',
+  'UP TO five,AT LEAST two weeks before Security Review versus up to five days after',
 ])('applies both inclusive limits in %s', (question) => {
   const proposal = proposeComparison(question, 'America/New_York')
   expect(proposal).toEqual({
@@ -384,6 +386,14 @@ test.each([
   })
   expect(eventComparisonRanges('2026-07-15', proposal?.eventWindow, { before: 5, after: 5 }).previous)
     .toEqual({ startDate: '2026-06-10', endDate: '2026-07-14' })
+})
+
+test('preserves commas in the milestone name when the count limits also use a comma', () => {
+  const question = 'at least 2, up to 5 weeks before "Security Review, Phase 2" vs. up to 5 days after'
+  expect(proposeComparison(question, 'America/New_York')).toMatchObject({
+    milestoneName: 'Security Review, Phase 2',
+    eventWindow: { before: { count: null, unit: 'week', countRange: { min: 2, max: 5 } } },
+  })
 })
 
 test('distinguishes and between count limits from and between the periods', () => {
@@ -495,6 +505,7 @@ test.each(['0 days before Security Review vs. 7 days after',
   'up to 1 but at least 2 weeks before Security Review vs. up to 5 days after',
   'fewer than 3 but more than 2 weeks before Security Review vs. up to 5 days after',
   'at least 6 and up to 5 weeks before Security Review vs. up to 5 days after',
+  'at least 6, up to 5 weeks before Security Review vs. up to 5 days after',
   'a weeks before Security Review vs. a month after',
   'a week before Security Review vs. a months after',
 ])('requires a correction for %s', (question) => {
