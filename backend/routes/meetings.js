@@ -470,6 +470,10 @@ router.get('/:id', authenticate, async (req, res) => {
     res.json({
       ...record,
       transcript_search_revision: passageIndex?.revision ?? null,
+      ...(record.recording_job?.transcriptRepairCitations && {
+        transcript_repair_revisions: require('../services/transcriptRepair')
+          .repairCitationRevisions(record.recording_job, record.transcript_segments),
+      }),
       actionItems: actionItems || []
     });
 

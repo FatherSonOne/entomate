@@ -138,4 +138,4 @@ async function downloadMix(orgId, meetingId, send, clip) {
   return renderMix(orgId, meetingId, mix.gains, send, clip, mix.bleedEdits);
 }
 
-module.exports = { getMix, saveMix, balanceVoices, renderMix, downloadMix, analyzeMicBleed };
+module.exports = { getMix, saveMix, balanceVoices, renderMix, downloadMix, analyzeMicBleed, withParticipants, normalizeBleed };

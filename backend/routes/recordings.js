@@ -34,6 +34,7 @@ const recorder = require('../services/meetingRecorder');
 const clips = require('../services/recordingClips');
 const mixes = require('../services/recordingMixes');
 const echoRepair = require('../services/recordingEchoRepair');
+const transcriptRepair = require('../services/transcriptRepair');
 const log = require('../utils/log');
 
 const router = express.Router();
@@ -262,7 +263,7 @@ function sendWebm(res, file, name) {
   return pipeline(createReadStream(file), res);
 }
 
-function mixRoute(action) {
+function recapRoute(action, operation = 'recording mix') {
   return async (req, res) => {
     try {
       const { id } = req.params;
@@ -271,31 +272,38 @@ function mixRoute(action) {
       await action(req, res, orgId, id);
     } catch (err) {
       if (res.headersSent || res.destroyed) return res.destroy();
-      sendError(res, err, 'recording mix');
+      sendError(res, err, operation);
     }
   };
 }
 
-router.get('/:id/mix', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.patch('/:id/transcript-repair', authenticate, recapRoute(async (req, res, orgId, id) => {
+  res.json(await transcriptRepair.applyRepairs(orgId, id, req.body?.edits));
+}, 'transcript repair'));
+router.post('/:id/transcript-repair/suggestions', authenticate, recapRoute(async (req, res, orgId, id) => {
+  res.json({ suggestions: await transcriptRepair.suggestRepairs(orgId, id, req.body ?? {}) });
+}, 'transcript repair suggestions'));
+
+router.get('/:id/mix', authenticate, recapRoute(async (req, res, orgId, id) => {
   res.json({ mix: await mixes.getMix(orgId, id) });
 }));
-router.put('/:id/mix', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.put('/:id/mix', authenticate, recapRoute(async (req, res, orgId, id) => {
   res.json({ mix: await mixes.saveMix(orgId, id, req.body?.gains, req.body?.bleedEdits) });
 }));
-router.post('/:id/mix/balance', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.post('/:id/mix/balance', authenticate, recapRoute(async (req, res, orgId, id) => {
   res.json({ gains: await mixes.balanceVoices(orgId, id) });
 }));
-router.post('/:id/mix/preview', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.post('/:id/mix/preview', authenticate, recapRoute(async (req, res, orgId, id) => {
   await mixes.renderMix(orgId, id, req.body?.gains, file => sendWebm(res, file), null, req.body?.bleedEdits);
 }));
-router.post('/:id/mix/mic-bleed', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.post('/:id/mix/mic-bleed', authenticate, recapRoute(async (req, res, orgId, id) => {
   res.json(await mixes.analyzeMicBleed(orgId, id, req.body?.startMs));
 }));
-router.get('/:id/mix/download', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.get('/:id/mix/download', authenticate, recapRoute(async (req, res, orgId, id) => {
   await mixes.downloadMix(orgId, id, file => sendWebm(res, file, 'Entomate-adjusted-mix.webm'));
 }));
 
-router.post('/:id/echo-preview', authenticate, mixRoute(async (req, res, orgId, id) => {
+router.post('/:id/echo-preview', authenticate, recapRoute(async (req, res, orgId, id) => {
   const audio = await echoRepair.renderEchoClip(orgId, id, req.body || {});
   res.type('audio/wav').send(audio);
 }));
