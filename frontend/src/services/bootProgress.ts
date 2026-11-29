@@ -61,7 +61,7 @@ export function planFor(path: string): BootStage[] | null {
   const [, first, second] = clean.split('/')
   // The workflow builder is outside the shell: no workspace gate, its own loader after sign-in
   if (first === 'workflows' && second) return [stage('app', 'App'), stage('session', 'Session')]
-  if (!first || !SHELL_SECTIONS.has(first)) return null
+  if (clean !== '/assistant/history' && (!first || !SHELL_SECTIONS.has(first))) return null
   return [stage('app', 'App'), stage('session', 'Session'), stage('workspace', 'Workspace'), stage('page', 'Page')]
 }
 

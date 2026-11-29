@@ -1,7 +1,7 @@
 import ProfileAvatar from './ProfileAvatar'
 import React, { Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { Outlet, NavLink, matchPath, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import PageSkeleton from './PageSkeleton'
+import PageSkeleton, { loadingPage, SkeletonRows } from './PageSkeleton'
 import ErrorBoundary from './ErrorBoundary'
 import { BootMark } from './BootLoader'
 import {
@@ -45,7 +45,7 @@ import { requestVoiceOnOpen } from './EntoAssistant/voiceSignal'
 import EntoAssistantButton from './EntoAssistant/EntoAssistantButton'
 import EntoAIProactiveChecker from './EntoAssistant/EntoAIProactiveChecker'
 import { BenchShell } from './bench/shell/BenchShell'
-import { Drawer, Faceplate, Signal, useMediaQuery } from './bench'
+import { Drawer, Faceplate, useMediaQuery } from './bench'
 import { MOTION, useEnterOnChange } from './bench/motion'
 import SettingsTransition from './settings/SettingsTransition'
 import { settingsApi } from '../services/api'
@@ -306,9 +306,12 @@ export default function Layout() {
   const voiceAssistant = () => { requestVoiceOnOpen(); if (!assistantOpen) toggleAssistant() }
 
   const outletContext = isBenchSwiss || isActive('/meetings') ? shellOutlet : recorderOutlet
+  const loadingLayout = loadingPage(location.pathname)
+  // Query-only changes keep the page mounted.
+  const pageKey = ['meeting-detail', 'project-detail'].includes(loadingLayout) ? location.pathname : loadingLayout
   const page = (
     <ErrorBoundary scope="page" resetKey={location.pathname}>
-      <Suspense fallback={<PageSkeleton />}>
+      <Suspense key={pageKey} fallback={<PageSkeleton page={loadingPage(location.pathname, location.search)} />}>
         <Outlet context={{ ...(settingsOpen ? { ...shellOutlet, closeSettings } : outletContext), liveRoomHostId: user?.id }} />
         <BootMark stage="page" />
       </Suspense>
@@ -349,7 +352,7 @@ export default function Layout() {
         keepMounted={recorderBackgrounded}
         label="New meeting" className="bs-tokens bs-drawer-wide meeting-recorder-drawer" layer="top">
         <div className="bs-skin meeting-recorder-body">
-          <Suspense fallback={<p role="status"><Signal tone="off">Loading recorder</Signal></p>}>
+          <Suspense fallback={<SkeletonRows label="Loading recorder" shape="setting" count={3} />}>
             <MeetingRecorder audioInputDeviceId={audioInputDeviceId} recoveryUserId={user?.id} onRecorded={recorderRecorded}
               onCaptureChange={setRecorderLocked} onOpenMeeting={closeRecorder} onPopOut={backgroundRecorder}
               onReset={() => setRecorderBackgrounded(false)}

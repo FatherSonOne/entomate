@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
+import PageSkeleton from '../components/PageSkeleton'
 import { useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { ListChecks, Loader2, Plus, Send, X } from 'lucide-react'
 import { meetingsApi, integrationsApi, calendarApi, reportsApi } from '../services/api'
@@ -522,13 +523,7 @@ export default function MeetingDetail() {
     return () => cancelAnimationFrame(frame)
   }, [loading, plainPassage, tab])
 
-  if (loading) {
-    return (
-      <div className="bs-mtg-empty" aria-busy="true">
-        <Signal tone="off">Loading meeting</Signal>
-      </div>
-    )
-  }
+  if (loading) return <PageSkeleton page="meeting-detail" />
 
   if (!meeting) {
     const notFound = (

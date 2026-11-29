@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { SkeletonOverview } from '../components/PageSkeleton'
 import { Link, useSearchParams } from 'react-router-dom'
 import api, { meetingsApi, projectsApi, reportsApi } from '../services/api'
 import { useToast } from '../components/vc/ToastProvider'
@@ -149,7 +150,7 @@ export default function Insights(): React.ReactElement {
         </p>
       )}
 
-      <Grid>
+      {loading && !data ? <SkeletonOverview label="Loading insights" chart /> : <Grid aria-busy={loading || undefined}>
         <Cell span={8} className="bs-ins-main">
           <Display className="bs-ins-disp" aria-label="Follow-through">
             <div className="bs-ins-disp-head">
@@ -158,7 +159,7 @@ export default function Insights(): React.ReactElement {
             </div>
             <div className="bs-ins-disp-main">
               <div>
-                <div className="bs-disp-big">{loading && !data ? '··' : rateLabel(ft?.rate ?? null)}</div>
+                <div className="bs-disp-big">{rateLabel(ft?.rate ?? null)}</div>
                 <div className="bs-ins-disp-sub">
                   {ft && ft.due > 0
                     ? <>{ft.onTime} of {plural(ft.due, 'item')} due were done on time</>
@@ -188,7 +189,7 @@ export default function Insights(): React.ReactElement {
               rowKey={(o) => ownerKey(o.name)}
               selectedKey={url.owner}
               onRowClick={openOwner}
-              empty={loading ? 'Loading owners' : 'No action items yet. Owners appear here after your first meetings.'}
+              empty="No action items yet. Owners appear here after your first meetings."
             />
           </section>
 
@@ -199,7 +200,7 @@ export default function Insights(): React.ReactElement {
               columns={weekColumns}
               rows={data?.weeks ?? []}
               rowKey={(w) => w.start}
-              empty={loading ? 'Loading weeks' : 'No weeks yet.'}
+              empty="No weeks yet."
             />
           </section>
         </Cell>
@@ -250,7 +251,7 @@ export default function Insights(): React.ReactElement {
             <p className="bs-ins-note bs-mut">Kept means nobody changed the agent's owner, due date or priority afterwards.</p>
           </section>
         </Cell>
-      </Grid>
+      </Grid>}
 
       <Drawer
         open={owner != null}

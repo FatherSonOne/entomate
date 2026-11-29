@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import PageSkeleton from '../components/PageSkeleton'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import IntelligenceDashboard from '../components/intelligence/IntelligenceDashboard'
@@ -55,6 +56,7 @@ export default function Today() {
   const [calendarOn, setCalendarOn] = useState(null)
   const [agentPreferences, setAgentPreferences] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [completing, setCompleting] = useState(() => new Set())
   const [briefOpen, setBriefOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
@@ -83,6 +85,7 @@ export default function Today() {
     setTaskCount(tasks.count || 0)
     setCalendarOn(status ? Boolean(status.connected) : null)
     setUpcoming(next.upcoming || next.data?.upcoming || [])
+    setHasLoaded(true)
     setLoading(false)
   }, [toast])
 
@@ -178,6 +181,8 @@ export default function Today() {
     }
   }
 
+  if (!hasLoaded) return <PageSkeleton page="today" />
+
   // ── Title rule ──────────────────────────────────────────────
   const dateWord = now.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })
   const meta = (
@@ -254,7 +259,7 @@ export default function Today() {
     }
     return (
       <div className="bs-today-latest">
-        <Signal tone="off">{loading ? 'Loading' : 'Nothing recorded yet'}</Signal>
+        <Signal tone="off">Nothing recorded yet</Signal>
         <p className="bs-h3">Record a meeting in this browser, or send a bot to a call. Its decisions and action items land here.</p>
         <div className="bs-title-keys">
           <SendBotKey />
@@ -389,7 +394,7 @@ export default function Today() {
             groups={groups.map((g) => ({ key: g.key, label: g.label, count: g.total, rows: g.rows }))}
             rowKey={(item) => item.id}
             onRowClick={(item) => item.meeting_id && navigate(`/meetings/${item.meeting_id}`)}
-            empty={loading ? 'Loading action items' : 'No open action items. New ones arrive after each meeting.'}
+            empty="No open action items. New ones arrive after each meeting."
           />
           <div className="bs-today-foot">
             <Key size="sm" onClick={() => navigate('/tasks')}>All work</Key>
@@ -399,7 +404,7 @@ export default function Today() {
         <Cell span={4} rule>
           <Section number="02" title="Agents" aside="Latest calls" />
           {calls.length === 0 && pendingPreferences === 0 ? (
-            <p className="bs-today-empty">{loading ? 'Loading' : 'No agent calls yet. After a meeting, agents set each item’s priority, due date and owner, and say why.'}</p>
+            <p className="bs-today-empty">No agent calls yet. After a meeting, agents set each item’s priority, due date and owner, and say why.</p>
           ) : (
             <ul className="bs-rows">
               {calls.slice(0, CALL_ROWS).map((c) => (
@@ -437,7 +442,7 @@ export default function Today() {
         <Cell span={8}>
           <Section number="03" title="Decided this week" aside={`${decisions.length} ${decisions.length === 1 ? 'decision' : 'decisions'}`} />
           {decisions.length === 0 ? (
-            <p className="bs-today-empty">{loading ? 'Loading' : 'No decisions recorded since Monday.'}</p>
+            <p className="bs-today-empty">No decisions recorded since Monday.</p>
           ) : (
             <ul className="bs-rows">
               {decisions.slice(0, DECISION_ROWS).map((d) => (

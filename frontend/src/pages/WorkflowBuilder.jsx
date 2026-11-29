@@ -11,7 +11,7 @@ import { workflowsApi } from '../services/api'
 import WorkflowCanvas from '../components/workflow/WorkflowCanvas'
 import { VCButton, VCBadge } from '../components/vc'
 import { useConfirm } from '../components/vc/ConfirmDialog'
-import { FullPageLoader } from '../components/EntoLoader'
+import PageSkeleton from '../components/PageSkeleton'
 
 const blankWorkflow = () => ({
   name: 'New automation',
@@ -164,7 +164,7 @@ export default function WorkflowBuilder() {
   }
 
   if (loading) {
-    return <FullPageLoader label="Loading workflow..." />;
+    return <PageSkeleton page="workflow" standalone />
   }
 
   if (error) {

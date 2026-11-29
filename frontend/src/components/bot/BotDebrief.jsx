@@ -12,6 +12,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react'
+import PageSkeleton from '../PageSkeleton'
 import { Link, useNavigate } from 'react-router-dom'
 import { botsApi } from '../../services/api'
 import { Breadcrumbs, Key, Signal, TitleRule } from '../bench'
@@ -143,7 +144,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
   }, [view?.meetingReady, onReady])
 
   if (!loaded) {
-    return <div className="bs-mtg-empty" aria-busy="true"><Signal tone="brand">Loading meeting</Signal></div>
+    return <PageSkeleton page="meeting-detail" />
   }
   if (!view) return notFound
   const delayed = isDebriefDelayed(view)

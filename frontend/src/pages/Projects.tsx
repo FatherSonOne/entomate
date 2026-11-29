@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SkeletonBar, SkeletonRows } from '../components/PageSkeleton'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { projectsApi } from '../services/api'
@@ -132,7 +133,7 @@ export default function Projects(): React.ReactElement {
   ]
 
   const meta = loading
-    ? <span>Loading</span>
+    ? <SkeletonBar className="en-skel-meta" />
     : archived
       ? <span><b>{plural(count, 'archived project')}</b></span>
       : <span><b>{paged ? `${rows.length} of ${count} projects` : plural(rows.length, 'project')}</b> · {sum.active} active{lateTotal > 0 && <> · <span className="bs-proj-late">{plural(lateTotal, 'late item')}</span></>}{paged && ' · Totals for this page'}</span>
@@ -170,7 +171,7 @@ export default function Projects(): React.ReactElement {
               <h2 className="bs-lbl">Deadlines</h2>
               {!loading && sum.slipping > 0 && <Signal tone="brand">{plural(sum.slipping, 'project')} slipping</Signal>}
             </div>
-            {tl && scale ? (
+            {loading ? <SkeletonRows label="Loading deadlines" shape="calendar" count={3} /> : tl && scale ? (
               <>
                 <ScheduleAxis scale={scale} />
                 <ul className="bs-proj-schedule-rows">
@@ -202,7 +203,7 @@ export default function Projects(): React.ReactElement {
                 )}
               </>
             ) : (
-              <p className="bs-proj-disp-empty">{loading ? 'Loading deadlines' : 'No active or planning projects with an end date.'}</p>
+              <p className="bs-proj-disp-empty">No active or planning projects with an end date.</p>
             )}
             {tl && tl.undated.length > 0 && (
               <details className="bs-proj-undated">
@@ -221,9 +222,9 @@ export default function Projects(): React.ReactElement {
         </Cell>
         <Cell span={4} rule>
           <div className="bs-proj-ro">
-            <Readout label="Active projects" value={loading ? '—' : sum.active} context={sum.slipping > 0 ? `${sum.slipping} slipping` : 'None slipping'} />
-            <Readout label="Late items" value={<span className={lateTotal ? 'bs-proj-late' : undefined}>{loading ? '—' : lateTotal}</span>} context="Tasks and meeting action items" />
-            <Readout label="Decisions" value={loading ? '—' : sum.decisions} context={`from ${plural(sum.meetings, 'linked meeting')}`} />
+            <Readout label="Active projects" value={loading ? <SkeletonBar className="en-skel-value" /> : sum.active} context={loading ? undefined : sum.slipping > 0 ? `${sum.slipping} slipping` : 'None slipping'} />
+            <Readout label="Late items" value={loading ? <SkeletonBar className="en-skel-value" /> : <span className={lateTotal ? 'bs-proj-late' : undefined}>{lateTotal}</span>} context="Tasks and meeting action items" />
+            <Readout label="Decisions" value={loading ? <SkeletonBar className="en-skel-value" /> : sum.decisions} context={loading ? undefined : `from ${plural(sum.meetings, 'linked meeting')}`} />
           </div>
         </Cell>
       </Grid>}
@@ -235,7 +236,7 @@ export default function Projects(): React.ReactElement {
             <div className="bs-proj-pt head bs-lbl" aria-hidden="true">
               <span>Project</span><span className="bs-dt bs-proj-c-end">Ends</span><span className="bs-dt bs-proj-c-prog">Progress</span><span className="bs-dt bs-proj-c-num bs-proj-r">Open</span><span className="bs-dt bs-proj-c-num bs-proj-r">Late</span><span>Status</span>
             </div>
-            {loading ? <p className="bs-proj-empty">Loading projects</p> : shown.length === 0 ? (
+            {loading ? <SkeletonRows label="Loading projects" count={5} /> : shown.length === 0 ? (
               <div className="bs-proj-empty">
                 <p>{paged ? 'No projects match on this page.' : search || url.show !== 'all' ? 'No projects match.' : 'No projects yet. A project collects the decisions and action items of the meetings you link to it.'}</p>
                 {!paged && !search && url.show === 'all' && <Key onClick={() => setUrl({ drawer: 'new' })}>New project</Key>}
@@ -283,7 +284,7 @@ export default function Projects(): React.ReactElement {
         {!archived && <Cell span={4} rule>
           <section aria-labelledby="proj-needs">
             <Section number="02" id="proj-needs" title="Needs you" level={3} aside={lateTotal > needs.length ? `${needs.length} of ${lateTotal}` : undefined} />
-            {loading ? <p className="bs-proj-empty">Loading</p> : needs.length === 0 ? (
+            {loading ? <SkeletonRows label="Loading projects that need attention" count={3} /> : needs.length === 0 ? (
               <p className="bs-proj-empty">{paged ? 'Nothing late in the projects on this page.' : 'Nothing late across your projects.'}</p>
             ) : (
               <ul className="bs-rows">

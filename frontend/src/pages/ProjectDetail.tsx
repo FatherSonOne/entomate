@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import PageSkeleton, { SkeletonRows } from '../components/PageSkeleton'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { dashboardApi, meetingsApi, projectsApi, tasksApi } from '../services/api'
 import {
@@ -94,8 +95,10 @@ export default function ProjectDetail(): React.ReactElement {
   const load = useCallback(async () => {
     try {
       setError(null)
+      setMissing(false)
       const data = (await projectsApi.get(id)) as unknown as ProjectDetailRow
       setProject(data)
+      if (!data) setMissing(true)
     } catch (err) {
       const status = (err as { status?: number; response?: { status?: number } })?.response?.status ?? (err as { status?: number })?.status
       if (status === 404) setMissing(true)
@@ -301,14 +304,7 @@ export default function ProjectDetail(): React.ReactElement {
       </div>
     )
   }
-  if (loading || !project) {
-    return (
-      <div className="bs-proj">
-        <TitleRule title="Project" meta={<Link to="/projects" className="bs-proj-crumb">Projects</Link>} />
-        <p className="bs-proj-empty">Loading</p>
-      </div>
-    )
-  }
+  if (loading || !project) return <PageSkeleton page="project-detail" />
 
   const sig = projectSignal({ ...project, rollup: { ...counts, fromMeetings: 0, decisions: decisions.length, meetings: held.length, lastMeeting: null, nextMeeting: null } }, now)
   const status = normalizeProjectStatus(project.status)
@@ -687,7 +683,7 @@ export default function ProjectDetail(): React.ReactElement {
         footer={<Key variant="primary" disabled={saving || linkPick.size === 0} onClick={() => void linkMeetings()}>{linkPick.size ? `Link ${plural(linkPick.size, 'meeting')}` : 'Pick meetings to link'}</Key>}
       >
         <p className="bs-proj-note">Linked meetings send their decisions and action items to this project. Meetings that mention it come first.</p>
-        {candidates == null ? <p className="bs-proj-empty">Loading meetings</p> : candidates.length === 0 ? <p className="bs-proj-empty">No other meetings to link.</p> : (
+        {candidates == null ? <SkeletonRows label="Loading meetings to link" count={3} /> : candidates.length === 0 ? <p className="bs-proj-empty">No other meetings to link.</p> : (
           <ul className="bs-rows">
             {candidates.map((c) => {
               const on = linkPick.has(c.id)

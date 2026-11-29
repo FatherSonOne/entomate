@@ -10,6 +10,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { SkeletonRows } from '../components/PageSkeleton'
 import { Link, useNavigate } from 'react-router-dom'
 import { useOrgSafe } from '../contexts/OrgContext'
 import { botsApi } from '../services/api'
@@ -139,7 +140,7 @@ export default function Bot() {
             <Section title="Last runs" level={3} />
             {error && <p className="bs-bot-note bs-bot-err">{error}</p>}
             {sessions == null ? (
-              <p className="bs-bot-note">Loading…</p>
+              <SkeletonRows label="Loading bot runs" shape="calendar" count={3} />
             ) : past.length === 0 ? (
               <p className="bs-bot-note">No bot runs yet. Send one, or switch on Auto-join for your calendar.</p>
             ) : (

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { settingsApi } from '../../services/api'
 import { priorityWord } from '../../services/tasksView'
 import type { WorkPriority } from '../../services/tasksView'
@@ -89,7 +90,7 @@ function PreferenceList({ workspaceId, canReview, agent }: Props & { agent: Agen
       {decisionError && <p className="bs-set-note bs-set-err" role="alert">{decisionError}</p>}
       {loadError ? (
         <div><p className="bs-set-note bs-set-err" role="alert">Could not load {agent} preferences.</p><Key size="sm" onClick={reload}>Try again</Key></div>
-      ) : !data ? <p className="bs-set-note" role="status">Loading {agent} preferences…</p> : (
+      ) : !data ? <SkeletonRows label={`Loading ${agent} preferences`} shape="setting" count={3} /> : (
         <>
           {([
             { title: 'Suggested preferences', rows: data.suggested, empty: 'No suggestions to review.', active: false },

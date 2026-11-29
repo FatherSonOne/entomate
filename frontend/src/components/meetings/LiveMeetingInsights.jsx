@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { Link } from 'react-router-dom'
 import { Key, Section } from '../bench'
 import { liveRoomsApi } from '../../services/api'
@@ -137,7 +138,7 @@ export function LiveMeetingInsights({
         aside={<Key size="sm" disabled={disabled || loading || Boolean(request)} onClick={() => void refresh(true)}>
           {request === 'refresh' ? 'Updating…' : 'Refresh summary'}
         </Key>} />
-      {loading ? <p role="status" className="bs-mut">Loading live notes…</p> : (
+      {loading ? <SkeletonRows label="Loading live notes" shape="text" count={3} /> : (
         <>
           {insights.throughMs != null && <p className="bs-mut text-xs">Updated through {formatClock(insights.throughMs)}</p>}
           {points('Summary', insights.summary, 'The summary will appear here after transcript lines are saved.')}

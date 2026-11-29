@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { Check, RefreshCw, Settings } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import api, { meetingsApi } from '../../services/api'
@@ -206,7 +207,7 @@ export default function IntelligenceDashboard() {
           <Key size="sm" onClick={loadIntelligence}>Retry</Key>
         </div>
       )}
-      {loading && !intelligence && <p className="bs-today-empty" role="status">Loading briefings…</p>}
+      {loading && !intelligence && <SkeletonRows label="Loading briefings" shape="text" count={3} />}
       {!loading && !error && !meetings.length && !risks.length && !showActionItems && (
         <p className="bs-briefings-empty" role="status">No briefings match your preferences.</p>
       )}

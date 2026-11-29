@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { SkeletonRows } from '../../PageSkeleton'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { Loader2, Search } from 'lucide-react'
 import { Key, RuledTable, Signal, TextInput, TitleRule } from '../../bench'
@@ -190,9 +191,9 @@ export default function EntoAiHistoryPage(): React.ReactElement {
         </div>
       )}
 
-      <div className="bs-th-list" aria-busy={loading || undefined}>
+      <div className="bs-th-list" aria-busy={(loading && rows.length > 0) || undefined}>
         {loading && rows.length === 0 ? (
-          <div className="bs-th-empty"><Signal tone="brand">Loading conversations</Signal></div>
+          <SkeletonRows label="Loading conversations" count={6} />
         ) : rows.length === 0 ? (
           error ? null : (
             <div className="bs-th-empty">

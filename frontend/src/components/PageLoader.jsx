@@ -1,7 +1,13 @@
 import React from 'react'
-import EnhancedLoadingScreen from './EnhancedLoadingScreen'
+import PageSkeleton from './PageSkeleton'
+import { useBoot } from '../services/bootProgress'
 
-// Suspense fallback while a page's code loads.
-export default function PageLoader() {
-  return <EnhancedLoadingScreen stage="page" />
+// A destination outside the shell, or a shell that is still waiting for access.
+export default function PageLoader({ page, label }) {
+  const { covering } = useBoot()
+  return (
+    <div aria-hidden={covering || undefined}>
+      <PageSkeleton page={page} label={label} standalone />
+    </div>
+  )
 }

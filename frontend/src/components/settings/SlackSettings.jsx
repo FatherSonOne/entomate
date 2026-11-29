@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import {
   MessageSquare, RefreshCw, CheckCircle2, XCircle, AlertCircle,
   Loader2, Send, Hash
@@ -105,12 +106,7 @@ export default function SlackSettings() {
   }
 
   if (loading) {
-    return (
-      <div className="p-8 text-center">
-        <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" style={{ color: 'var(--accent-primary)' }} />
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading Slack settings...</p>
-      </div>
-    )
+    return <SkeletonRows label="Loading Slack settings" shape="setting" count={3} />
   }
 
   return (

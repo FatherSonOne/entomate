@@ -10,6 +10,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { SkeletonRows } from '../PageSkeleton'
 import { useSearchParams } from 'react-router-dom'
 import { useOrg } from '../../contexts/OrgContext'
 import { Key, Readout, Signal, Switch, Tag } from '../bench'
@@ -151,7 +152,7 @@ export default function BillingSettings() {
       </div>
     )
   }
-  if (!status) return <p className="bs-set-note">Loading…</p>
+  if (!status) return <SkeletonRows label="Loading billing settings" shape="setting" count={3} />
 
   const { plan, hasSubscription, subscription, canManage, configured } = status
   const paid = PAID_PLANS.includes(plan)
