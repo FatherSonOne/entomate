@@ -2406,7 +2406,39 @@ html:not([data-style="bench-swiss"]) .bs-pal-wrap {
 /* Direction A · Manual: the section (8) beside the contents (4), grouped like
    the rail. Subsections are always open; steps are a plain ruled list. */
 
-.bs-guide-search { width: 300px; max-width: 100%; }
+.bs-guide {
+  container: guide / inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(8rem, 1fr);
+  min-block-size: min-content;
+  block-size: calc(100dvh - 140px);
+}
+/* Fit between the actual toolbar and dock, including when the toolbar wraps. */
+.bs-app:has(.bs-plate > .bs-guide) { block-size: 100dvh; grid-template-rows: minmax(0, 1fr); }
+.bs-page-wrap:has(> .bs-plate > .bs-guide) { min-block-size: 0; }
+.bs-plate:has(> .bs-guide) { display: flex; flex-direction: column; min-block-size: 0; }
+.bs-plate > .bs-guide { flex: 1; block-size: auto; min-block-size: 0; }
+@media (max-height: 500px) {
+  .bs-app:has(.bs-plate > .bs-guide) { block-size: auto; }
+  .bs-plate > .bs-guide { grid-template-rows: auto minmax(8rem, 50dvh); }
+}
+.bs-guide-layout { display: grid; grid-template-columns: minmax(12rem, 24%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding-block-start: 16px; min-block-size: 0; }
+.bs-guide-side-body, .bs-guide-reader { min-width: 0; overflow: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; scrollbar-width: thin; }
+.bs-guide-side { display: flex; flex-direction: column; min-width: 0; padding-block-start: 4px; border-inline-end: 1px solid var(--bs-rule); }
+.bs-guide-side-body { padding: 0 12px 16px 0; }
+.bs-guide-contents-title { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.bs-guide-reader { padding: 4px 4px 16px clamp(16px, 3cqi, 32px); overflow-anchor: none; }
+.bs-guide-reader:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: -2px; }
+.bs-guide-reader > article { max-width: 65rem; }
+.bs-guide-pdf { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.bs-guide .bs-guide-contents-toggle { display: none; }
+@container guide (max-width: 720px) {
+  .bs-guide-layout { grid-template-columns: minmax(0, 1fr); }
+  .bs-guide-side { display: none; }
+  .bs-guide-reader { padding-inline-start: 2px; }
+  .bs-guide .bs-guide-contents-toggle { display: inline-flex; }
+}
+.bs-guide-search { width: 270px; max-width: 100%; }
 .bs-guide-search .bs-input { -webkit-appearance: none; appearance: none; }
 .bs-guide-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .bs-guide-h { margin: 10px 0 0; font-size: 34px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 600; color: var(--bs-ink); overflow-wrap: anywhere; }
@@ -2435,23 +2467,23 @@ html:not([data-style="bench-swiss"]) .bs-pal-wrap {
 .bs-guide-pn button:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: 2px; border-radius: 4px; }
 
 /* Contents column (and the phone sheet) */
-.bs-guide-side { position: sticky; top: 12px; }
 .bs-guide-tg { display: block; padding: 16px 0 6px; border-bottom: 1px solid var(--bs-rule); }
 .bs-guide-toc > div:first-child .bs-guide-tg { padding-top: 2px; }
-.bs-guide-ti { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 8px 7px 0; border-bottom: 1px solid var(--bs-rule2); font-size: 13.5px; color: var(--bs-ink2); }
+.bs-guide-ti { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 7px 8px; border-bottom: 1px solid var(--bs-rule2); font-size: 13.5px; color: var(--bs-ink2); }
 .bs-guide-ti:hover { color: var(--bs-ink); }
 .bs-guide-ti:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: -2px; border-radius: 6px; }
-.bs-guide-ti[aria-current="page"] { margin: 2px 0; padding-left: 8px; border-radius: 7px; border-bottom-color: transparent; background: var(--bs-key); color: var(--bs-ink); font-weight: 600; box-shadow: inset 0 1px 0 var(--bs-hi), 0 2px 0 var(--bs-key-edge); }
+.bs-guide-ti[aria-current="page"] { border-radius: 7px; border-bottom-color: transparent; background: var(--bs-key); color: var(--bs-ink); box-shadow: inset 3px 0 0 var(--gc, var(--bs-brand)), inset 0 1px 0 var(--bs-hi); }
 .bs-guide-n { font: 500 10.5px var(--bs-mono); color: var(--bs-faint); }
 .bs-guide-ti[aria-current="page"] .bs-guide-n { color: var(--bs-brand); }
-.bs-guide-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-guide-tt { min-width: 0; overflow-wrap: anywhere; }
 .bs-guide-upd { font-size: 9.5px; }
 .bs-guide-upd .bs-led { width: 6px; height: 6px; }
 .bs-guide-newrow { margin-top: 18px; border-top: 1px solid var(--bs-rule); }
-.bs-guide-onpage { padding: 4px 0 8px 32px; border-bottom: 1px solid var(--bs-rule2); }
-.bs-guide-onpage button { all: unset; box-sizing: border-box; cursor: pointer; display: block; padding: 4px 0; font-size: 12.5px; color: var(--bs-muted); }
-.bs-guide-onpage button:hover { color: var(--bs-ink); }
-.bs-guide-onpage button:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: 2px; }
+.bs-guide-onpage { display: grid; gap: 6px; margin-block-start: 18px; }
+.bs-guide-onpage ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.bs-guide-onpage button { all: unset; box-sizing: border-box; cursor: pointer; display: block; padding: 4px 8px; border: 1px solid var(--bs-rule); border-radius: 6px; font-size: 12.5px; color: var(--bs-ink2); }
+.bs-guide-onpage button:hover { color: var(--bs-ink); background: var(--bs-key); }
+.bs-guide-onpage button:focus-visible, .bs-guide :is(.bs-guide-blk, .bs-guide-q):focus-visible { outline: 2px solid var(--bs-brand); outline-offset: 2px; }
 .bs-guide-keys { margin-top: 30px; }
 .bs-guide-link { all: unset; cursor: pointer; color: var(--bs-muted); }
 .bs-guide-link:hover { color: var(--bs-ink); }
@@ -2483,7 +2515,6 @@ html:not([data-style="bench-swiss"]) .bs-pal-wrap {
   .bs-guide-snip { grid-template-columns: minmax(0, 1fr); }
   .bs-guide-snip > span:first-child { display: none; }
   .bs-guide-keymap { grid-template-columns: 84px minmax(0, 1fr); }
-  .bs-guide-tt { white-space: normal; }
 }
 
 /* ── 16. Projects module (2026-11-22) ────────────────────────── */
@@ -3086,14 +3117,13 @@ html[data-motion="reduce"] :is(.bs-dl-wave i, .bs-dl-cursor, .bs-dl-bar i, .bs-d
    chip, tinted step keys, a tinted Good to know block and the contents
    swatch. Chapter colour is wayfinding, never status: it never sits beside an
    LED word, so the signal law still holds (status is LED + word only). */
-.bs-guide [data-chapter] { --gc: var(--bs-ink2); }
-.bs-guide [data-chapter="start"] { --gc: var(--bs-mint); }
-.bs-guide [data-chapter="meetings"] { --gc: var(--bs-brand); }
-.bs-guide [data-chapter="work"] { --gc: var(--bs-ai); }
-.bs-guide [data-chapter="follow-through"] { --gc: var(--bs-live); }
-.bs-guide [data-chapter="tools"] { --gc: color-mix(in srgb, var(--bs-ai) 50%, var(--bs-brand)); }
-.bs-guide [data-chapter="settings-help"] { --gc: color-mix(in srgb, var(--bs-mint) 45%, var(--bs-ink2)); }
-.bs-guide [data-chapter] { --gc-ink: color-mix(in srgb, var(--gc) 72%, var(--bs-ink)); --gc-wash: color-mix(in srgb, var(--gc) 9%, transparent); --gc-wash2: color-mix(in srgb, var(--gc) 16%, transparent); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter] { --gc: var(--bs-ink2); --gc-ink: color-mix(in srgb, var(--gc) 72%, var(--bs-ink)); --gc-wash: color-mix(in srgb, var(--gc) 9%, transparent); --gc-wash2: color-mix(in srgb, var(--gc) 16%, transparent); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter="start"] { --gc: var(--bs-mint); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter="meetings"] { --gc: var(--bs-brand); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter="work"] { --gc: var(--bs-ai); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter="follow-through"] { --gc: var(--bs-live); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter="tools"] { --gc: color-mix(in srgb, var(--bs-ai) 50%, var(--bs-brand)); }
+:is(.bs-guide, .bs-guide-toc) [data-chapter="settings-help"] { --gc: color-mix(in srgb, var(--bs-mint) 45%, var(--bs-ink2)); }
 
 .bs-guide-bar { display: block; width: 56px; height: 4px; border-radius: 2px; background: var(--gc); margin-bottom: 14px; }
 .bs-guide-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px; background: var(--gc-wash2); color: var(--gc-ink); font: 600 10.5px/1 var(--bs-mono); letter-spacing: 0.1em; text-transform: uppercase; }
