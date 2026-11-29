@@ -36,6 +36,27 @@ export interface RecordingGaps {
   micAudioGaps?: AudioGapRange[]
 }
 
+export interface EchoRange {
+  startMs: number
+  endMs: number
+}
+
+export interface RecordingAudioNotes extends RecordingGaps {
+  echoRanges?: EchoRange[]
+}
+
+export function readEchoRanges(raw: unknown, durationMs: number): EchoRange[] {
+  const ranges: EchoRange[] = []
+  for (const range of Array.isArray(raw) ? raw.slice(0, 128) : []) {
+    const startMs = range?.startMs
+    const endMs = range?.endMs
+    if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || startMs < 0 || endMs <= startMs || startMs >= durationMs) continue
+    if (startMs < (ranges.at(-1)?.endMs ?? 0)) continue
+    ranges.push({ startMs, endMs: Math.min(endMs, durationMs) })
+  }
+  return ranges
+}
+
 export interface AudioGap extends AudioGapRange {
   track: PlaybackTrack
 }
