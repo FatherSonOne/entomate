@@ -195,3 +195,59 @@ export function quietWarning(input: QuietInput, now = Date.now()): string | null
   const mins = Math.floor(quietMs / 60000)
   return `Nothing heard for ${mins} minute${mins === 1 ? '' : 's'}. If people are talking, the bot may not be hearing the call. Check that it is still in the meeting.`
 }
+
+export type BotNoticeKey = 'joining' | 'lobby' | 'in_call' | 'recording' | 'not_recording' | 'left' | 'failed'
+
+export interface BotNotice {
+  key: BotNoticeKey
+  title: string
+  message: string
+  color: 'phosphor' | 'amber' | 'mint' | 'crimson'
+}
+
+/**
+ * Where the bot is right now, as a short update for the person who sent it:
+ * on its way, waiting in the lobby, in the meeting, recording, left, failed.
+ * Null for states that need no update (scheduled, stopped; "debrief ready" has its own).
+ */
+export function botStatusNotice(view: BotSessionView): BotNotice | null {
+  const name = runTitle(view)
+  switch (view.phase) {
+    case 'joining':
+      return view.lobbySince
+        ? { key: 'lobby', title: 'Bot waiting to be admitted', message: `${name}: ask the host to admit “${BOT_DISPLAY_NAME}”.`, color: 'amber' }
+        : { key: 'joining', title: 'Bot on its way', message: `${BOT_DISPLAY_NAME} is joining ${name}.`, color: 'phosphor' }
+    case 'live':
+      if (view.recording === true) return { key: 'recording', title: 'Bot recording', message: `${BOT_DISPLAY_NAME} is in ${name} and recording.`, color: 'mint' }
+      if (view.recording === false) return { key: 'not_recording', title: 'Bot in the meeting, not recording', message: `${name}: recording is paused, or the host has not allowed it yet.`, color: 'amber' }
+      return { key: 'in_call', title: 'Bot in the meeting', message: `${BOT_DISPLAY_NAME} joined ${name}.`, color: 'phosphor' }
+    case 'processing':
+      return { key: 'left', title: 'Bot left the meeting', message: `${name}: writing the minutes now.`, color: 'phosphor' }
+    case 'failed':
+      return { key: 'failed', title: 'Bot did not make it', message: view.failure || `${BOT_DISPLAY_NAME} could not finish ${name}.`, color: 'crimson' }
+    default:
+      return null
+  }
+}
+
+/**
+ * Updates to show since the last check: a session whose state changed, or a new
+ * session. The first check only records where things stand, so opening the app
+ * does not replay old news. Only the person's own bots (or bots with no sender).
+ */
+export function botNoticesToShow(
+  sessions: ReadonlyArray<BotSessionView>,
+  last: Map<string, BotNoticeKey | null> | null,
+  userId: string | null,
+): { notices: Array<{ sessionId: string; meetingId: string; notice: BotNotice }>; next: Map<string, BotNoticeKey | null> } {
+  const next = new Map<string, BotNoticeKey | null>()
+  const notices: Array<{ sessionId: string; meetingId: string; notice: BotNotice }> = []
+  for (const s of sessions) {
+    const notice = botStatusNotice(s)
+    next.set(s.sessionId, notice?.key ?? null)
+    if (!last || !notice) continue
+    if (userId && s.launchedBy && s.launchedBy !== userId) continue
+    if (last.get(s.sessionId) !== notice.key) notices.push({ sessionId: s.sessionId, meetingId: s.meetingId, notice })
+  }
+  return { notices, next }
+}

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { botsApi } from '../../services/api'
-import { BOT_LAUNCHED_EVENT, debriefToNotify, isActive, isDebriefDelayed, markSeen, meetingPath, readSeen } from '../../services/botView'
+import { BOT_LAUNCHED_EVENT, botNoticesToShow, debriefToNotify, isActive, isDebriefDelayed, markSeen, meetingPath, readSeen } from '../../services/botView'
 import { useToast } from '../vc/ToastProvider'
+import { deviceNotify } from '../../services/deviceNotify'
 
 const POLL_MS = 10_000
 
@@ -25,6 +26,9 @@ export default function useBotDebriefWatch({ orgId, userId, enabled }) {
     let launched = false
     let timer
     const announced = new Set()
+    // Each bot's last state (on its way, waiting, in the meeting, recording...), so a
+    // change becomes one update. Null until the first check sets where things stand.
+    let lastStates = null
 
     const check = async () => {
       if (checking || !active) return
@@ -35,6 +39,21 @@ export default function useBotDebriefWatch({ orgId, userId, enabled }) {
         const res = await botsApi.recent(orgId, 6)
         if (!active) return
         const sessions = Array.isArray(res?.sessions) ? res.sessions : []
+        const { notices, next } = botNoticesToShow(sessions, lastStates, userId)
+        lastStates = next
+        for (const { sessionId, meetingId, notice } of notices) {
+          const open = () => navigate(notice.key === 'left' ? meetingPath(meetingId) : `/meetings/${meetingId}`)
+          deviceNotify({ title: notice.title, body: notice.message, tag: `bot-${sessionId}`, onClick: open })
+          show({
+            title: notice.title,
+            message: notice.message,
+            color: notice.color,
+            duration: notice.key === 'lobby' || notice.key === 'failed' ? 30_000 : 8_000,
+            ...(currentPath.current !== `/meetings/${meetingId}` && currentPath.current !== '/bot'
+              ? { action: { label: 'Open', onClick: open } } : {}),
+          })
+        }
+
         const ready = debriefToNotify(sessions, { userId, seen: [...readSeen(storage()), ...announced] })
         if (ready) {
           announced.add(ready.sessionId)

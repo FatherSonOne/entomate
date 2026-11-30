@@ -7,6 +7,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
+import { askForDeviceNotices } from '../../services/deviceNotify'
 import { Loader2 } from 'lucide-react'
 import { useOrgSafe } from '../../contexts/OrgContext'
 import { settingsApi, botsApi } from '../../services/api'
@@ -114,6 +115,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
     if (!ready) return
     setSending(true)
     setError(null)
+    askForDeviceNotices()
     const meetingId = crypto.randomUUID()
     try {
       const res = await botsApi.launch({
