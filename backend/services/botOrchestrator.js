@@ -312,6 +312,12 @@ async function launchBotSession(p) {
   if (intelligenceProfileId) insertRow.intelligence_profile_id = intelligenceProfileId;
   if (title) insertRow.title = String(title).slice(0, 200);
   if (joinAt) insertRow.join_at = joinAt;
+  insertRow.events = [{
+    event: 'sent',
+    receivedAt: new Date().toISOString(),
+    by: calendarEventKey ? 'calendar' : 'manual',
+    ...(joinAt ? { joinAt } : {})
+  }];
 
   const { error: insertErr } = await db()
     .from('bot_sessions')
@@ -409,6 +415,7 @@ async function launchBotSession(p) {
       })
       .eq('id', sessionId);
     log.error('Recall bot launch failed', { sessionId, error: err.message });
+    await logBotEvent(sessionId, { event: 'launch_failed', message: String(err.message).slice(0, 300) });
     throw err;
   }
 
@@ -424,6 +431,7 @@ async function launchBotSession(p) {
   if (updErr) log.warn('bot_sessions post-launch update failed', { sessionId, error: updErr.message });
 
   log.info('Recall bot launched', { sessionId, recallBotId: bot.id, platform });
+  await logBotEvent(sessionId, { event: 'accepted', recallBotId: bot.id });
 
   // P1.7 Slice 2 — fire pre-meeting opt-out emails. Best-effort: a single
   // bad address or a Resend outage must not fail the launch (the bot is
@@ -753,6 +761,7 @@ async function stopBotSession(sessionId, reason = 'manual_stop') {
     .eq('id', sessionId);
   if (updErr) log.warn('bot_sessions post-stop update failed', { sessionId, error: updErr.message });
 
+  await logBotEvent(sessionId, { event: 'stopped', reason: String(reason).slice(0, 120), ...(recallStatus ? { recallStatus } : {}) });
   log.info('Recall bot stopped', {
     sessionId, recallBotId: session.recall_bot_id, recallStatus, reason
   });
@@ -776,6 +785,19 @@ async function setRecordingPaused(sessionId, paused) {
   await saveLiveState(sessionId, { recording: !paused, pausedByYou: paused, recordingAt: new Date().toISOString() });
   log.info(paused ? 'Bot recording paused' : 'Bot recording resumed', { sessionId });
   return { sessionId, paused };
+}
+
+/** Add one line to the bot's receipt (bot_sessions.events). Never throws. */
+async function logBotEvent(sessionId, event) {
+  try {
+    const { error } = await db().rpc('append_bot_session_event', {
+      p_session: sessionId,
+      p_event: { receivedAt: new Date().toISOString(), ...event }
+    });
+    if (error) throw error;
+  } catch (err) {
+    log.warn('Could not log the bot event', { sessionId, event: event?.event, error: err.message });
+  }
 }
 
 /** Merge into bot_sessions.live_state (recording / captions flags for the live views). */
@@ -944,6 +966,15 @@ async function handleRecallWebhook(payload) {
   }
 
   log.info('Recall webhook', { sessionId, event, statusCode, mapped });
+  if (typeof event === 'string' && event.startsWith('bot.')) {
+    const inner = data?.data || data?.status || {};
+    await logBotEvent(sessionId, {
+      event: event.slice(4),
+      ...(inner.updated_at || inner.created_at ? { at: inner.updated_at || inner.created_at } : {}),
+      ...(inner.sub_code ? { subCode: String(inner.sub_code).slice(0, 120) } : {}),
+      ...(event === 'bot.fatal' && data?.fatal_reason ? { message: String(data.fatal_reason).slice(0, 300) } : {})
+    });
+  }
 
   // Status and the data fields are written separately (audit finding 6):
   // Svix retries and does not promise order, so a late bot.in_call_recording
@@ -1115,6 +1146,7 @@ module.exports = {
   ingestSessionTranscript,
   resolveAttendeeFromToken,
   recordAttendeeOptOut,
+  logBotEvent,
   _internal: {
     findActiveBotForUrl,
     sameMeetingUrl,

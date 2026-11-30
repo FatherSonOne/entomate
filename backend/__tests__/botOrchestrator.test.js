@@ -747,3 +747,19 @@ describe('one bot per meeting, and the lobby', () => {
     ]));
   });
 });
+
+describe('receipt log', () => {
+  test('each Recall webhook adds a line with its time and sub code', async () => {
+    mockSupabase.__reset();
+    mockSupabase.rpc.mockClear();
+    mockSupabase.__queueTerminal({ data: { id: 's-1' }, error: null });
+    await orchestrator.handleRecallWebhook({
+      event: 'bot.in_waiting_room',
+      data: { data: { code: 'in_waiting_room', updated_at: '2026-11-30T14:00:45Z' }, bot: { id: 'r-1', metadata: { session_id: 's-1' } } }
+    });
+    expect(mockSupabase.rpc).toHaveBeenCalledWith('append_bot_session_event', {
+      p_session: 's-1',
+      p_event: expect.objectContaining({ event: 'in_waiting_room', at: '2026-11-30T14:00:45Z', receivedAt: expect.any(String) })
+    });
+  });
+});

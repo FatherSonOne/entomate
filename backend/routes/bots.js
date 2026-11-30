@@ -17,6 +17,7 @@ const { authenticate, authorizeOrgRole } = require('../middleware/auth');
 const { supabaseAdmin } = require('../config/supabase');
 const orchestrator = require('../services/botOrchestrator');
 const { buildBotView } = require('../services/botView');
+const { buildBotReceipt } = require('../services/botReceipt');
 const captions = require('../services/botCaptions');
 const { validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 const log = require('../utils/log');
@@ -289,6 +290,36 @@ router.get('/:sessionId/state', authenticate, authorizeOrgRole(ADMIN_ROLES, orgF
   } catch (err) {
     log.error('Bot state failed', { error: err.message });
     res.status(400).json({ error: 'Bot state failed', message: err.message });
+  }
+});
+
+/**
+ * GET /api/admin/bots/:sessionId/receipt — what happened to this bot, step by step:
+ * sent, accepted by Recall, reached the platform, lobby, admitted, recording, left.
+ * Recall's own history is added when it answers; our log is enough when it does not.
+ */
+router.get('/:sessionId/receipt', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromSession), async (req, res) => {
+  try {
+    const { data: session, error } = await supabaseAdmin
+      .from('bot_sessions')
+      .select('id, platform, title, status, events, calendar_event_key, created_at, started_at, ended_at, recall_bot_id, failure_reason')
+      .eq('id', req.params.sessionId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!session) return res.status(404).json({ error: 'not_found', message: 'That bot run was not found.' });
+    let recallBot = null;
+    let recallError = null;
+    if (session.recall_bot_id) {
+      try {
+        recallBot = await orchestrator.getRecallBotState(session.id);
+      } catch (err) {
+        recallError = err.message;
+      }
+    }
+    res.json({ success: true, receipt: buildBotReceipt({ session, recallBot, recallError }) });
+  } catch (err) {
+    log.error('Bot receipt failed', { error: err.message });
+    res.status(500).json({ error: 'receipt_failed', message: 'The receipt could not be built.' });
   }
 });
 

@@ -1146,6 +1146,13 @@ export const botsApi = {
   // Fetch the full Recall bot state (status history, recording URL, etc).
   getState: (sessionId) => api.get(`/admin/bots/${sessionId}/state`),
 
+  // What happened to one bot, step by step (services/botReceipt.js). Never cached:
+  // Recall's history can still be arriving.
+  receipt: (sessionId) => {
+    cache.invalidate(`/admin/bots/${sessionId}/receipt`)
+    return api.get(`/admin/bots/${sessionId}/receipt`)
+  },
+
   // The workspace's last bot runs with phase + debrief (services/botView.js).
   // Polled, so never served from the GET cache.
   recent: (workspaceId, limit) => {

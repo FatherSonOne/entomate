@@ -1,0 +1,74 @@
+/**
+ * A bot run's receipt in a drawer: the verdict, why it left, and each step
+ * (sent, accepted by Recall, reached the platform, lobby, admitted, recording,
+ * left) with its time. Copy puts the plain-text receipt on the clipboard for a
+ * support ticket or an email to the host.
+ */
+
+import React, { useEffect, useState } from 'react'
+import { Check, Copy, X } from 'lucide-react'
+import { Drawer, Key, Signal } from '../bench'
+import { SkeletonRows } from '../PageSkeleton'
+import { botsApi } from '../../services/api'
+
+const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+const day = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
+
+export default function BotReceipt({ sessionId, onClose }) {
+  const [receipt, setReceipt] = useState(null)
+  const [error, setError] = useState(null)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!sessionId) return undefined
+    let live = true
+    setReceipt(null); setError(null); setCopied(false)
+    botsApi.receipt(sessionId)
+      .then((res) => { if (live) setReceipt(res?.receipt || null) })
+      .catch(() => { if (live) setError('The receipt could not be loaded. Try again in a minute.') })
+    return () => { live = false }
+  }, [sessionId])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(receipt.text)
+      setCopied(true)
+    } catch {
+      setError('Copy did not work in this browser.')
+    }
+  }
+
+  return (
+    <Drawer
+      open={Boolean(sessionId)}
+      onClose={onClose}
+      label="Bot receipt"
+      footer={receipt && (
+        <Key onClick={copy}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{copied ? 'Copied' : 'Copy receipt'}</Key>
+      )}
+    >
+      {error && <p className="bs-bot-note bs-bot-err" role="alert">{error}</p>}
+      {!receipt && !error && <SkeletonRows label="Loading the receipt" count={5} />}
+      {receipt && (
+        <div className="bs-bot-receipt">
+          <p className="bs-h3">{receipt.verdict}</p>
+          {receipt.why && <p className="bs-bot-note">Why it left: {receipt.why}</p>}
+          <ol className="bs-bot-receipt-steps">
+            {receipt.steps.map((s) => (
+              <li key={s.key} className={s.at && !s.bad ? 'is-done' : 'is-missing'}>
+                <span className="bs-bot-receipt-mark" aria-hidden="true">{s.at && !s.bad ? <Check /> : <X />}</span>
+                <span className="bs-bot-receipt-label">{s.label}</span>
+                <span className="bs-bot-receipt-at">
+                  {s.at ? <time dateTime={s.at}>{day(s.at)} · {time(s.at)}</time> : <Signal tone="off">Did not happen</Signal>}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="bs-bot-note">
+            From {receipt.source}.{receipt.recallUnreachable ? ' Recall could not be reached for its own history.' : ''}
+          </p>
+        </div>
+      )}
+    </Drawer>
+  )
+}

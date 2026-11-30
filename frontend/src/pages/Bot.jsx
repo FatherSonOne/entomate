@@ -11,6 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { SkeletonRows } from '../components/PageSkeleton'
+import BotReceipt from '../components/bot/BotReceipt'
 import { Link, useNavigate } from 'react-router-dom'
 import { useOrgSafe } from '../contexts/OrgContext'
 import { botsApi } from '../services/api'
@@ -44,6 +45,7 @@ export default function Bot() {
   const [sessions, setSessions] = useState(null)
   const [error, setError] = useState(null)
   const [stopping, setStopping] = useState(false)
+  const [receiptFor, setReceiptFor] = useState(null)
   const [stopError, setStopError] = useState(null)
 
   const load = useCallback(async () => {
@@ -155,6 +157,11 @@ export default function Bot() {
                         {open ? <Link to={`/meetings/${s.meetingId}`}>{runTitle(s)}</Link> : <span>{runTitle(s)}</span>}
                         <Signal tone={ps.tone}>{isDebriefDelayed(s) ? 'Minutes delayed' : ps.word}</Signal>
                         {s.phase === 'failed' && s.failure && <span className="bs-bot-run-why">{s.failure}</span>}
+                        {s.phase !== 'scheduled' && (
+                          <button type="button" className="bs-bot-run-receipt" onClick={() => setReceiptFor(s.sessionId)}>
+                            {s.phase === 'failed' || s.phase === 'stopped' ? 'What happened? See the receipt' : 'Receipt'}
+                          </button>
+                        )}
                       </span>
                     </li>
                   )
@@ -164,6 +171,7 @@ export default function Bot() {
           </Cell>
         </Grid>
       )}
+      <BotReceipt sessionId={receiptFor} onClose={() => setReceiptFor(null)} />
     </div>
   )
 }
