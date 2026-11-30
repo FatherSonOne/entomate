@@ -212,7 +212,28 @@ describe('runForUser', () => {
     mockGetEvent.mockResolvedValueOnce(event({ status: 'cancelled' }));
 
     expect(await aj.runForUser(selected, now)).toMatchObject({ scheduled: 0, withdrawn: 1 });
-    expect(mockStop).toHaveBeenCalledWith('selected-bot', 'calendar_changed');
+    expect(mockStop).toHaveBeenCalledWith('selected-bot', 'calendar_event_cancelled');
+  });
+
+  test('pulls a bot already in the lobby when you decline the meeting', async () => {
+    const declined = event({ attendees: [{ email: 'me@acme.com', self: true, responseStatus: 'declined' }, { email: 'ana@client.com' }] });
+    mockGetEvents.mockResolvedValue([declined]);
+    mockTables.bot_sessions = [{ id: 'lobby-bot', org_id: 'o1', consent_acknowledged_by: 'u1',
+      calendar_event_key: aj.eventKey(declined), status: 'joining', recall_bot_id: 'r-1', join_at: inMin(30) }];
+    expect(await aj.runForUser(row, now)).toMatchObject({ scheduled: 0, withdrawn: 1 });
+    expect(mockStop).toHaveBeenCalledWith('lobby-bot', 'calendar_event_declined');
+    expect(mockLaunch).not.toHaveBeenCalled();
+  });
+
+  test('pulls a waiting bot whose meeting was deleted, but never one in the call', async () => {
+    mockGetEvents.mockResolvedValue([event({ id: 'other' })]);
+    mockTables.bot_sessions = [
+      { id: 'waiting', org_id: 'o1', consent_acknowledged_by: 'u1', calendar_event_key: aj.eventKey(event()), status: 'joining', recall_bot_id: 'r-1', join_at: inMin(30) },
+      { id: 'in-call', org_id: 'o1', consent_acknowledged_by: 'u1', calendar_event_key: aj.eventKey(event({ id: 'ev9' })), status: 'in_call', recall_bot_id: 'r-2', join_at: inMin(30) },
+    ];
+    await aj.runForUser(row, now);
+    expect(mockStop).toHaveBeenCalledWith('waiting', 'calendar_event_cancelled');
+    expect(mockStop).not.toHaveBeenCalledWith('in-call', expect.anything());
   });
 
   test('does not schedule the same event twice', async () => {

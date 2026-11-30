@@ -398,6 +398,13 @@ async function userIdentity(userId) {
  * Schedule bots for one user's upcoming events and withdraw stale ones.
  * @returns {Promise<{ scheduled: number, withdrawn: number, skipped: number, errors: number }>}
  */
+/** Why a scheduled bot's meeting no longer wants it, or null. */
+function droppedReason(event, removedBooking) {
+  if (removedBooking || event?.status === 'cancelled') return 'calendar_event_cancelled';
+  if (event?.attendees?.some((a) => a.self && a.responseStatus === 'declined')) return 'calendar_event_declined';
+  return null;
+}
+
 async function runForUser(row, now = new Date()) {
   const userId = row.user_id;
   const settings = normalizeSettings(row.calendar_json?.auto_join, now);
@@ -482,9 +489,27 @@ async function runForUser(row, now = new Date()) {
 
   // Keep an imminent bot at its booked time. Recall may already be dispatching it.
   const canSchedule = (at) => at.getTime() > now.getTime() + RECALL_SCHEDULE_NOTICE_MS;
+  const byKey = new Map(events.map((e) => [eventKey(e), e]));
   for (const s of existing || []) {
     const id = eventIdOf(s.calendar_event_key);
     const explicit = Object.hasOwn(settings.bookings, id) ? settings.bookings[id] : null;
+    // The meeting was cancelled, deleted or declined: pull the bot even if it is already
+    // on its way or waiting in the lobby (never once it is in the call).
+    // A deleted event drops out of the listing (no showDeleted); one that moved keeps its id.
+    const deleted = s.status === 'joining' && events.length > 0 && !events.some((e) => e.id === id);
+    const dropped = deleted ? 'calendar_event_cancelled' : droppedReason(byKey.get(s.calendar_event_key), removed.has(id));
+    if (dropped && ['pending', 'launching', 'joining'].includes(s.status)) {
+      try {
+        if (!(await stillCurrent())) return out;
+        await orchestrator().stopBotSession(s.id, dropped);
+        have.delete(s.calendar_event_key);
+        out.withdrawn += 1;
+      } catch (err) {
+        out.errors += 1;
+        log.warn('[AutoJoin] could not withdraw the bot for a dropped meeting', { sessionId: s.id, error: err.message });
+      }
+      continue;
+    }
     const cancel = explicit?.decision === 'cancel';
     if ((!LIVE_STATUSES.includes(s.status) && !(cancel && s.status === 'joining')) || !s.join_at) continue;
     const oldTime = new Date(s.join_at);
@@ -617,7 +642,8 @@ async function recordHealth(userId, missed, now, me) {
   }, { client: db() });
   if (!saved) return null;
   if (fresh.length && me?.email) {
-    for (const m of fresh) {
+    // A bot that was sent and failed gets its own email, with the receipt (services/botAlerts.js).
+    for (const m of fresh.filter((x) => x.reason !== 'failed')) {
       await notifyMissed(me.email, m).catch((err) => log.warn('[AutoJoin] missed-bot email failed', { userId, error: err.message }));
     }
   }
@@ -782,6 +808,9 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
 /** Reconcile recurring rules and one-off bookings, including pending cancellations. */
 async function runAutoJoin(now = new Date()) {
   if (!db()) return { users: 0, skipped: 'no_database' };
+  // Every bot, calendar or not: email the sender when it has waited in a lobby for 5 minutes.
+  await require('./botAlerts').sendLobbyAlerts(now)
+    .catch((err) => log.warn('[AutoJoin] lobby alerts failed', { error: err.message }));
   if (!calendar().isConfigured() || !process.env.RECALL_API_KEY) {
     return { users: 0, skipped: 'not_configured' };
   }
@@ -834,6 +863,7 @@ function stop() {
 module.exports = {
   LOOKAHEAD_MS,
   MAX_LEAD_MINUTES,
+  droppedReason,
   validLeadMinutes,
   SettingsError,
   nextSettings,

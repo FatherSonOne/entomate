@@ -97,6 +97,7 @@ jest.mock('../utils/log', () => ({
 
 // Ensure required env vars exist before the module loads
 process.env.RECALL_API_KEY = 'test-key';
+process.env.BOT_LAUNCH_RETRY_DELAY_MS = '0';
 
 const orchestrator = require('../services/botOrchestrator');
 const {
@@ -761,5 +762,52 @@ describe('receipt log', () => {
       p_session: 's-1',
       p_event: expect.objectContaining({ event: 'in_waiting_room', at: '2026-11-30T14:00:45Z', receivedAt: expect.any(String) })
     });
+  });
+});
+
+describe('launch retry', () => {
+  const { isTemporaryRecallError } = orchestrator._internal;
+  let originalFetch;
+  const env = { ...process.env };
+  const okRes = (json) => ({ ok: true, status: 201, headers: new Map([['content-type', 'application/json']]), json: () => Promise.resolve(json), text: () => Promise.resolve('') });
+  const errRes = (status) => ({ ok: false, status, headers: new Map(), json: () => Promise.resolve({}), text: () => Promise.resolve('busy') });
+  const recallPosts = () => global.fetch.mock.calls.filter(([url]) => /\/bot$/.test(url));
+
+  beforeEach(() => {
+    mockSupabase.__reset();
+    mockSupabase.rpc.mockResolvedValue({ data: null, error: null });
+    originalFetch = global.fetch;
+    process.env.RECALL_API_KEY = 'test-key';
+  });
+  afterEach(() => {
+    global.fetch = originalFetch;
+    process.env = { ...env };
+  });
+
+  test('only "not now" answers count as temporary', () => {
+    expect(isTemporaryRecallError(new Error('Recall API 507 @ /bot: no capacity'))).toBe(true);
+    expect(isTemporaryRecallError(new Error('Recall API 429 @ /bot: slow down'))).toBe(true);
+    expect(isTemporaryRecallError(new Error('Recall API 500 @ /bot: oops'))).toBe(false);
+    expect(isTemporaryRecallError(new Error('Recall API 400 @ /bot: bad'))).toBe(false);
+    expect(isTemporaryRecallError(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }))).toBe(true);
+    expect(isTemporaryRecallError(new Error('fetch failed'))).toBe(false);
+  });
+
+  test('a 507 is tried once more and the second try launches the bot', async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(errRes(507))
+      .mockResolvedValue(okRes({ id: 'recall-2' }));
+    const r = await orchestrator.launchBotSession({ workspaceId: 'org-1', meetingId: 'm-1', meetingUrl: 'https://meet.google.com/abc-defg-hij', platform: 'meet' });
+    expect(recallPosts()).toHaveLength(2);
+    expect(r.recallBotId || r.sessionId).toBeTruthy();
+    expect(mockSupabase.rpc).toHaveBeenCalledWith('append_bot_session_event', expect.objectContaining({
+      p_event: expect.objectContaining({ event: 'launch_retry' })
+    }));
+  });
+
+  test('a second temporary failure fails the launch', async () => {
+    global.fetch = jest.fn().mockResolvedValue(errRes(503));
+    await expect(orchestrator.launchBotSession({ workspaceId: 'org-1', meetingId: 'm-1', meetingUrl: 'https://meet.google.com/abc-defg-hij', platform: 'meet' })).rejects.toThrow(/503/);
+    expect(recallPosts()).toHaveLength(2);
   });
 });

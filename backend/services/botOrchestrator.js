@@ -37,6 +37,21 @@ const WAITING_ROOM_TIMEOUT_S = 40 * 60;
 // A bot already sent to a meeting blocks a second one for the same link.
 const ACTIVE_BOT_STATUSES = ['pending', 'launching', 'joining', 'in_call'];
 
+const LAUNCH_RETRY_DELAY_MS = process.env.BOT_LAUNCH_RETRY_DELAY_MS != null ? Number(process.env.BOT_LAUNCH_RETRY_DELAY_MS) : 5000;
+
+/**
+ * Recall said "not now" (429 rate limit, 502/503 down, 507 no bots free), or the
+ * request never reached it. Errors where Recall might already have made the bot
+ * (500, 504, a dropped connection) are not retried, so a retry never sends two bots.
+ */
+function isTemporaryRecallError(err) {
+  const m = String(err?.message || '');
+  const status = Number((m.match(/Recall API (\d{3})/) || [])[1]);
+  if (status) return [429, 502, 503, 507].includes(status);
+  const code = err?.cause?.code || err?.code || '';
+  return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(code) || /ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(m);
+}
+
 /** Same meeting link, ignoring case, query string and trailing slash. */
 function sameMeetingUrl(a, b) {
   const norm = (u) => String(u || '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
@@ -383,6 +398,7 @@ async function launchBotSession(p) {
     // 400 that names one of them drops it and tries again: the multilingual
     // transcript language (falls back to English, the old proven setting) and
     // live captions.
+    let retriedTemporary = false;
     for (let attempt = 0; ; attempt++) {
       try {
         checkReservationTime();
@@ -392,6 +408,15 @@ async function launchBotSession(p) {
         });
         break;
       } catch (err) {
+        // A temporary refusal (Recall busy or down, rate limit, network) gets one more
+        // try a few seconds later before the launch counts as failed.
+        if (!retriedTemporary && isTemporaryRecallError(err)) {
+          retriedTemporary = true;
+          log.warn('Recall launch failed for a temporary reason; trying once more', { sessionId, error: err.message });
+          await logBotEvent(sessionId, { event: 'launch_retry', message: String(err.message).slice(0, 300) });
+          await new Promise((resolve) => setTimeout(resolve, LAUNCH_RETRY_DELAY_MS));
+          continue;
+        }
         if (attempt >= 2 || !/\b400\b/.test(err.message)) throw err;
         const deepgram = recallPayload.recording_config.transcript.provider.deepgram_streaming;
         if (deepgram.language !== 'en' && /language|multi/i.test(err.message)) {
@@ -416,6 +441,11 @@ async function launchBotSession(p) {
       .eq('id', sessionId);
     log.error('Recall bot launch failed', { sessionId, error: err.message });
     await logBotEvent(sessionId, { event: 'launch_failed', message: String(err.message).slice(0, 300) });
+    // A calendar bot fails with nobody watching; a bot sent by hand shows its error on screen.
+    if (calendarEventKey) {
+      require('./botAlerts').sendFailureAlert(sessionId)
+        .catch((alertErr) => log.warn('Bot failure email failed', { sessionId, error: alertErr.message }));
+    }
     throw err;
   }
 
@@ -1080,6 +1110,12 @@ async function handleRecallWebhook(payload) {
     backupTakesOver(sessionId);
   }
 
+  // Tell the person who sent it, with the receipt: they are likely in the call, not in Entomate.
+  if (['failed', 'timeout'].includes(statusUpdate.status)) {
+    require('./botAlerts').sendFailureAlert(sessionId)
+      .catch((err) => log.warn('Bot failure email failed', { sessionId, error: err.message }));
+  }
+
   return { ok: true, sessionId };
 }
 
@@ -1148,6 +1184,7 @@ module.exports = {
   recordAttendeeOptOut,
   logBotEvent,
   _internal: {
+    isTemporaryRecallError,
     findActiveBotForUrl,
     sameMeetingUrl,
     mapRecallStatus,
