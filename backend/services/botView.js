@@ -118,6 +118,8 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
     // From Recall's in_call_recording / in_call_not_recording; null until Recall says.
     recording: typeof session.live_state?.recording === 'boolean' ? session.live_state.recording : null,
     captionsOn: typeof session.live_state?.captions === 'boolean' ? session.live_state.captions : null,
+    // Recall said the bot is in the meeting's lobby and nobody has admitted it yet.
+    lobbySince: phase === 'joining' && session.live_state?.lobbyAt ? session.live_state.lobbyAt : null,
     failure: phase === 'failed' ? friendlyFailure(session.failure_reason) : null,
     meetingReady: Boolean(meeting),
     marks: (Array.isArray(session.marks) ? session.marks : []).map((m) => ({
@@ -139,7 +141,8 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
 function friendlyFailure(reason) {
   const r = String(reason || '').toLowerCase();
   if (!r) return 'The bot could not finish this meeting.';
-  if (r.includes('waiting_room') || r.includes('waiting room')) return 'Nobody let the bot in from the waiting room.';
+  if (r.includes('kicked') && r.includes('waiting_room')) return 'The host removed the bot from the lobby.';
+  if (r.includes('waiting_room') || r.includes('waiting room')) return 'Nobody admitted the bot from the lobby within 40 minutes.';
   if (r.includes('denied') || r.includes('rejected')) return 'The host did not let the bot in.';
   if (r.includes('invalid') && r.includes('url')) return 'The meeting link did not work.';
   if (r.includes('meeting_not_found') || r.includes('not found') || r.includes('ended')) return 'The meeting had ended or the link expired.';

@@ -178,7 +178,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
     }
   }
 
-  const sig = phaseSignal(view.phase)
+  const sig = phaseSignal(view.phase, Boolean(view.lobbySince))
   const meta = (
     <>
       <Signal tone={sig.tone}>{sig.word}</Signal>

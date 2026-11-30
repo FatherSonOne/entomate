@@ -92,7 +92,7 @@ export default function Bot() {
     }
   }
 
-  const sig = live ? phaseSignal(live.phase) : null
+  const sig = live ? phaseSignal(live.phase, Boolean(live.lobbySince)) : null
   const meta = (
     <>
       <b>Tools</b> / Bot · {live ? sig.word.toLowerCase() : 'ready'}
@@ -146,7 +146,7 @@ export default function Bot() {
             ) : (
               <ul className="bs-bot-runs">
                 {past.map((s) => {
-                  const ps = phaseSignal(s.phase)
+                  const ps = phaseSignal(s.phase, Boolean(s.lobbySince))
                   const open = s.phase === 'ready' || s.phase === 'processing' || isActive(s.phase)
                   return (
                     <li key={s.sessionId}>

@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Display, Key, Led } from '../bench'
-import { PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
+import { BOT_DISPLAY_NAME, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now())
@@ -27,6 +27,7 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digi
  */
 export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null, captions = null, paused = false, compact = false, footer = null }) {
   const live = view.phase === 'live'
+  const inLobby = view.phase === 'joining' && Boolean(view.lobbySince)
   const now = useNow(live)
   // Paused by you, or in the call without recording (e.g. a Zoom host has not allowed it):
   // never REC unless Recall says it is recording.
@@ -37,7 +38,9 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
       : <><Led tone="brand" className="bs-bot-rec" /> REC</>
     : view.phase === 'scheduled'
       ? <><Led tone="off" /> Joins at {clock(view.joinAt)}</>
-      : <><Led tone="ai" /> Joining</>
+      : inLobby
+        ? <><Led tone="brand" /> Waiting to be admitted</>
+        : <><Led tone="ai" /> Joining</>
   const elapsed = live ? elapsedMs(view, now) : 0
   const quiet = live && captions
     ? quietWarning({ startedAt: view.startedAt, lastLineAt: captions.lastLineAt ?? null, watchingSince: captions.watchingSince ?? null, captionsOn: captions.captionsOn ?? view.captionsOn ?? null, paused }, now)
@@ -51,6 +54,11 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
       <div className={`bs-bot-clock${live && !paused ? '' : ' is-idle'}`} role="timer" aria-label={live ? `In the call for ${formatElapsed(elapsed)}` : 'Not recording yet'}>
         {formatElapsed(elapsed)}
       </div>
+      {inLobby && (
+        <p className="bs-bot-disp-note bs-bot-err" role="alert">
+          The bot is in the lobby since {clock(view.lobbySince)}. Ask the host to click Admit for “{BOT_DISPLAY_NAME}”. It waits up to 40 minutes.
+        </p>
+      )}
       {live && !paused && quiet && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">{quiet}</p>
       )}
@@ -62,7 +70,9 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
             ? paused && !byYou ? NOT_RECORDING : 'The bot is in the call and recording. Minutes write themselves when it leaves.'
             : view.phase === 'scheduled'
               ? 'Your calendar sent this bot. It joins on its own.'
-              : 'The bot is asking to join. Let it in from the waiting room if your meeting has one.'}
+              : inLobby
+                ? 'Sending another bot will not help: it would wait in the same lobby.'
+                : `The bot is asking to join as “${BOT_DISPLAY_NAME}”. Let it in from the waiting room if your meeting has one.`}
         </p>
       )}
       {canControl && (

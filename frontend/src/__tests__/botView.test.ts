@@ -69,3 +69,11 @@ describe('botView', () => {
     expect(readSeen(storage)).toEqual([])
   })
 })
+
+describe('lobby signal', () => {
+  test('says the bot is waiting to be admitted while it sits in the lobby', () => {
+    expect(phaseSignal('joining', true).word).toBe('Waiting to be admitted')
+    expect(phaseSignal('joining').word).toBe('Joining')
+    expect(phaseSignal('live', true).word).toBe('Recording')
+  })
+})

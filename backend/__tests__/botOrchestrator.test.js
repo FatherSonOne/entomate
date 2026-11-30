@@ -52,6 +52,7 @@ function makeSupabaseMock() {
     lt:     jest.fn(() => chain),
     or:     jest.fn(() => chain),
     not:    jest.fn(() => chain),
+    in:     jest.fn(() => chain),
     order:  jest.fn(() => chain),
     limit:  jest.fn(() => chain),
 
@@ -671,5 +672,78 @@ describe('launchBotSession — bot-hour limit', () => {
     const res = await launch();
     expect(res.recallBotId).toBe('recall-h');
     expect(log.warn).toHaveBeenCalledWith('Bot-hour check failed; launching anyway', expect.objectContaining({ orgId: 'org-1' }));
+  });
+});
+
+describe('one bot per meeting, and the lobby', () => {
+  let originalFetch;
+  const env = { ...process.env };
+  const ok = (json) => ({ ok: true, status: 201, headers: new Map([['content-type', 'application/json']]), json: () => Promise.resolve(json), text: () => Promise.resolve('') });
+  const URL = 'https://meet.google.com/muq-kikm-oop';
+  const launch = (extra = {}) => orchestrator.launchBotSession({
+    workspaceId: 'org-1', meetingId: 'm-1', meetingUrl: URL, platform: 'meet', ...extra
+  });
+  const recallPosts = () => global.fetch.mock.calls.filter(([url]) => /\/bot$/.test(url));
+
+  beforeEach(() => {
+    mockSupabase.__reset();
+    mockSupabase.rpc.mockResolvedValue({ data: null, error: null });
+    originalFetch = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(ok({ id: 'recall-x' }));
+    process.env.RECALL_API_KEY = 'test-key';
+  });
+  afterEach(() => {
+    global.fetch = originalFetch;
+    process.env = { ...env };
+  });
+
+  test('a bot waiting for the same link blocks a second one, before any Recall call', async () => {
+    mockSupabase.__queueTerminal({
+      data: [{ id: 's-1', status: 'joining', meeting_url: `${URL}?authuser=0`, join_at: null, created_at: new Date(Date.now() - 5 * 60_000).toISOString() }],
+      error: null
+    });
+    const err = await launch().catch((e) => e);
+    expect(err.code).toBe('bot_already_sent');
+    expect(err.sessionId).toBe('s-1');
+    expect(recallPosts()).toHaveLength(0);
+  });
+
+  test('a calendar bot due now blocks a manual one; an old or other-link bot does not', async () => {
+    const { findActiveBotForUrl } = orchestrator._internal;
+    const now = Date.parse('2026-11-30T14:00:30Z');
+    mockSupabase.__queueTerminal({ data: [{ id: 'cal', status: 'joining', meeting_url: URL, join_at: '2026-11-30T14:00:00Z', created_at: '2026-11-30T02:05:00Z' }], error: null });
+    expect((await findActiveBotForUrl('org-1', URL, now))?.id).toBe('cal');
+    mockSupabase.__queueTerminal({ data: [
+      { id: 'old', status: 'joining', meeting_url: URL, join_at: null, created_at: '2026-11-30T09:00:00Z' },
+      { id: 'other', status: 'joining', meeting_url: 'https://meet.google.com/aaa-bbbb-ccc', join_at: null, created_at: '2026-11-30T14:00:00Z' }
+    ], error: null });
+    expect(await findActiveBotForUrl('org-1', URL, now)).toBeNull();
+  });
+
+  test('asks Recall to wait 40 minutes in the lobby, under the Meet Mate name', async () => {
+    await launch();
+    const body = JSON.parse(recallPosts()[0][1].body);
+    expect(body.automatic_leave).toEqual({ waiting_room_timeout: 2400 });
+    expect(body.bot_name).toBe('Meet Mate');
+  });
+
+  test('bot.in_waiting_room saves when the bot reached the lobby', async () => {
+    mockSupabase.__queueTerminal({ data: { id: 's-1' }, error: null }); // session lookup
+    await orchestrator.handleRecallWebhook({ event: 'bot.in_waiting_room', data: { bot: { id: 'r-1', metadata: { session_id: 's-1' } } } });
+    const saved = mockSupabase.update.mock.calls.map(([u]) => u).find((u) => u.live_state);
+    expect(saved.live_state.lobbyAt).toEqual(expect.any(String));
+  });
+
+  test('leaving the lobby unadmitted is a failure, not a completed call', async () => {
+    mockSupabase.__queueTerminal({ data: { id: 's-1' }, error: null });
+    await orchestrator.handleRecallWebhook({
+      event: 'bot.call_ended',
+      data: { data: { code: 'call_ended', sub_code: 'timeout_exceeded_waiting_room' }, bot: { id: 'r-1', metadata: { session_id: 's-1' } } }
+    }).catch(() => {}); // the backup hand-off needs modules this suite does not load
+    const updates = mockSupabase.update.mock.calls.map(([u]) => u);
+    expect(updates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'failed' }),
+      expect.objectContaining({ failure_reason: 'timeout_exceeded_waiting_room' })
+    ]));
   });
 });

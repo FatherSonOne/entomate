@@ -42,6 +42,8 @@ export interface BotSessionView {
   recording?: boolean | null
   /** Live captions were set up for this bot at launch; null for bots sent before this was saved. */
   captionsOn?: boolean | null
+  /** When Recall said the bot reached the lobby and is waiting to be admitted; null otherwise. */
+  lobbySince?: string | null
   failure: string | null
   meetingReady: boolean
   marks: BotMark[]
@@ -72,10 +74,10 @@ export const PLATFORM_LABEL: Record<BotSessionView['platform'], string> = {
 }
 
 /** LED tone + word for a phase (live = phosphor, scheduled = off, done = mint). */
-export function phaseSignal(phase: BotPhase): { tone: SignalTone; word: string } {
+export function phaseSignal(phase: BotPhase, inLobby = false): { tone: SignalTone; word: string } {
   switch (phase) {
     case 'live': return { tone: 'live', word: 'Recording' }
-    case 'joining': return { tone: 'ai', word: 'Joining' }
+    case 'joining': return inLobby ? { tone: 'brand', word: 'Waiting to be admitted' } : { tone: 'ai', word: 'Joining' }
     case 'scheduled': return { tone: 'off', word: 'Scheduled' }
     case 'processing': return { tone: 'ai', word: 'Writing minutes' }
     case 'ready': return { tone: 'mint', word: 'Debrief ready' }
@@ -83,6 +85,9 @@ export function phaseSignal(phase: BotPhase): { tone: SignalTone; word: string }
     case 'stopped': return { tone: 'off', word: 'Stopped' }
   }
 }
+
+/** The name the bot uses in the meeting, so the host knows whom to admit. */
+export const BOT_DISPLAY_NAME = 'Meet Mate'
 
 export const isActive = (phase: BotPhase): boolean => phase === 'live' || phase === 'joining'
 

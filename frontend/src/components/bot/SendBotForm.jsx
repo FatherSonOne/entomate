@@ -61,6 +61,7 @@ const CONSENT = {
 function launchError(err) {
   const msg = String(err?.response?.data?.message || err?.message || '')
   if (err?.response?.data?.error === 'bot_hours_exhausted') return msg
+  if (err?.response?.data?.error === 'bot_already_sent') return msg
   if (err?.response?.data?.error === 'invalid_intelligence_profile') return 'That intelligence profile is unavailable. Choose another or use General.'
   if (/consent/i.test(msg)) return 'Tick the consent line first.'
   if (/403|forbidden|insufficient role/i.test(msg)) return 'Only owners and admins can send the bot.'

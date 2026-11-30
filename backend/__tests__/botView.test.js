@@ -75,7 +75,7 @@ describe('buildBotView', () => {
 
   test('a failure is explained in plain words', () => {
     const v = buildBotView({ session: { ...base, status: 'failed', failure_reason: 'bot_kicked_from_waiting_room' }, now: NOW });
-    expect(v.failure).toBe('Nobody let the bot in from the waiting room.');
+    expect(v.failure).toBe('The host removed the bot from the lobby.');
     expect(friendlyFailure('recall_launch_failed: Recall API 400')).toMatch(/could not be started/);
     expect(friendlyFailure(null)).toMatch(/could not finish/);
   });

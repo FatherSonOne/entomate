@@ -31,6 +31,35 @@ const consentEmail = require('./consentEmailService');
 
 const RECALL_API_BASE = process.env.RECALL_API_BASE || 'https://us-west-2.recall.ai/api/v1';
 const DEFAULT_BOT_NAME = 'Meet Mate';
+// How long a bot waits in a meeting's lobby before giving up. Recall's default
+// is 20 minutes, which ran out before a host noticed the request (2026-11-30).
+const WAITING_ROOM_TIMEOUT_S = 40 * 60;
+// A bot already sent to a meeting blocks a second one for the same link.
+const ACTIVE_BOT_STATUSES = ['pending', 'launching', 'joining', 'in_call'];
+
+/** Same meeting link, ignoring case, query string and trailing slash. */
+function sameMeetingUrl(a, b) {
+  const norm = (u) => String(u || '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+  return Boolean(norm(a)) && norm(a) === norm(b);
+}
+
+/**
+ * A bot already on its way to (or in) this meeting, or null. Calendar bots count
+ * from 15 minutes before their join time; any bot older than 3 hours is ignored.
+ */
+async function findActiveBotForUrl(workspaceId, meetingUrl, now = Date.now()) {
+  const { data, error } = await db()
+    .from('bot_sessions')
+    .select('id, status, meeting_url, join_at, created_at')
+    .eq('org_id', workspaceId)
+    .in('status', ACTIVE_BOT_STATUSES);
+  if (error) throw error;
+  return (data || []).find((s) => {
+    if (!sameMeetingUrl(s.meeting_url, meetingUrl)) return false;
+    const at = new Date(s.join_at || s.created_at).getTime();
+    return at <= now + 15 * 60_000 && at >= now - 3 * 60 * 60_000;
+  }) || null;
+}
 // Deepgram Nova-3 language for bot transcripts. 'multi' follows the speakers
 // across English, Spanish, French, German, Hindi, Russian, Portuguese, Japanese,
 // Italian and Dutch, including switches mid-call (surface audit 2026-11-22, gap 2).
@@ -247,6 +276,20 @@ async function launchBotSession(p) {
 
   await assertBotHoursLeft(workspaceId);
 
+  // One bot per meeting: a resend while the first one waits in the lobby only
+  // adds a second knock the host has to deal with.
+  if (!requireScheduled && !(joinAt && Date.parse(joinAt) > Date.now() + 15 * 60_000)) {
+    const existing = await findActiveBotForUrl(workspaceId, meetingUrl);
+    if (existing) {
+      const err = new Error(existing.status === 'in_call'
+        ? 'A bot is already in this meeting.'
+        : 'A bot is already on its way to this meeting. If it is waiting in the lobby, ask the host to admit it, or stop it before sending another.');
+      err.code = 'bot_already_sent';
+      err.sessionId = existing.id;
+      throw err;
+    }
+  }
+
   const sessionId = crypto.randomUUID();
   const announcementMessage = await resolveAnnouncementMessage(
     workspaceId, consentAcknowledgedByName || null
@@ -278,6 +321,7 @@ async function launchBotSession(p) {
   const recallPayload = {
     meeting_url: meetingUrl,
     bot_name: botName || DEFAULT_BOT_NAME,
+    automatic_leave: { waiting_room_timeout: WAITING_ROOM_TIMEOUT_S },
     // Recall needs more than ten minutes to reserve a bot. Pass a future
     // target when possible; a target at or near now uses its ad hoc pool.
     ...(joinAt && new Date(joinAt).getTime() > Date.now() + 60 * 1000 ? { join_at: joinAt } : {}),
@@ -953,6 +997,20 @@ async function handleRecallWebhook(payload) {
       .catch((err) => log.warn('Could not save the bot recording state', { sessionId, error: err.message }));
   }
 
+  // Waiting in the lobby: the live views say "Waiting to be admitted" instead of "Joining".
+  if (event === 'bot.in_waiting_room') {
+    await saveLiveState(sessionId, { lobbyAt: new Date().toISOString() })
+      .catch((err) => log.warn('Could not save the lobby state', { sessionId, error: err.message }));
+  }
+
+  // Left the lobby without being admitted (timed out, or denied): that is a failure the
+  // person needs to see, not a "completed" call with nothing in it.
+  const subCode = String(data?.data?.sub_code || data?.status?.sub_code || '');
+  if (/waiting_room|denied|rejected/i.test(subCode) && ['completed', 'timeout'].includes(statusUpdate.status)) {
+    statusUpdate.status = 'failed';
+    update.failure_reason = subCode.slice(0, 500);
+  }
+
   if (event === 'bot.fatal' && data?.fatal_reason) {
     update.failure_reason = String(data.fatal_reason).slice(0, 500);
   }
@@ -1058,6 +1116,8 @@ module.exports = {
   resolveAttendeeFromToken,
   recordAttendeeOptOut,
   _internal: {
+    findActiveBotForUrl,
+    sameMeetingUrl,
     mapRecallStatus,
     mapRecallEvent,
     realtimeUrl,
