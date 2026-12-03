@@ -221,12 +221,19 @@ router.post('/:sessionId/marks', authenticate, authorizeOrgRole(ADMIN_ROLES, org
  * The acknowledgment (user_id + timestamp) is recorded on the
  * bot_sessions row for audit. See [docs/runbooks/BOT_OPS.md] for context.
  */
-router.post('/launch', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody), async (req, res) => {
+router.post(['/launch', '/schedule'], authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody), async (req, res) => {
   try {
     const {
       workspaceId, meetingId, meetingUrl, platform, botName,
-      consentAcknowledged, participantEmails, intelligenceProfileId
+      consentAcknowledged, participantEmails, intelligenceProfileId, joinAt
     } = req.body || {};
+    const scheduled = /^\/schedule\/?$/i.test(req.path) || joinAt !== undefined;
+    if (scheduled) {
+      const arrival = typeof joinAt === 'string' ? Date.parse(joinAt) : NaN;
+      if (!(arrival > Date.now() + 10 * 60_000) || new Date(arrival).toISOString() !== joinAt) {
+        return res.status(400).json({ error: 'invalid_join_time', message: 'Choose a bot arrival more than 10 minutes from now.' });
+      }
+    }
     if (consentAcknowledged !== true) {
       return res.status(400).json({
         error: 'consent_required',
@@ -241,6 +248,7 @@ router.post('/launch', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody),
     const result = await orchestrator.launchBotSession({
       workspaceId, meetingId, meetingUrl, platform, botName,
       consentAcknowledgedBy: req.user.id,
+      ...(scheduled ? { joinAt, requireScheduled: true } : {}),
       consentAcknowledgedByName: organizerName,
       consentAcknowledgedByEmail: req.user.email || null,
       participantEmails: Array.isArray(participantEmails) ? participantEmails : [],

@@ -1135,6 +1135,7 @@ export const botsApi = {
   // meetingUrl, platform, consentAcknowledged: true. Optional botName +
   // participantEmails. See backend/routes/bots.js + BOT_OPS.md.
   launch: (data) => api.post('/admin/bots/launch', data),
+  schedule: (data) => api.post('/admin/bots/schedule', data),
 
   // List active sessions for a workspace.
   list: (workspaceId) => api.get('/admin/bots', { params: { workspaceId } }),

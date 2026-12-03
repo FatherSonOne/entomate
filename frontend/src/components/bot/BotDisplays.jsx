@@ -18,7 +18,6 @@ function useNow(active) {
   return now
 }
 
-const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
  * REC + timer and live captions while live; "Joining" or "Joins at 15:00"
@@ -37,7 +36,7 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
       ? <><Led tone="ai" /> {byYou ? 'Paused' : 'Not recording'}</>
       : <><Led tone="brand" className="bs-bot-rec" /> REC</>
     : view.phase === 'scheduled'
-      ? <><Led tone="off" /> Joins at {clock(view.joinAt)}</>
+      ? <><Led tone="off" /> Scheduled for {new Date(view.joinAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}</>
       : inLobby
         ? <><Led tone="brand" /> Waiting to be admitted</>
         : <><Led tone="ai" /> Joining</>
@@ -69,7 +68,7 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
           {live
             ? paused && !byYou ? NOT_RECORDING : 'The bot is in the call and recording. Minutes write themselves when it leaves.'
             : view.phase === 'scheduled'
-              ? 'Your calendar sent this bot. It joins on its own.'
+              ? 'The bot will join automatically at the scheduled time.'
               : inLobby
                 ? 'Sending another bot will not help: it would wait in the same lobby.'
                 : `The bot is asking to join as “${BOT_DISPLAY_NAME}”. Let it in from the waiting room if your meeting has one.`}

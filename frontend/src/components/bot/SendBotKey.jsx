@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import { Drawer, Key, useMediaQuery, PHONE_QUERY } from '../bench'
 import SendBotForm from './SendBotForm'
 
-export default function SendBotKey({ size, onDisplay, variant, children = 'Send a bot' }) {
+export default function SendBotKey({ size, onDisplay, variant, children = 'Send or schedule bot' }) {
   const navigate = useNavigate()
   const isPhone = useMediaQuery(PHONE_QUERY)
   const [open, setOpen] = useState(false)
@@ -17,7 +17,7 @@ export default function SendBotKey({ size, onDisplay, variant, children = 'Send 
     <>
       <Key size={size} variant={variant} onDisplay={onDisplay} onClick={() => (isPhone ? setOpen(true) : navigate('/bot'))}>{children}</Key>
       {isPhone && (
-        <Drawer open={open} onClose={() => setOpen(false)} label="Send the bot" hideEscHint>
+        <Drawer open={open} onClose={() => setOpen(false)} label="Send or schedule bot" hideEscHint>
           <SendBotForm onLaunched={({ meetingId }) => { setOpen(false); navigate(`/meetings/${meetingId}`) }} />
         </Drawer>
       )}

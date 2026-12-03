@@ -159,6 +159,20 @@ describe('POST /api/admin/bots/launch — consent gate', () => {
     });
   });
 
+  test('schedule requires a valid reservation and never falls back to immediate launch', async () => {
+    const { launchBotSession } = require('../services/botOrchestrator');
+    launchBotSession.mockClear();
+    const schedule = joinAt => request(app).post('/api/admin/bots/schedule')
+      .send({ ...VALID_BODY, consentAcknowledged: true, joinAt });
+    for (const invalid of [undefined, null, 'invalid', new Date(Date.now() + 60_000).toISOString()]) {
+      expect((await schedule(invalid)).status).toBe(400);
+    }
+    expect(launchBotSession).not.toHaveBeenCalled();
+    const joinAt = new Date(Date.now() + 3600_000).toISOString();
+    expect((await schedule(joinAt)).status).toBe(201);
+    expect(launchBotSession).toHaveBeenCalledWith(expect.objectContaining({ joinAt, requireScheduled: true }));
+  });
+
   test('participantEmails array threads through to orchestrator', async () => {
     const orchestrator = require('../services/botOrchestrator');
     orchestrator.launchBotSession.mockClear();

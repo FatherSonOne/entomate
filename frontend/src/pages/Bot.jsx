@@ -75,8 +75,8 @@ export default function Bot() {
     return () => window.clearInterval(t)
   }, [hasActive, load])
 
-  const onLaunched = ({ meetingId }) => {
-    if (isPhone) navigate(`/meetings/${meetingId}`)
+  const onLaunched = ({ meetingId, scheduled }) => {
+    if (isPhone || scheduled || live) navigate(`/meetings/${meetingId}`)
     else load()
   }
 
@@ -116,7 +116,7 @@ export default function Bot() {
       ) : (
         <Grid>
           <Cell span={8}>
-            {live ? (
+            {live && (
               <>
                 <BotLive view={live} canControl onStop={stop} stopping={stopping} />
                 {stopError && <p className="bs-bot-note bs-bot-err" role="alert">{stopError}</p>}
@@ -125,12 +125,9 @@ export default function Bot() {
                   <Link to={`/meetings/${live.meetingId}`}>Open the meeting now</Link>
                 </p>
               </>
-            ) : (
-              <>
-                <Section title="Send the bot" level={3} />
-                <SendBotForm onLaunched={onLaunched} autoFocus={!isPhone} />
-              </>
             )}
+            <Section title="Send or schedule bot" level={3} />
+            <SendBotForm onLaunched={onLaunched} />
           </Cell>
           <Cell span={4} rule>
             {live ? (
