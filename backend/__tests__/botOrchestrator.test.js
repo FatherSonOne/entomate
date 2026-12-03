@@ -152,6 +152,20 @@ test('cancels an undispatched reservation at Recall before marking its session s
   }
 });
 
+test.each(['joining_call', 'in_waiting_room'])('stops a dispatched %s bot by leaving the call', async code => {
+  mockSupabase.__queueTerminal({ data: { recall_bot_id: 'recall', status: 'joining' }, error: null });
+  const fetch = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id: 'recall', status_changes: [{ code }] }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  try {
+    await orchestrator.stopBotSession('session');
+    expect(fetch).toHaveBeenNthCalledWith(2, expect.stringContaining('/bot/recall/leave_call/'), expect.objectContaining({ method: 'POST' }));
+    expect(mockSupabase.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'stopped' }));
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 describe('mapRecallStatus', () => {
   test.each([
     ['ready', 'pending'],

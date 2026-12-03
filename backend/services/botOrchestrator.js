@@ -694,8 +694,9 @@ async function recordAttendeeOptOut(rawToken, ctx = {}) {
 // (Recall returns 400 cannot_command_unstarted_bot on /leave_call), in-call
 // bots get /leave_call, and bots already in a terminal state need no Recall
 // call at all.
-const PRE_CALL_STATUSES = new Set(['ready', 'joining_call', 'in_waiting_room']);
-const IN_CALL_STATUSES = new Set(['in_call_not_recording', 'in_call_recording']);
+const PRE_CALL_STATUSES = new Set(['ready']);
+// Dispatch has already started when the bot is joining or waiting for admission.
+const DISPATCHED_STATUSES = new Set(['joining_call', 'in_waiting_room', 'in_call_not_recording', 'in_call_recording']);
 const TERMINAL_STATUSES = new Set([
   'recording_done', 'call_ended', 'done', 'fatal', 'timeout'
 ]);
@@ -740,7 +741,7 @@ async function rescheduleBotSession(session, joinAt, change) {
  * Stop a running bot session.
  *
  * Branches on the bot's current Recall lifecycle phase to pick the right
- * cancellation endpoint. See PRE_CALL_STATUSES / IN_CALL_STATUSES /
+ * cancellation endpoint. See PRE_CALL_STATUSES / DISPATCHED_STATUSES /
  * TERMINAL_STATUSES above for the mapping.
  */
 async function stopBotSession(sessionId, reason = 'manual_stop') {
@@ -774,8 +775,8 @@ async function stopBotSession(sessionId, reason = 'manual_stop') {
     await recallFetch(`/bot/${session.recall_bot_id}`, { method: 'DELETE' }).catch((error) => {
       if (!/\b404\b/.test(error.message)) throw error;
     });
-  } else if (recallStatus && IN_CALL_STATUSES.has(recallStatus)) {
-    await recallFetch(`/bot/${session.recall_bot_id}/leave_call`, { method: 'POST' });
+  } else if (DISPATCHED_STATUSES.has(recallStatus)) {
+    await recallFetch(`/bot/${session.recall_bot_id}/leave_call/`, { method: 'POST' });
   } else if (recallStatus && !TERMINAL_STATUSES.has(recallStatus)) {
     // Unknown status — attempt leave_call as the historical default but log it
     // so we can extend the map if Recall introduces new codes.
