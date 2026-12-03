@@ -18,6 +18,7 @@ function useNow(active) {
   return now
 }
 
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
  * REC + timer and live captions while live; "Joining" or "Joins at 15:00"
