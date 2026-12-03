@@ -32,6 +32,7 @@ export interface UpcomingEvent {
   botStatus: string | null
   htmlLink: string | null
   meetingLink?: string | null
+  roomLinks?: string[]
   joinAt?: string | null
   booking?: 'schedule' | 'cancel' | null
   canSchedule?: boolean
@@ -78,6 +79,7 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     htmlLink: str(r.htmlLink),
     meetingLink: platform && typeof r.meetingLink === 'string' && r.meetingLink.startsWith('https://') ? r.meetingLink : null,
     joinAt: str(r.joinAt),
+    roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],
     booking: r.booking === 'schedule' || r.booking === 'cancel' ? r.booking : null,
     canSchedule: r.canSchedule === true,
   }

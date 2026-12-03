@@ -76,6 +76,21 @@ function findLink(text) {
   return null;
 }
 
+// A calendar can attach Meet even when the host puts a Zoom room in the invite.
+// Expose room addresses for time matching without copying passcodes or invite text.
+function roomLinks(event) {
+  const sources = [event.hangoutLink, event.location, event.description,
+    ...(event.conferenceData?.entryPoints || []).filter(e => e.entryPointType === 'video').map(e => e.uri)];
+  const links = new Set();
+  for (const { platform, re } of LINK_PATTERNS) {
+    if (platform === 'teams') continue;
+    for (const link of sources.join(' ').match(new RegExp(re.source, 'gi')) || []) {
+      links.add(link.split('?')[0].replace(/[.,]+$/, ''));
+    }
+  }
+  return [...links];
+}
+
 /** The event's meeting link: conference data first, then location, then description. */
 function meetingLink(event) {
   const entries = event?.conferenceData?.entryPoints || [];
@@ -801,6 +816,7 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         joinAt: session?.join_at || (booking?.decision === 'schedule' ? scheduledAt?.toISOString() || null : (d.join ? targetArrival(e, s).toISOString() : null)),
         htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : null,
         meetingLink: meetingLink(e)?.url || null,
+        roomLinks: roomLinks(e),
       };
     });
 }

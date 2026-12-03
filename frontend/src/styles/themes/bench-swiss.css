@@ -2704,6 +2704,17 @@ a.bs-proj-pt:focus-visible { outline: 2px solid var(--bs-brand); outline-offset:
 /* ── Bot: send, live, debrief (bot Slate pass, mix M) ── */
 .bs-bot-form { display: flex; flex-direction: column; gap: 18px; max-width: 640px; padding-top: 6px; }
 .bs-bot-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bs-bot-time { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bs-bot-calendar { width: min(100%, 340px); border: 1px solid var(--bs-rule); padding: 8px; }
+.bs-bot-month { display: flex; align-items: center; justify-content: space-between; }
+.bs-bot-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
+.bs-bot-days span { color: var(--bs-muted); font-size: 12px; padding-block: 6px; }
+.bs-bot-days button { min-height: 40px; border: 0; background: transparent; color: var(--bs-ink); font: inherit; cursor: pointer; }
+.bs-bot-days button:disabled { opacity: .35; cursor: default; }
+.bs-bot-days button:enabled:hover { background: var(--bs-rule); }
+.bs-bot-days button[aria-current] { text-decoration: underline; text-underline-offset: 4px; }
+.bs-bot-days button[aria-pressed=true]:enabled { background: var(--bs-brand-edge); color: white; }
+.bs-bot-days button:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: -2px; }
 .bs-bot-hint { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--bs-muted); max-width: 62ch; }
 .bs-bot-note { margin: 10px 0 0; font-size: 13px; line-height: 1.55; color: var(--bs-ink2); max-width: 62ch; }
 .bs-bot-err { color: var(--bs-brand); }

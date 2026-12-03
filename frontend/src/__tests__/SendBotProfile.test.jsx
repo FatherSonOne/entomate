@@ -6,6 +6,7 @@ import SendBotForm from '../components/bot/SendBotForm'
 const api = vi.hoisted(() => ({ launch: vi.fn(async () => ({ sessionId: 'session' })) }))
 vi.mock('../services/api', () => ({
   botsApi: { launch: api.launch, schedule: vi.fn() },
+  calendarApi: { getUpcomingMeetings: vi.fn(async () => ({ connected: false })) },
   settingsApi: { getWorkspace: vi.fn(async () => ({})) },
 }))
 vi.mock('../contexts/OrgContext', () => ({
@@ -47,11 +48,41 @@ test('requires a future arrival and schedules it in local time', async () => {
   fireEvent.click(screen.getByRole('checkbox', { name: /agreed to be recorded/ }))
   const schedule = screen.getByRole('button', { name: 'Schedule bot' })
   expect(schedule).toBeDisabled()
-  const arrival = '2099-12-04T11:30'
-  fireEvent.change(screen.getByLabelText(/Join date and time/), { target: { value: arrival } })
+  const today = new Date()
+  const arrival = new Date(today.getFullYear(), today.getMonth() + 1, 4, 11, 30)
+  fireEvent.click(screen.getByText('Choose date'))
+  fireEvent.click(screen.getByLabelText('Next month'))
+  fireEvent.click(screen.getByLabelText(arrival.toLocaleDateString(undefined, { dateStyle: 'full' })))
+  for (const [label, value] of [['Hour', '11'], ['Minute', '30'], ['AM or PM', 'AM']]) {
+    fireEvent.click(screen.getByRole('combobox', { name: label }))
+    fireEvent.click(await screen.findByRole('option', { name: value }))
+  }
   fireEvent.click(schedule)
   await waitFor(() => expect(botsApi.schedule).toHaveBeenCalledWith(expect.objectContaining({
     joinAt: new Date(arrival).toISOString(), consentAcknowledged: true,
   })))
   expect(api.launch).not.toHaveBeenCalled()
+})
+
+test('matches a secondary Zoom room, keeps the pasted link and requires a choice for a reused room', async () => {
+  const { calendarApi, botsApi } = await import('../services/api')
+  const meet = 'https://meet.google.com/abc-defg-hij'
+  const zoom = 'https://us06web.zoom.us/j/123456789?pwd=example'
+  const start = '2099-12-04T15:00:00.000Z'
+  calendarApi.getUpcomingMeetings.mockResolvedValueOnce({ connected: true, autoJoin: { enabled: true }, events: [
+    { id: 'a', title: 'First', start, join: true, platform: 'meet', meetingLink: meet, roomLinks: ['https://zoom.us/j/123456789'] },
+    { id: 'b', title: 'Second', start: '2099-12-11T15:00:00Z', platform: 'meet', meetingLink: meet },
+  ] })
+  render(<SendBotForm />)
+  const link = screen.getByLabelText('Meeting link')
+  fireEvent.change(link, { target: { value: meet } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /agreed to be recorded/ }))
+  expect(await screen.findByText('Choose a calendar occurrence')).toBeTruthy()
+  const schedule = screen.getByRole('button', { name: 'Schedule bot' })
+  expect(schedule).toBeDisabled()
+  fireEvent.change(link, { target: { value: zoom } })
+  expect(await screen.findByText(/From your calendar/)).toBeTruthy()
+  expect(screen.getByText(/already plans a bot/)).toBeTruthy()
+  fireEvent.click(schedule)
+  expect(botsApi.schedule).toHaveBeenCalledWith(expect.objectContaining({ joinAt: start, meetingUrl: zoom, platform: 'zoom' }))
 })

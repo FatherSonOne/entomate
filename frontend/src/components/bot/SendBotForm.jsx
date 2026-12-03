@@ -14,6 +14,7 @@ import { settingsApi, botsApi } from '../../services/api'
 import { Key, Switch, TextInput, TextArea } from '../bench'
 import { BOT_LAUNCHED_EVENT } from '../../services/botView'
 import MeetingProfileField from '../intelligence/MeetingProfileField'
+import BotArrival, { useBotArrival } from './BotArrival'
 
 const ADMIN_ROLES = ['owner', 'admin']
 
@@ -83,7 +84,6 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
   const [jurisdiction, setJurisdiction] = useState('permissive')
   const [sending, setSending] = useState(false)
   const [timing, setTiming] = useState('later')
-  const [arrival, setArrival] = useState('')
   const [error, setError] = useState(null)
   const [profileId, setProfileId] = useState('')
 
@@ -107,11 +107,8 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
   const copy = CONSENT[jurisdiction] || CONSENT.permissive
   const urlOk = isMeetingUrl(url)
   const scheduled = timing === 'later'
-  const date = new Date(arrival)
-  const validArrival = date.getTime() > Date.now() + 10 * 60_000
-    && date.getHours() === Number(arrival.slice(11, 13))
-    && date.getMinutes() === Number(arrival.slice(14, 16))
-  const ready = canSend && urlOk && consent && !sending && org?.id && (!scheduled || validArrival)
+  const arrival = useBotArrival(url, canSend && scheduled)
+  const ready = canSend && urlOk && consent && !sending && org?.id && (!scheduled || arrival.valid)
 
   if (!canSend) {
     return <p className="bs-bot-note">Only owners and admins can send the bot.</p>
@@ -127,7 +124,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
     try {
       const submitBot = scheduled ? botsApi.schedule : botsApi.launch
       const res = await submitBot({
-        ...(scheduled ? { joinAt: date.toISOString() } : {}),
+        ...(scheduled ? { joinAt: arrival.date.toISOString() } : {}),
         workspaceId: org.id,
         meetingId,
         meetingUrl: url.trim(),
@@ -138,7 +135,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
       })
       window.dispatchEvent(new CustomEvent(BOT_LAUNCHED_EVENT))
       onLaunched?.({ sessionId: res?.sessionId, meetingId, scheduled, attendees: res?.attendees || [] })
-      setArrival('')
+      arrival.reset()
       setTiming('later')
       setUrl(''); setConsent(false); setEmails(''); setPlatformPicked(false); setProfileId('')
     } catch (err) {
@@ -156,17 +153,6 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
           options={[{ value: 'later', label: 'Schedule for later' }, { value: 'now', label: 'Join now' }]}
           onChange={(value) => { if (!sending) setTiming(value) }} />
       </div>
-      {scheduled && (
-        <label className="bs-bot-field">
-          <span className="bs-lbl">Join date and time · {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
-          <TextInput type="datetime-local" required value={arrival} disabled={sending}
-            aria-invalid={Boolean(arrival && !validArrival)}
-            onChange={(e) => setArrival(e.target.value)} />
-          <span className="bs-bot-hint">{validArrival
-            ? date.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })
-            : 'Choose a valid local time more than 10 minutes from now.'}</span>
-        </label>
-      )}
       <label className="bs-bot-field">
         <span className="bs-lbl">Meeting link</span>
         <TextInput
@@ -180,6 +166,8 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
         />
         {url.length > 8 && !urlOk && <span className="bs-bot-hint">Paste the full https:// link from the invite.</span>}
       </label>
+
+      {scheduled && <BotArrival arrival={arrival} disabled={sending} />}
 
       <div className="bs-bot-field">
         <span className="bs-lbl">Platform</span>
