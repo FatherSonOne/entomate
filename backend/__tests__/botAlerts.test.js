@@ -66,14 +66,15 @@ test('a failed bot emails its receipt once', async () => {
 });
 
 describe('silence alerts', () => {
-  test('a recording bot with no words for 3+ minutes emails once', async () => {
+  test('a recording bot with no words for 10+ minutes emails once', async () => {
     mockRows = [{ ...base, id: 's-9', status: 'in_call', created_at: '2026-12-04T03:31:00Z',
       live_state: { recording: true, captions: true, recordingAt: '2026-12-04T15:04:26Z', botName: 'Frankie’s notetaker' } }];
-    const now = new Date('2026-12-04T15:09:00Z');
+    expect(await alerts.sendSilenceAlerts(new Date('2026-12-04T15:13:00Z'))).toEqual({ sent: 0 }); // 9 min: people still joining
+    const now = new Date('2026-12-04T15:16:00Z');
     expect(await alerts.sendSilenceAlerts(now)).toEqual({ sent: 1 });
     const mail = mockSend.mock.calls[0][0];
     expect(mail.subject).toBe('Your bot hears nothing in "Partner sync"');
-    expect(mail.text).toMatch(/Frankie’s notetaker has been recording for 5 minutes and no words have reached Entomate yet/);
+    expect(mail.text).toMatch(/Frankie’s notetaker has been recording for 12 minutes and no words have reached Entomate yet/);
     expect(await alerts.sendSilenceAlerts(now)).toEqual({ sent: 0 });
   });
 

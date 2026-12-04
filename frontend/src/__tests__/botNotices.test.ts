@@ -48,12 +48,12 @@ describe('botNoticesToShow', () => {
 })
 
 describe('silence and the ask-host message', () => {
-  const now = Date.parse('2026-12-04T15:09:00Z')
+  const now = Date.parse('2026-12-04T15:16:00Z')
   const live = (over: Partial<BotSessionView> = {}) => run({ phase: 'live', recording: true, captionsOn: true, recordingSince: '2026-12-04T15:04:26Z', ...over })
 
-  test('a recording bot with no words for 3 minutes says it hears nothing', () => {
+  test('a recording bot with no words for 10 minutes says it hears nothing', () => {
     expect(botStatusNotice(live(), now)).toMatchObject({ key: 'silent', color: 'amber' })
-    expect(botStatusNotice(live({ heard: { firstAt: '2026-12-04T15:05:00Z', lastAt: '2026-12-04T15:08:30Z', lines: 4, speakers: [] } }), now)?.key).toBe('recording')
+    expect(botStatusNotice(live({ heard: { firstAt: '2026-12-04T15:05:00Z', lastAt: '2026-12-04T15:15:30Z', lines: 4, speakers: [] } }), now)?.key).toBe('recording')
     expect(botStatusNotice(live({ captionsOn: false }), now)?.key).toBe('recording')
   })
 

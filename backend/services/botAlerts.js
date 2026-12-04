@@ -17,7 +17,7 @@ const db = () => supabaseAdmin;
 const LOBBY_ALERT_AFTER_MS = 5 * 60 * 1000;
 const BOT_NAME = 'Meet Mate';
 const nameOf = (s) => s.live_state?.botName || BOT_NAME;
-const SILENCE_ALERT_AFTER_MS = 3 * 60 * 1000;
+const SILENCE_ALERT_AFTER_MS = 10 * 60 * 1000; // bots arrive early and people join late: quiet first minutes are normal
 const PLATFORM = { meet: 'Google Meet', zoom: 'Zoom', teams: 'Microsoft Teams' };
 
 function escapeHtml(v) {
@@ -130,7 +130,7 @@ function lastSignalAt(s) {
 
 /**
  * "The bot hears nothing": a recording bot with live captions on and no caption line
- * for 3 minutes. Emailed once per bot, and noted on its receipt.
+ * for 10 minutes. Emailed once per bot, and noted on its receipt.
  */
 async function sendSilenceAlerts(now = new Date()) {
   if (!db()) return { sent: 0 };

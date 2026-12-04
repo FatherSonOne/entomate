@@ -116,7 +116,7 @@ export const BOT_DISPLAY_NAME = 'Meet Mate'
 export const botNameOf = (view: Pick<BotSessionView, 'botName'>): string => view.botName || BOT_DISPLAY_NAME
 
 /** A recording bot with no words reaching Entomate for this long gets a "hears nothing" update. */
-export const SILENT_NOTICE_MS = 3 * 60 * 1000
+export const SILENT_NOTICE_MS = 10 * 60 * 1000
 
 /** Minutes since the last proof the bot hears the call, when it is recording with captions on. */
 export function silentForMs(view: BotSessionView, now = Date.now()): number | null {
@@ -214,7 +214,7 @@ export function isDebriefDelayed(view: BotSessionView, now = Date.now()): boolea
 }
 
 /** No captions for this long, while the bot should be hearing people, earns a warning. */
-export const QUIET_WARN_MS = 2 * 60 * 1000
+export const QUIET_WARN_MS = 10 * 60 * 1000 // same as the "hears nothing" alert: early arrivals and late joiners mean quiet starts
 
 export interface QuietInput {
   /** When listening began: the bot's recording start (or admission), never the send time. */
