@@ -39,7 +39,7 @@ describe('Bot auto-join settings', () => {
     expect(screen.queryByRole('checkbox', { name: 'busy' })).toBeNull()
     fireEvent.click(team)
     fireEvent.click(screen.getByRole('button', { name: 'Save calendars' }))
-    expect(updateAutoJoin).toHaveBeenCalledWith(expect.objectContaining({ calendarIds: ['team'], enabled: false }))
+    expect(updateAutoJoin).toHaveBeenCalledWith(expect.objectContaining({ calendarIds: ['team'], invitedOnlyIds: ['team'], enabled: false }))
   })
 
   test('shows what the bot would join and why it skips the rest', async () => {

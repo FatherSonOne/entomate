@@ -205,6 +205,28 @@ describe('runForUser', () => {
     expect(mockLaunch).toHaveBeenCalledWith(expect.objectContaining({ joinAt: inMin(180), meetingUrl: zoom }));
   });
 
+  test('invitation-only checks the connected guest on either copy and never counts the shared owner as self', async () => {
+    const location = 'https://zoom.us/j/123456789';
+    const settings = { ...row.calendar_json.auto_join, scope: 'all', primaryEmail: 'me@acme.com',
+      sharedCalendars: [{ id: 'team', name: 'Team', invitedOnly: true }] };
+    const selected = { ...row, calendar_json: { ...row.calendar_json, auto_join: settings } };
+    mockTables.user_settings = [selected];
+    const host = { email: 'host@client.com', self: true };
+    const guest = { email: 'ME@acme.com', responseStatus: 'needsAction' };
+    const copy = (m, attendees, room = location) => event({ id: 'meeting' + m, location: room,
+      start: { dateTime: inMin(m) }, organizer: host, attendees });
+    mockGetEvents.mockImplementation(async (_, { calendarId }) => calendarId ? [
+      copy(30, [host]), copy(60, [guest]), copy(90, [host]), copy(120, []),
+      copy(150, [{ ...guest, responseStatus: 'declined' }]), copy(180, [guest], ''),
+      copy(210, [host]), copy(240, [guest]),
+    ] : [event({ location }), copy(180, [guest], ''), copy(210, [{ email: host.email }]),
+      copy(240, [{ ...guest, self: true, responseStatus: 'declined' }])]);
+    await aj.runForUser(selected, now);
+    expect(mockLaunch.mock.calls.map(([bot]) => [bot.joinAt, bot.meetingUrl])).toEqual([
+      [inMin(30), location], [inMin(60), location],
+    ]);
+  });
+
   test('reuses the shared reservation when a primary copy arrives and protects it on read failure', async () => {
     const shared = event({ id: 'copy', location: 'https://zoom.us/j/123456789' });
     const settings = { ...row.calendar_json.auto_join, scope: 'all', sharedCalendars: [{ id: 'team', name: 'Team' }] };

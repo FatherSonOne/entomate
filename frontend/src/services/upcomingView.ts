@@ -7,7 +7,7 @@
 import type { SignalTone } from '../components/bench'
 
 export type BotReason =
-  | 'skipped' | 'not_organizer' | 'no_invitees' | 'no_link' | 'declined'
+  | 'skipped' | 'not_organizer' | 'no_invitees' | 'no_link' | 'declined' | 'not_invited' | 'zoom_required'
   | 'all_day' | 'started' | 'cancelled' | 'later' | string
 
 export interface UpcomingAttendee { name: string | null; email: string | null; self: boolean }
@@ -222,6 +222,8 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
     case 'no_invitees': return { tone: 'off', word: 'Just you', why: 'Nobody else is invited', key: join, goes: false }
     case 'no_link': return { tone: 'off', word: 'No video link', why: 'Add a Meet, Zoom or Teams link', key: null, goes: false }
     case 'declined': return { tone: 'off', word: 'Declined', why: 'You declined it', key: null, goes: false }
+    case 'not_invited': return { tone: 'off', word: 'No bot', why: 'No invitation found for your Google account', key: null, goes: false }
+    case 'zoom_required': return { tone: 'off', word: 'No bot', why: 'This calendar requires a Zoom room', key: null, goes: false }
     case 'started': return { tone: 'off', word: 'Started', why: 'It began without a bot', key: null, goes: false }
     default: return { tone: 'off', word: 'No bot', why: '', key: join, goes: false }
   }

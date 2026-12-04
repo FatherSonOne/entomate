@@ -33,6 +33,8 @@ const REASON = {
   not_organizer: 'Someone else organises it',
   no_invitees: 'Nobody else invited',
   declined: 'You declined',
+  not_invited: 'No invitation found',
+  zoom_required: 'Zoom required',
   cancelled: 'Cancelled',
   started: 'Already started',
   later: 'Later',
@@ -60,6 +62,7 @@ function SharedCalendars({ selected, disabled, save }) {
   const [available, setAvailable] = useState(null)
   const [failed, setFailed] = useState(false)
   const [changes, setChanges] = useState({})
+  const [limits, setLimits] = useState({})
   useEffect(() => {
     let active = true
     calendarApi.getCalendars().then(result => {
@@ -73,19 +76,31 @@ function SharedCalendars({ selected, disabled, save }) {
   for (const c of available || []) choices.set(c.id, c.summary || c.id)
   const checked = id => changes[id] ?? saved.has(id)
   const ids = [...choices.keys()]
-  const dirty = ids.some(id => checked(id) !== saved.has(id))
+  const savedLimit = id => !saved.has(id) || Boolean(selected.find(c => c.id === id)?.invitedOnly)
+  const limited = id => limits[id] ?? savedLimit(id)
+  const dirty = ids.some(id => checked(id) !== saved.has(id) || (checked(id) && limited(id) !== savedLimit(id)))
   return <section className="bs-aj-next" aria-labelledby="shared-zoom">
     <h3 className="bs-h3" id="shared-zoom">Shared calendars for Zoom</h3>
-    <p className="bs-agents-note">Your primary calendar is always included. Selected calendars add Zoom meetings under your join rules, including meetings you may not be invited to. Matching copies share one bot.</p>
+    <p className="bs-agents-note">Your primary calendar stays included. Matching copies share one bot. With invitations required, your connected Google account must be listed as a guest on either copy. Declined invitations are skipped.</p>
     {failed ? <p role="alert">Could not list calendars. Reopen settings to retry.</p>
       : !available ? <p role="status">Loading calendars…</p>
       : !ids.length && <p className="bs-agents-note">No additional calendars with access to event details.</p>}
-    {ids.map(id => <label className="bs-aj-consent" key={id}>
+    {ids.map(id => <div key={id}><label className="bs-aj-consent">
       <input type="checkbox" checked={checked(id)} disabled={disabled}
         onChange={e => setChanges({ ...changes, [id]: e.target.checked })} />
       <span title={id}>{choices.get(id)}{available && !available.some(c => c.id === id) && ' · Unavailable'}</span>
-    </label>)}
-    {dirty && <Key disabled={disabled} onClick={() => save({ calendarIds: ids.filter(checked) })}>Save calendars</Key>}
+    </label>
+      {checked(id) && <label className="bs-aj-consent" style={{ marginInlineStart: '1.5rem' }}>
+        <input type="checkbox" checked={limited(id)} disabled={disabled}
+          aria-label={`Require my invitation on ${choices.get(id)}`}
+          onChange={e => setLimits({ ...limits, [id]: e.target.checked })} />
+        <span>Only Zoom meetings I’m invited to</span>
+      </label>}
+      {checked(id) && !limited(id) && <p className="bs-agents-note">The bot may join meetings you weren’t invited to.</p>}
+    </div>)}
+    {dirty && <Key disabled={disabled} onClick={() => save({
+      calendarIds: ids.filter(checked), invitedOnlyIds: ids.filter(id => checked(id) && limited(id)),
+    })}>Save calendars</Key>}
   </section>
 }
 
@@ -120,7 +135,7 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
         enabled: patch.enabled ?? settings.enabled,
         scope: patch.scope ?? settings.scope,
         orgId: org?.id,
-        ...(patch.calendarIds ? { calendarIds: patch.calendarIds } : {}),
+        ...(patch.calendarIds ? { calendarIds: patch.calendarIds, invitedOnlyIds: patch.invitedOnlyIds } : {}),
         ...(patch.leadMinutes !== undefined ? { leadMinutes: patch.leadMinutes } : {}),
         ...(patch.enabled && !settings.consent_at ? { consentAcknowledged: consent } : {}),
       }

@@ -215,6 +215,7 @@ function qualifies(event, { scope = 'organized', now = new Date(), lookaheadMs =
   if (start.getTime() < now.getTime() - GRACE_MS) return { join: false, reason: 'started' };
   if (start.getTime() > now.getTime() + lookaheadMs) return { join: false, reason: 'later' };
   const me = (event.attendees || []).find((a) => a.self);
+  if (event.invitationBlock) return { join: false, reason: event.invitationBlock };
   if (me?.responseStatus === 'declined') return { join: false, reason: 'declined' };
   if (otherInvitees(event).length === 0) return { join: false, reason: 'no_invitees' };
   const organizer = Boolean(event.organizer?.self || (!event.organizer && event.creator?.self));
@@ -330,14 +331,15 @@ async function calendarEvents(tokens, settings, options) {
     });
     for (const copy of copies) {
       const zoom = [...inviteRooms(copy).values()].find(room => room.platform === 'zoom');
-      if (!zoom || copy.status === 'cancelled' || !Number.isFinite(startOf(copy)?.getTime())) continue;
+      if (copy.status === 'cancelled' || !Number.isFinite(startOf(copy)?.getTime())) continue;
       const keys = occurrenceKeys(copy);
+      let event = keys.map(key => byOccurrence.get(key)).find(Boolean);
+      if (!zoom && !(source.invitedOnly && event)) continue;
       const id = 'shared_' + require('crypto').createHash('sha256')
         .update(JSON.stringify([source.id, copy.id])).digest('hex');
-      let event = keys.map(key => byOccurrence.get(key)).find(Boolean);
       if (event) {
         const primaryZoom = [...inviteRooms(event).values()].find(room => room.platform === 'zoom');
-        const preferCopy = primaryZoom && sameRoom(primaryZoom.url, zoom.url) &&
+        const preferCopy = primaryZoom && zoom && sameRoom(primaryZoom.url, zoom.url) &&
           !primaryZoom.url.includes('?') && zoom.url.includes('?');
         event.sharedZoom ||= preferCopy ? zoom : primaryZoom || zoom;
         event.copyKeys ||= [];
@@ -348,7 +350,26 @@ async function calendarEvents(tokens, settings, options) {
           attendees: (copy.attendees || []).map(person) };
         events.push(event);
       }
+      if (source.invitedOnly) {
+        // Only the primary copy's self flag identifies the connected person.
+        // A shared calendar's self flag usually identifies its owner.
+        const guests = [...(event.attendees || []), ...(copy.attendees || []).map(person)]
+          .filter(a => !a.resource && (a.self || person(a).self));
+        event.invitedOnly = true;
+        event.invited ||= guests.length > 0;
+        event.invitationDeclined ||= guests.some(a => a.responseStatus === 'declined');
+      }
       for (const key of keys) byOccurrence.set(key, event);
+    }
+  }
+  for (const event of events) {
+    if (!event.invitedOnly) continue;
+    event.invitationBlock = event.invitationDeclined ? 'declined' : !event.invited ? 'not_invited'
+      : botRoom(event, settings)?.platform !== 'zoom' ? 'zoom_required' : null;
+    // A two-person invitation may list the host only in the organizer field.
+    if (!event.invitationBlock && !otherInvitees(event).length && event.organizer?.email &&
+        !event.organizer.self && !person(event.organizer).self) {
+      event.attendees = [...(event.attendees || []), event.organizer];
     }
   }
   return events.sort((a, b) => Date.parse(a.start?.dateTime || a.start?.date) - Date.parse(b.start?.dateTime || b.start?.date));
@@ -385,7 +406,7 @@ async function orgRole(userId, orgId) {
   return data?.role;
 }
 
-async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadMinutes, consentAcknowledged, calendarIds }) {
+async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadMinutes, consentAcknowledged, calendarIds, invitedOnlyIds }) {
   const prev = normalizeSettings(json.auto_join);
   const next = { ...prev, enabled, scope: scope ?? prev.scope, lead_minutes: leadMinutes ?? prev.lead_minutes };
   if (calendarIds !== undefined) {
@@ -396,7 +417,10 @@ async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadM
       const item = list.find(c => c.id === id && !c.primary && !c.deleted &&
         ['reader', 'writer', 'owner'].includes(c.accessRole));
       if (!item) throw new SettingsError(400, 'calendar_unavailable', 'Select calendars with permission to read meeting details.');
-      return { id, name: item.summaryOverride || item.summary || id };
+      const invitedOnly = invitedOnlyIds?.includes(id) ??
+        (prev.sharedCalendars?.find(c => c.id === id)?.invitedOnly === true);
+      if (invitedOnly && !next.primaryEmail) throw new SettingsError(400, 'calendar_unavailable', 'Could not identify your primary Google account.');
+      return { id, name: item.summaryOverride || item.summary || id, invitedOnly };
     });
   }
   if (!enabled) return next;
@@ -702,7 +726,8 @@ async function runForUser(row, now = new Date()) {
     // on its way or waiting in the lobby (never once it is in the call).
     // A deleted event drops out of the listing (no showDeleted); one that moved keeps its id.
     const deleted = !canonical && s.status === 'joining' && events.length > 0 && !events.some((e) => e.id === id);
-    const dropped = deleted ? 'calendar_event_cancelled' : droppedReason(byKey.get(s.calendar_event_key), removed.has(id));
+    const dropped = deleted ? 'calendar_event_cancelled' : droppedReason(canonical, removed.has(id)) ||
+      (!target && canonical?.invitationBlock ? 'calendar_changed' : null);
     if (dropped && ['pending', 'launching', 'joining'].includes(s.status)) {
       try {
         if (!(await stillCurrent())) return out;

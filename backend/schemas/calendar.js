@@ -76,6 +76,7 @@ const autoJoin = z.object({
     enabled: z.boolean(),
     scope: z.enum(['organized', 'all']).optional(),
     calendarIds: z.array(z.string().min(1).max(1024)).max(100).optional(),
+    invitedOnlyIds: z.array(z.string().min(1).max(1024)).max(100).optional(),
     leadMinutes: z.number().int().min(0).max(MAX_LEAD_MINUTES).optional(),
     orgId: z.string().uuid().optional(),
     consentAcknowledged: z.boolean().optional()
