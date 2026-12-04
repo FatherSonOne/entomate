@@ -462,6 +462,13 @@ if (process.env.NODE_ENV !== 'test') {
       logger.warn('Ecosystem scheduler not initialized:', error.message);
     }
 
+    // Bot alerts: lobby wait and "the bot hears nothing" emails, checked every minute.
+    try {
+      require('./services/botAlerts').initialize();
+    } catch (error) {
+      logger.warn('Bot alerts not initialized:', error.message);
+    }
+
     // Calendar auto-join: schedule bots for upcoming meetings every 10 min
     // while awake (GitHub Actions calls /api/internal/jobs/autojoin too).
     try {

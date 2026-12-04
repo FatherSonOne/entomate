@@ -3,7 +3,7 @@
 const mockSend = jest.fn(() => Promise.resolve({ ok: true }));
 jest.mock('../services/emailService', () => ({ sendEmail: (...a) => mockSend(...a) }));
 jest.mock('../utils/log', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
-jest.mock('../services/botOrchestrator', () => ({ getRecallBotState: jest.fn(() => Promise.reject(new Error('no key'))) }));
+jest.mock('../services/botOrchestrator', () => ({ getRecallBotState: jest.fn(() => Promise.reject(new Error('no key'))), logBotEvent: jest.fn(() => Promise.resolve()) }));
 
 let mockRows = [];
 const mockUpdates = [];
@@ -63,4 +63,27 @@ test('a failed bot emails its receipt once', async () => {
   expect(mail.html).toMatch(/Why it left: Nobody admitted it from the lobby/);
   expect(await alerts.sendFailureAlert('s-1')).toBe(false);
   expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+describe('silence alerts', () => {
+  test('a recording bot with no words for 3+ minutes emails once', async () => {
+    mockRows = [{ ...base, id: 's-9', status: 'in_call', created_at: '2026-12-04T03:31:00Z',
+      live_state: { recording: true, captions: true, recordingAt: '2026-12-04T15:04:26Z', botName: 'Frankie’s notetaker' } }];
+    const now = new Date('2026-12-04T15:09:00Z');
+    expect(await alerts.sendSilenceAlerts(now)).toEqual({ sent: 1 });
+    const mail = mockSend.mock.calls[0][0];
+    expect(mail.subject).toBe('Your bot hears nothing in "Partner sync"');
+    expect(mail.text).toMatch(/Frankie’s notetaker has been recording for 5 minutes and no words have reached Entomate yet/);
+    expect(await alerts.sendSilenceAlerts(now)).toEqual({ sent: 0 });
+  });
+
+  test('recent words, a pause, or captions off stay quiet', async () => {
+    const now = new Date('2026-12-04T15:09:00Z');
+    mockRows = [
+      { ...base, id: 'a', status: 'in_call', live_state: { recording: true, captions: true, recordingAt: '2026-12-04T15:00:00Z', heard: { lastAt: '2026-12-04T15:08:00Z' } } },
+      { ...base, id: 'b', status: 'in_call', live_state: { recording: true, captions: true, pausedByYou: true, recordingAt: '2026-12-04T15:00:00Z' } },
+      { ...base, id: 'c', status: 'in_call', live_state: { recording: true, captions: false, recordingAt: '2026-12-04T15:00:00Z' } },
+    ];
+    expect(await alerts.sendSilenceAlerts(now)).toEqual({ sent: 0 });
+  });
 });

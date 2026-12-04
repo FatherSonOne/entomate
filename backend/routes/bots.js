@@ -18,6 +18,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const orchestrator = require('../services/botOrchestrator');
 const { buildBotView } = require('../services/botView');
 const { buildBotReceipt } = require('../services/botReceipt');
+const { buildBotStats } = require('../services/botStats');
 const captions = require('../services/botCaptions');
 const { validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 const log = require('../utils/log');
@@ -83,6 +84,55 @@ async function viewsFor(sessions) {
     });
   });
 }
+
+/**
+ * GET /api/admin/bots/name?workspaceId= — the name the bot uses in meetings.
+ * PUT /api/admin/bots/name { workspaceId, name } — set it; blank goes back to Meet Mate.
+ */
+router.get('/name', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromQuery), async (req, res) => {
+  try {
+    const name = await orchestrator.resolveBotName(req.orgId || req.query.workspaceId);
+    res.json({ success: true, name, defaultName: orchestrator.DEFAULT_BOT_NAME });
+  } catch (err) {
+    log.error('Bot name read failed', { error: err.message });
+    res.status(500).json({ error: 'bot_name_failed', message: 'The bot name could not be loaded.' });
+  }
+});
+
+router.put('/name', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody), async (req, res) => {
+  const raw = req.body?.name;
+  if (raw != null && typeof raw !== 'string') return res.status(400).json({ error: 'invalid_name', message: 'The name must be text.' });
+  if (typeof raw === 'string' && raw.trim().length > 40) return res.status(400).json({ error: 'invalid_name', message: 'Keep the name to 40 characters or fewer.' });
+  try {
+    const name = await orchestrator.setBotName(req.orgId || req.body.workspaceId, raw);
+    res.json({ success: true, name, defaultName: orchestrator.DEFAULT_BOT_NAME });
+  } catch (err) {
+    log.error('Bot name save failed', { error: err.message });
+    res.status(500).json({ error: 'bot_name_failed', message: 'The bot name could not be saved.' });
+  }
+});
+
+/**
+ * GET /api/admin/bots/stats?workspaceId=&days=30 — the bot track record: sent, got in,
+ * typical lobby wait, top reasons for misses (services/botStats.js).
+ */
+router.get('/stats', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromQuery), async (req, res) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 365);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabaseAdmin
+      .from('bot_sessions')
+      .select('status, events, failure_reason, transcript_url, started_at, live_state, created_at')
+      .eq('org_id', req.orgId || req.query.workspaceId)
+      .gte('created_at', since)
+      .limit(2000);
+    if (error) throw error;
+    res.json({ success: true, days, stats: buildBotStats(data || []) });
+  } catch (err) {
+    log.error('Bot stats failed', { error: err.message });
+    res.status(500).json({ error: 'bot_stats_failed', message: 'The bot track record could not be loaded.' });
+  }
+});
 
 /**
  * GET /api/admin/bots/recent?workspaceId=<id> — the workspace's last bot runs

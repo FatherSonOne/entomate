@@ -52,6 +52,8 @@ export interface BotSessionView {
   captionsOn?: boolean | null
   /** When Recall said the bot reached the lobby and is waiting to be admitted; null otherwise. */
   lobbySince?: string | null
+  /** The name the bot uses in the meeting (the workspace's choice, or Meet Mate). */
+  botName?: string
   failure: string | null
   meetingReady: boolean
   marks: BotMark[]
@@ -107,8 +109,27 @@ export function phaseSignal(phase: BotPhase, inLobby = false): { tone: SignalTon
   }
 }
 
-/** The name the bot uses in the meeting, so the host knows whom to admit. */
+/** The default name the bot uses in the meeting, so the host knows whom to admit. */
 export const BOT_DISPLAY_NAME = 'Meet Mate'
+
+/** This bot's name in its meeting. */
+export const botNameOf = (view: Pick<BotSessionView, 'botName'>): string => view.botName || BOT_DISPLAY_NAME
+
+/** A recording bot with no words reaching Entomate for this long gets a "hears nothing" update. */
+export const SILENT_NOTICE_MS = 3 * 60 * 1000
+
+/** Minutes since the last proof the bot hears the call, when it is recording with captions on. */
+export function silentForMs(view: BotSessionView, now = Date.now()): number | null {
+  if (view.phase !== 'live' || view.recording !== true || view.captionsOn !== true) return null
+  const times = [view.heard?.lastAt, view.recordingSince].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite)
+  if (!times.length) return null
+  return now - Math.max(...times)
+}
+
+/** A ready-to-send message asking the host to let the bot in. */
+export function askHostMessage(view: BotSessionView): string {
+  return `Hi! My notetaker "${botNameOf(view)}" is waiting in the lobby${view.title ? ` of ${view.title}` : ''}. Could you click Admit? It takes notes for me. Thanks!`
+}
 
 export const isActive = (phase: BotPhase): boolean => phase === 'live' || phase === 'joining'
 
@@ -234,7 +255,7 @@ export function quietWarning(input: QuietInput, now = Date.now()): string | null
   return `No words have reached Entomate since ${hhmm(from)} (${mins} minute${mins === 1 ? '' : 's'}). If people are talking, the bot may not be hearing the call. Recall keeps recording either way, and the full transcript arrives after the call.`
 }
 
-export type BotNoticeKey = 'joining' | 'lobby' | 'in_call' | 'recording' | 'not_recording' | 'left' | 'failed'
+export type BotNoticeKey = 'joining' | 'lobby' | 'in_call' | 'recording' | 'silent' | 'not_recording' | 'left' | 'failed'
 
 export interface BotNotice {
   key: BotNoticeKey
@@ -248,14 +269,19 @@ export interface BotNotice {
  * on its way, waiting in the lobby, in the meeting, recording, left, failed.
  * Null for states that need no update (scheduled, stopped; "debrief ready" has its own).
  */
-export function botStatusNotice(view: BotSessionView): BotNotice | null {
+export function botStatusNotice(view: BotSessionView, now = Date.now()): BotNotice | null {
   const name = runTitle(view)
+  const BOT_DISPLAY_NAME = botNameOf(view)
   switch (view.phase) {
     case 'joining':
       return view.lobbySince
         ? { key: 'lobby', title: 'Bot waiting to be admitted', message: `${name}: ask the host to admit “${BOT_DISPLAY_NAME}”.`, color: 'amber' }
         : { key: 'joining', title: 'Bot on its way', message: `${BOT_DISPLAY_NAME} is joining ${name}.`, color: 'phosphor' }
     case 'live':
+      if (view.recording === true && (silentForMs(view, now) ?? 0) >= SILENT_NOTICE_MS) {
+        const mins = Math.floor((silentForMs(view, now) as number) / 60000)
+        return { key: 'silent', title: 'Bot hears nothing', message: `${name}: no words have reached Entomate for ${mins} minutes. If people are talking, check that “${BOT_DISPLAY_NAME}” is still in the meeting.`, color: 'amber' }
+      }
       if (view.recording === true) return { key: 'recording', title: 'Bot recording', message: `${BOT_DISPLAY_NAME} is in ${name} and recording.`, color: 'mint' }
       if (view.recording === false) return { key: 'not_recording', title: 'Bot in the meeting, not recording', message: `${name}: recording is paused, or the host has not allowed it yet.`, color: 'amber' }
       return { key: 'in_call', title: 'Bot in the meeting', message: `${BOT_DISPLAY_NAME} joined ${name}.`, color: 'phosphor' }

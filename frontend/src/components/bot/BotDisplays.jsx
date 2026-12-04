@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Display, Key, Led } from '../bench'
-import { BOT_DISPLAY_NAME, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
+import { askHostMessage, botNameOf, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now())
@@ -72,9 +72,10 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
       </div>
       {inLobby && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">
-          The bot is in the lobby since {clock(view.lobbySince)}. Ask the host to click Admit for “{BOT_DISPLAY_NAME}”. It waits up to 40 minutes.
+          The bot is in the lobby since {clock(view.lobbySince)}. Ask the host to click Admit for “{botNameOf(view)}”. It waits up to 40 minutes.
         </p>
       )}
+      {inLobby && <AskHostKey view={view} />}
       {live && !paused && quiet && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">{quiet}</p>
       )}
@@ -89,7 +90,7 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
               ? 'The bot will join automatically at the scheduled time.'
               : inLobby
                 ? 'Sending another bot will not help: it would wait in the same lobby.'
-                : `The bot is asking to join as “${BOT_DISPLAY_NAME}”. Let it in from the waiting room if your meeting has one.`}
+                : `The bot is asking to join as “${botNameOf(view)}”. Let it in from the waiting room if your meeting has one.`}
         </p>
       )}
       {canControl && (
@@ -120,6 +121,35 @@ const ago = (ms) => {
  * when it was admitted, when recording started, when someone was last heard and
  * whose voices it has picked up. Every value is a fact we received, never a guess.
  */
+/**
+ * One tap for a ready-made "please admit my notetaker" message: the phone's share
+ * sheet where there is one (text, WhatsApp, Slack...), the clipboard otherwise.
+ */
+export function AskHostKey({ view }) {
+  const [done, setDone] = useState(null)
+  const ask = async () => {
+    const text = askHostMessage(view)
+    try {
+      if (typeof navigator.share === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
+        await navigator.share({ text })
+        setDone('Shared')
+        return
+      }
+      await navigator.clipboard.writeText(text)
+      setDone('Copied. Paste it to the host in a text or the meeting chat.')
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      setDone(`Copy this to the host: ${text}`)
+    }
+  }
+  return (
+    <div className="bs-bot-askhost">
+      <Key size="sm" onDisplay onClick={ask}>Ask the host to admit it</Key>
+      {done && <p className="bs-bot-disp-note" role="status">{done}</p>}
+    </div>
+  )
+}
+
 function CaptureProof({ view, captions, now }) {
   const heard = captions?.heard || view.heard || null
   const lastAt = captions?.lastLineAt || heard?.lastAt || null

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { botNoticesToShow, botStatusNotice, type BotSessionView } from '../services/botView'
+import { askHostMessage, botNoticesToShow, botStatusNotice, type BotSessionView } from '../services/botView'
 
 const run = (over: Partial<BotSessionView> = {}): BotSessionView => ({
   sessionId: 's-1', meetingId: 'm-1', title: 'Partner sync', platform: 'meet', status: 'joining',
@@ -44,5 +44,22 @@ describe('botNoticesToShow', () => {
   test("someone else's bot stays quiet", () => {
     const first = botNoticesToShow([run({ launchedBy: 'them' })], null, 'me').next
     expect(botNoticesToShow([run({ launchedBy: 'them', phase: 'live' })], first, 'me').notices).toHaveLength(0)
+  })
+})
+
+describe('silence and the ask-host message', () => {
+  const now = Date.parse('2026-12-04T15:09:00Z')
+  const live = (over: Partial<BotSessionView> = {}) => run({ phase: 'live', recording: true, captionsOn: true, recordingSince: '2026-12-04T15:04:26Z', ...over })
+
+  test('a recording bot with no words for 3 minutes says it hears nothing', () => {
+    expect(botStatusNotice(live(), now)).toMatchObject({ key: 'silent', color: 'amber' })
+    expect(botStatusNotice(live({ heard: { firstAt: '2026-12-04T15:05:00Z', lastAt: '2026-12-04T15:08:30Z', lines: 4, speakers: [] } }), now)?.key).toBe('recording')
+    expect(botStatusNotice(live({ captionsOn: false }), now)?.key).toBe('recording')
+  })
+
+  test('uses the bot name the workspace chose', () => {
+    expect(botStatusNotice(run({ lobbySince: 'x', botName: 'Frankie’s notetaker' }))?.message).toMatch(/admit “Frankie’s notetaker”/)
+    expect(askHostMessage(run({ botName: 'Frankie’s notetaker' }))).toBe('Hi! My notetaker "Frankie’s notetaker" is waiting in the lobby of Partner sync. Could you click Admit? It takes notes for me. Thanks!')
+    expect(askHostMessage(run({ botName: undefined, title: null }))).toMatch(/"Meet Mate" is waiting in the lobby\. /)
   })
 })

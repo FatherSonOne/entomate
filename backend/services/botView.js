@@ -185,6 +185,7 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
     recording: typeof session.live_state?.recording === 'boolean' ? session.live_state.recording : null,
     captionsOn: typeof session.live_state?.captions === 'boolean' ? session.live_state.captions : null,
     // Recall said the bot is in the meeting's lobby and nobody has admitted it yet.
+    botName: session.live_state?.botName || 'Meet Mate',
     lobbySince: phase === 'joining' && session.live_state?.lobbyAt ? session.live_state.lobbyAt : null,
     failure: phase === 'failed' ? friendlyFailure(session.failure_reason) : null,
     meetingReady: Boolean(meeting),

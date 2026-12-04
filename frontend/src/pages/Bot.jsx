@@ -20,6 +20,8 @@ import {
   TitleRule, Section, Key, Signal, Grid, Cell, Readout, useMediaQuery, PHONE_QUERY,
 } from '../components/bench'
 import SendBotForm from '../components/bot/SendBotForm'
+import BotNameSetting from '../components/bot/BotNameSetting'
+import BotTrackRecord from '../components/bot/BotTrackRecord'
 import BotLive from '../components/bot/BotLive'
 import {
   BOT_LAUNCHED_EVENT, isActive, isDebriefDelayed, phaseSignal, runTitle,
@@ -138,6 +140,7 @@ export default function Bot() {
             )}
             <Section title="Send or schedule bot" level={3} />
             <SendBotForm onLaunched={onLaunched} />
+            <BotNameSetting orgId={orgId} />
           </Cell>
           <Cell span={4} rule>
             {live ? (
@@ -153,6 +156,7 @@ export default function Bot() {
                 )}
               </>
             ) : null}
+            <BotTrackRecord orgId={orgId} refreshKey={past.length} />
             <Section title="Last runs" level={3} />
             {selection.controls}
             {error && <p className="bs-bot-note bs-bot-err">{error}</p>}

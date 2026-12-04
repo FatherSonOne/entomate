@@ -1159,6 +1159,19 @@ export const botsApi = {
     return api.get(`/admin/bots/${sessionId}/state`)
   },
 
+  // The bot's name in meetings (workspace setting; Meet Mate by default).
+  getName: (workspaceId) => {
+    cache.invalidate('/admin/bots/name')
+    return api.get('/admin/bots/name', { params: { workspaceId } })
+  },
+  setName: (workspaceId, name) => api.put('/admin/bots/name', { workspaceId, name }),
+
+  // Track record: sent, got in, lobby wait, top miss reasons (services/botStats.js).
+  stats: (workspaceId, days = 30) => {
+    cache.invalidate('/admin/bots/stats')
+    return api.get('/admin/bots/stats', { params: { workspaceId, days } })
+  },
+
   // What happened to one bot, step by step (services/botReceipt.js). Never cached:
   // Recall's history can still be arriving.
   receipt: (sessionId) => {

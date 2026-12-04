@@ -3524,3 +3524,10 @@ html[data-motion="reduce"] .bs-select-chev { transition: none; }
 .bs-bot-receipt-steps li.is-done .bs-bot-receipt-mark { color: var(--bs-ink); }
 .bs-bot-receipt-steps li.is-missing { color: var(--bs-muted); }
 .bs-bot-receipt-at { font-family: var(--bs-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--bs-muted); white-space: nowrap; }
+.bs-bot-askhost { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.bs-bot-name { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--bs-rule2); }
+.bs-bot-name .bs-bot-field { width: 100%; max-width: 420px; }
+.bs-bot-record { display: flex; flex-direction: column; gap: 14px; margin: 8px 0 20px; }
+.bs-bot-record-why ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; color: var(--bs-ink2); }
+.bs-bot-record-why li { padding: 4px 0; border-bottom: 1px solid var(--bs-rule2); }
+.bs-bot-record-n { font-family: var(--bs-mono); font-size: 12px; color: var(--bs-muted); }
