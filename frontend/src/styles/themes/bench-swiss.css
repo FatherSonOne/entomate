@@ -1660,6 +1660,33 @@ html[data-style="bench-swiss"] .bs-plate .bs-fu-letter h4 {
 .bs-transcript [data-testid="transcript-line"][data-playing="true"] { background: color-mix(in srgb, var(--bs-brand) 5%, transparent); }
 .bs-transcript mark { background: color-mix(in srgb, var(--bs-brand) 14%, transparent); color: var(--bs-ink); }
 
+/* One field searches and asks; one speaker row filters, renames and merges. */
+.bs-transcript .bs-tx-bar .bs-tx-ask { height: 34px; }
+.bs-transcript .bs-tx-bar .bs-tx-ask svg { width: 14px; height: 14px; }
+.bs-transcript .bs-tx-bar .bs-tx-ask[data-primed="true"]:not(:disabled) { color: var(--bs-brand); box-shadow: inset 0 0 0 1px var(--bs-brand); }
+.bs-tx-hint { margin: -6px 0 10px; font: 500 10.5px var(--bs-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bs-muted); }
+.bs-tx-answer { margin-bottom: 12px; }
+.bs-tx-answer .bs-mtg-answer { margin-top: 0; }
+.bs-mtg-answer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.bs-mtg-answer-head .bs-key svg { width: 13px; height: 13px; }
+.bs-transcript .bs-tx-speakers h3 { margin: 0; }
+.bs-transcript .bs-tx-chipset { border: 0; border-radius: 6px; background: var(--bs-sunk); box-shadow: inset 0 1px 1px var(--bs-lo); }
+.bs-transcript [data-testid="transcript-panel"] .bs-tx-chipset button { background: none; box-shadow: none; }
+.bs-transcript [data-testid="transcript-panel"] .bs-tx-chipset .bs-tx-pencil { min-width: 26px; min-height: 26px; }
+.bs-transcript [data-testid="transcript-panel"] .bs-tx-chip[aria-pressed="true"],
+.bs-transcript .bs-tx-chipset[data-selected="true"] { box-shadow: inset 0 0 0 1px var(--bs-brand); color: var(--bs-brand); }
+.bs-transcript .bs-tx-chip[aria-pressed="true"] .tabular-nums { color: var(--bs-brand); }
+.bs-transcript .bs-tx-merge { margin-left: auto; }
+.bs-tx-speaking { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--bs-brand); box-shadow: 0 0 6px var(--bs-brand); }
+/* Transcript tab: the list runs to the bottom of the window (height set by TranscriptPanel `fill`). */
+.bs-mtg-room { padding-top: 12px; }
+.bs-transcript .bs-tx[data-fill="true"] ol[aria-label="Transcript"] { height: var(--bs-tx-fill, 60vh); max-height: none; overscroll-behavior: contain; }
+@media (max-width: 640px) {
+  .bs-transcript .bs-tx-bar { flex-wrap: wrap; }
+  .bs-transcript .bs-tx-bar .bs-tx-hits { order: 3; flex: 1 1 100%; justify-content: flex-end; }
+  .bs-transcript .bs-tx-merge { margin-left: 0; }
+}
+
 /* Legacy components inside the plate (recorder, notes, channel picker) */
 .bs-skin :is(section.rounded-xl, .vc) { border: 0; background: none; padding: 0; border-radius: 0; box-shadow: none; }
 .bs-skin :is(input[type="text"], input:not([type]), input[type="email"], textarea, select):not(.bs-input) {

@@ -8,7 +8,7 @@ import ChatChannelSelector from '../components/ChatChannelSelector'
 import { useToast } from '../components/vc/ToastProvider'
 import EcosystemSyncStatus from '../components/EcosystemSyncStatus'
 import MeetingNotesPanel from '../components/meetings/MeetingNotesPanel'
-import TranscriptPanel, { lineAt } from '../components/meetings/TranscriptPanel'
+import TranscriptPanel from '../components/meetings/TranscriptPanel'
 import { TranscriptRepair } from '../components/meetings/TranscriptRepair'
 import { RecapReview } from '../components/meetings/RecapReview'
 import { MeetingNavigation, WORKSPACE } from '../components/meetings/MeetingNavigation'
@@ -27,7 +27,7 @@ import { recordingRebuildSource } from '../services/recordingProgress'
 import cache from '../services/apiCache'
 import { plainTextPassage, readPassageAnchor } from '../services/meetingSourceLink'
 import { clipToNotes } from '../services/searchNotesService'
-import { formatClock, speakersOf, toSegments, toSummaryMoments } from '../services/meetingTranscriptService'
+import { formatClock, toSegments, toSummaryMoments } from '../services/meetingTranscriptService'
 import MeetingIntelligencePanel from '../components/intelligence/MeetingIntelligencePanel'
 import { BotDebrief, BotMeetingPending } from '../components/bot/BotDebrief'
 import {
@@ -303,21 +303,26 @@ export default function MeetingDetail() {
     }
   }
 
-  const handleAskQuestion = async (e) => {
-    e.preventDefault()
-    if (!question.trim()) return
-
+  // Ask this meeting. The transcript's search field asks too, so this takes the text and says if it was answered.
+  const askMeeting = async (text) => {
+    const asked = String(text ?? '').trim()
+    if (!asked || askingQuestion) return false
     try {
       setAskingQuestion(true)
-      const result = await meetingsApi.ask(id, question)
-      setAnswer({ ...result, question: question.trim() })
-      setQuestion('')
+      const result = await meetingsApi.ask(id, asked)
+      setAnswer({ ...result, question: asked })
+      return true
     } catch (error) {
       console.error('Failed to ask question:', error)
       toast.error('Error', 'That question could not be answered. Try again.')
+      return false
     } finally {
       setAskingQuestion(false)
     }
+  }
+  const handleAskQuestion = async (e) => {
+    e.preventDefault()
+    if (await askMeeting(question)) setQuestion('')
   }
 
   // Send to CRM opens a drawer that shows exactly what goes before anything leaves.
@@ -710,9 +715,72 @@ export default function MeetingDetail() {
     </>
   )
 
-  // The context column (a tab on phone): ask, earlier commitments, the transcript, ecosystem sync.
-  const context = (
-    <div className="bs-mtg-context">
+  const answerView = answer && (
+    <div className="bs-mtg-answer" aria-live="polite">
+      <div className="bs-mtg-answer-head">
+        {answer.question && <div className="bs-lbl">Q · {answer.question}</div>}
+        <Key size="sm" aria-label="Dismiss answer" onClick={() => setAnswer(null)}><X aria-hidden="true" /></Key>
+      </div>
+      <p className="bs-para">{answer.answer}</p>
+      {typeof answer.confidence === 'number' && (
+        <div className="bs-why">
+          <Signal tone="ai">Answer · {Math.round(answer.confidence * 100)}% confident</Signal>
+        </div>
+      )}
+    </div>
+  )
+
+  // Timed transcript lines: one field searches and asks; speakers filter, rename and merge in one row.
+  // `fill` (the Transcript tab) runs the list to the bottom of the window so only the transcript scrolls.
+  const transcriptBody = (fill) => transcriptSegments ? (
+    <div className="bs-transcript">
+      {canRepairTranscript && <TranscriptRepair key={id} meetingId={id} durationMs={roomRecordingDuration}
+        selection={repairSelection?.meetingId === id ? repairSelection : undefined}
+        disabled={rebuildingTranscript || requestingTranscriptRebuild} onSaved={repairSaved}
+        getBleedEdits={() => playerRef.current?.getBleedEdits()}
+        onListen={(startMs, endMs) => playerRef.current?.playFrom(startMs, endMs)} />}
+      <TranscriptPanel
+        key={meeting.id}
+        meetingId={meeting.id}
+        segments={displayedSegments}
+        fill={fill}
+        onAsk={askMeeting}
+        asking={askingQuestion}
+        answer={answerView}
+        focusAtMs={transcriptFocus}
+        focusEventId={focusEventId}
+        focusSourcePosition={activeSourcePosition}
+        focusSource={sourceAtMs != null && sourceAtMs === transcriptFocus}
+        playingAtMs={playable ? playingAtMs : null}
+        onPlayFrom={playable ? (atMs) => {
+          const cue = audioTime(atMs)
+          if (cue != null) playerRef.current?.playFrom(cue)
+        } : undefined}
+        onPreviewSpeaker={playable ? (atMs, endMs) => {
+          const cue = audioTime(atMs)
+          if (cue != null) playerRef.current?.playFrom(cue, audioTime(endMs) ?? roomRecordingDuration ?? undefined)
+        } : undefined}
+        speakerEditsDisabled={rebuildingTranscript || requestingTranscriptRebuild}
+        onClip={(line) => clipToSearchNotes({ kind: 'transcript', body: line.speaker ? `${line.speaker}: ${line.text}` : line.text, atMs: line.atMs })}
+        onCreateTask={openTask}
+        onRepaired={canRepairTranscript ? repairSaved : undefined}
+        suggestions={meeting.recording_job?.speakerSuggestions}
+        onRenamed={({ segments, transcript }) => {
+          setMeeting(prev => ({ ...prev, transcript_segments: segments, transcript }))
+          // The rename also moves attendees and action item owners on the server.
+          cache.invalidate(`/meetings/${id}`)
+          meetingsApi.get(id).then((fresh) => { if (fresh) setMeeting(fresh) }).catch(() => {})
+        }}
+      />
+    </div>
+  ) : (
+    <div className="bs-transcript-plain">
+      <pre>{plainPassage ? <>{plainPassage[0]}<mark ref={quoteRef} tabIndex={-1}>{plainPassage[1]}</mark>{plainPassage[2]}</> : transcriptText || 'No transcript yet.'}</pre>
+    </div>
+  )
+
+  // A plain-text transcript has no search field, so Ask keeps its own box.
+  const askbox = !transcriptSegments && (
       <section className="bs-mtg-askbox" aria-labelledby="meeting-ask-heading">
         <h3 id="meeting-ask-heading" className="bs-sr">Ask this meeting</h3>
         <form onSubmit={handleAskQuestion} className="bs-mtg-ask">
@@ -729,18 +797,14 @@ export default function MeetingDetail() {
             Ask
           </Key>
         </form>
-        {answer && (
-          <div className="bs-mtg-answer" aria-live="polite">
-            {answer.question && <div className="bs-lbl">Q · {answer.question}</div>}
-            <p className="bs-para">{answer.answer}</p>
-            {typeof answer.confidence === 'number' && (
-              <div className="bs-why">
-                <Signal tone="ai">Answer · {Math.round(answer.confidence * 100)}% confident</Signal>
-              </div>
-            )}
-          </div>
-        )}
+        {answerView}
       </section>
+  )
+
+  // The context column beside Minutes (desktop): earlier commitments, the transcript, ecosystem sync.
+  const context = (
+    <div className="bs-mtg-context">
+      {askbox}
       <CarryForward data={carryForward} title="From earlier meetings" />
       {/* Transcript and sync stay in view while the minutes scroll (desktop). */}
       <div className="bs-mtg-follow">
@@ -753,49 +817,7 @@ export default function MeetingDetail() {
             ? <Signal tone={focusAtMs != null ? 'brand' : 'off'}>{focusAtMs != null ? `At ${formatClock(focusAtMs)}` : `${transcriptSegments.length} lines`}</Signal>
             : meeting.transcript ? <Signal tone="off">Plain text</Signal> : undefined}
         />
-        {transcriptSegments ? (
-          // Timed lines: search and speaker rename.
-          <div className="bs-transcript">
-            {canRepairTranscript && <TranscriptRepair key={id} meetingId={id} durationMs={roomRecordingDuration}
-              selection={repairSelection?.meetingId === id ? repairSelection : undefined}
-              disabled={rebuildingTranscript || requestingTranscriptRebuild} onSaved={repairSaved}
-              getBleedEdits={() => playerRef.current?.getBleedEdits()}
-              onListen={(startMs, endMs) => playerRef.current?.playFrom(startMs, endMs)} />}
-            <TranscriptPanel
-              key={meeting.id}
-              meetingId={meeting.id}
-              segments={displayedSegments}
-              focusAtMs={transcriptFocus}
-              focusEventId={focusEventId}
-              focusSourcePosition={activeSourcePosition}
-              focusSource={sourceAtMs != null && sourceAtMs === transcriptFocus}
-              playingAtMs={playable ? playingAtMs : null}
-              onPlayFrom={playable ? (atMs) => {
-                const cue = audioTime(atMs)
-                if (cue != null) playerRef.current?.playFrom(cue)
-              } : undefined}
-              onPreviewSpeaker={playable ? (atMs, endMs) => {
-                const cue = audioTime(atMs)
-                if (cue != null) playerRef.current?.playFrom(cue, audioTime(endMs) ?? roomRecordingDuration ?? undefined)
-              } : undefined}
-              speakerEditsDisabled={rebuildingTranscript || requestingTranscriptRebuild}
-              onClip={(line) => clipToSearchNotes({ kind: 'transcript', body: line.speaker ? `${line.speaker}: ${line.text}` : line.text, atMs: line.atMs })}
-              onCreateTask={openTask}
-              onRepaired={canRepairTranscript ? repairSaved : undefined}
-              suggestions={meeting.recording_job?.speakerSuggestions}
-              onRenamed={({ segments, transcript }) => {
-                setMeeting(prev => ({ ...prev, transcript_segments: segments, transcript }))
-                // The rename also moves attendees and action item owners on the server.
-                cache.invalidate(`/meetings/${id}`)
-                meetingsApi.get(id).then((fresh) => { if (fresh) setMeeting(fresh) }).catch(() => {})
-              }}
-            />
-          </div>
-        ) : (
-          <div className="bs-transcript-plain">
-            <pre>{plainPassage ? <>{plainPassage[0]}<mark ref={quoteRef} tabIndex={-1}>{plainPassage[1]}</mark>{plainPassage[2]}</> : transcriptText || 'No transcript yet.'}</pre>
-          </div>
-        )}
+        {transcriptBody(false)}
       </section>
       <div className="bs-mtg-sync">
         <EcosystemSyncStatus meetingId={id} />
@@ -804,11 +826,6 @@ export default function MeetingDetail() {
     </div>
   )
 
-  const voices = transcriptSegments ? speakersOf(transcriptSegments) : []
-  const at = playingAtMs ?? focusAtMs
-  const currentLine = playingAtMs == null && activeSourcePosition != null
-    ? displayedSegments?.find(line => line.sourcePosition === activeSourcePosition)
-    : at != null && displayedSegments ? displayedSegments[lineAt(displayedSegments, at)] : null
 
   return (
     <div className="bs-mtg bs-mtg-detail bs-meeting-workspace">
@@ -1054,6 +1071,8 @@ export default function MeetingDetail() {
                 <Section id="meeting-notes-heading" title="Notes" level={3} aside="Private unless you share with the team" />
                 <div className="bs-skin bs-mtg-notes"><MeetingNotesPanel meetingId={id} /></div>
               </section>
+              {/* The context column is hidden on phone; its one-line sync status sits here instead. */}
+              {isPhone && <div className="bs-mtg-sync"><EcosystemSyncStatus meetingId={id} /></div>}
             </TabPanel>
           )}
 
@@ -1066,33 +1085,11 @@ export default function MeetingDetail() {
                   ? <span className="bs-mut">{sourceAtMs != null && (playable || timedSegments) ? 'The transcript changed or expired. Showing the saved time.' : 'This passage is no longer available in the transcript.'}</span>
                   : sourceAtMs != null && !timedSegments && <span className="bs-mut">A timed transcript is unavailable.</span>}
               </div>}
-              <div className="bs-meeting-playback">
-                <section aria-label="Meeting speakers">
-                  <Section title="Speakers" level={3} />
-                  <div className="bs-meeting-voices">
-                    {voices.map(voice => {
-                      const lineCount = `${voice.lines} ${voice.lines === 1 ? 'line' : 'lines'}`
-                      return (
-                        <Key
-                          key={voice.name}
-                          aria-label={`${voice.name}, ${lineCount}`}
-                          aria-pressed={currentLine?.speaker === voice.name}
-                          onClick={() => {
-                            const first = transcriptSegments.find(line => line.speaker === voice.name)
-                            if (first) playMoment(first.atMs)
-                          }}
-                        >
-                          <span>{voice.name}</span>
-                          <span className="bs-lbl">{lineCount}</span>
-                        </Key>
-                      )
-                    })}
-                  </div>
-                  {!voices.length && <p className="bs-mut">Speaker timestamps are unavailable for this meeting.</p>}
-                  {currentLine && <p className="bs-meeting-caption"><b>{currentLine.speaker}</b> {currentLine.text}</p>}
-                </section>
-                {context}
-              </div>
+              {/* Full width: one field searches and asks, one speaker row, and only the list scrolls. */}
+              <section id="meeting-transcript" className="bs-mtg-room" aria-label="Transcript">
+                {askbox}
+                {transcriptBody(true)}
+              </section>
             </TabPanel>
           )}
 
