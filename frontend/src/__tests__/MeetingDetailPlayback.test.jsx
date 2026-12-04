@@ -888,14 +888,18 @@ describe('a pressed timecode plays the recording', () => {
     }
   })
 
-  test('a Transcript & recording speaker button includes its line count and plays from the first line', async () => {
+  test('a Transcript & recording speaker chip carries its line count and shows only that speaker', async () => {
     renderPage({ status: 'done', audioKept: true, durationMs: 60_000 })
     fireEvent.click(await screen.findByRole('tab', { name: 'Transcript & recording' }))
     const speaker = screen.getByRole('button', { name: 'Speaker 2, 1 line' })
     expect(speaker).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(speaker)
     expect(speaker).toHaveAttribute('aria-pressed', 'true')
-    expect(player.playFrom).toHaveBeenCalledExactlyOnceWith(22_000)
+    expect(screen.getAllByTestId('transcript-line').every(line => line.textContent.includes('Speaker 2'))).toBe(true)
+    expect(screen.getByRole('button', { name: 'Rename Speaker 2' })).toBeInTheDocument()
+    // One field searches and asks; the separate Ask box is gone.
+    expect(screen.getByLabelText('Search transcript or ask this meeting')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Question')).toBeNull()
   })
 
   test('routes legacy uploaded audio through Slate even without a timed transcript', async () => {

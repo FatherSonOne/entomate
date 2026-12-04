@@ -95,6 +95,20 @@ const followUpUpdate = z.object({
       summary: z.boolean().optional(),
       copy: z.boolean().optional(),
     }).optional(),
+    // The letter as edited; null goes back to the minutes.
+    body: z.object({
+      summary: z.string().max(4000).optional(),
+      decisions: z.array(z.string().max(600)).max(20).optional(),
+      items: z.array(z.object({
+        title: z.string().max(400),
+        owner: z.string().max(120).optional().nullable(),
+        due: z.string().max(40).optional().nullable(),
+      })).max(30).optional(),
+    }).nullable().optional(),
+    nextMeeting: z.object({
+      title: z.string().max(200),
+      when: z.string().max(80).optional().nullable(),
+    }).nullable().optional(),
   }),
   query: z.object({}).passthrough(),
   params: followUpParams,

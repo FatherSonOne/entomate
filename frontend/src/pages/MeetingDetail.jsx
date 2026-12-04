@@ -8,7 +8,7 @@ import ChatChannelSelector from '../components/ChatChannelSelector'
 import { useToast } from '../components/vc/ToastProvider'
 import EcosystemSyncStatus from '../components/EcosystemSyncStatus'
 import MeetingNotesPanel from '../components/meetings/MeetingNotesPanel'
-import TranscriptPanel, { lineAt } from '../components/meetings/TranscriptPanel'
+import TranscriptPanel from '../components/meetings/TranscriptPanel'
 import { TranscriptRepair } from '../components/meetings/TranscriptRepair'
 import { RecapReview } from '../components/meetings/RecapReview'
 import { MeetingNavigation, WORKSPACE } from '../components/meetings/MeetingNavigation'
@@ -21,18 +21,18 @@ import { DebriefLoader } from '../components/bot/DebriefLoader'
 import { LiveMeetingInsights } from '../components/meetings/LiveMeetingInsights'
 import CrmSendDrawer from '../components/meetings/CrmSendDrawer'
 import { useFollowUp, FollowUpLetter, FollowUpContext, FollowUpSending, FollowUpOptions } from '../components/meetings/FollowUpPanel'
-import { sendBlocker, sendingView } from '../services/followUpView'
+import { isCorrection, sendBlocker, sendingView } from '../services/followUpView'
 import { canPlay, isRebuildingTranscript, rebuildRecordingTranscript, toRecordingJob, toWaveformPeaks } from '../services/meetingRecorderService'
 import { recordingRebuildSource } from '../services/recordingProgress'
 import cache from '../services/apiCache'
 import { plainTextPassage, readPassageAnchor } from '../services/meetingSourceLink'
 import { clipToNotes } from '../services/searchNotesService'
-import { formatClock, speakersOf, toSegments, toSummaryMoments } from '../services/meetingTranscriptService'
+import { formatClock, toSegments, toSummaryMoments } from '../services/meetingTranscriptService'
 import MeetingIntelligencePanel from '../components/intelligence/MeetingIntelligencePanel'
 import { BotDebrief, BotMeetingPending } from '../components/bot/BotDebrief'
 import {
   TitleRule, Breadcrumbs, Section, Key, Signal, Display, Tape, Grid, Cell, Tabs, TabPanel, Drawer,
-  TextInput, TextArea, Menu, useMediaQuery, PHONE_QUERY,
+  TextInput, TextArea, Menu, ProgressLabel, useMediaQuery, PHONE_QUERY,
 } from '../components/bench'
 import { smoothScrollBehavior } from '../components/bench/motion'
 import { asList, meetingDate, meetingLengthMs, formatLength } from '../services/meetingView'
@@ -303,21 +303,26 @@ export default function MeetingDetail() {
     }
   }
 
-  const handleAskQuestion = async (e) => {
-    e.preventDefault()
-    if (!question.trim()) return
-
+  // Ask this meeting. The transcript's search field asks too, so this takes the text and says if it was answered.
+  const askMeeting = async (text) => {
+    const asked = String(text ?? '').trim()
+    if (!asked || askingQuestion) return false
     try {
       setAskingQuestion(true)
-      const result = await meetingsApi.ask(id, question)
-      setAnswer({ ...result, question: question.trim() })
-      setQuestion('')
+      const result = await meetingsApi.ask(id, asked)
+      setAnswer({ ...result, question: asked })
+      return true
     } catch (error) {
       console.error('Failed to ask question:', error)
       toast.error('Error', 'That question could not be answered. Try again.')
+      return false
     } finally {
       setAskingQuestion(false)
     }
+  }
+  const handleAskQuestion = async (e) => {
+    e.preventDefault()
+    if (await askMeeting(question)) setQuestion('')
   }
 
   // Send to CRM opens a drawer that shows exactly what goes before anything leaves.
@@ -357,22 +362,34 @@ export default function MeetingDetail() {
     }
   }
 
-  const [exportBusy, setExportBusy] = useState(false)
+  // One export at a time. `origin` says which key started it, so only that key animates.
+  const [exportJob, setExportJob] = useState({ origin: null, phase: 'idle' })
+  const exportBusy = exportJob.phase === 'busy'
+  const exportPhase = (origin) => (exportJob.origin === origin ? exportJob.phase : 'idle')
+  const exportSettleRef = useRef(0)
+  useEffect(() => () => window.clearTimeout(exportSettleRef.current), [])
   const exportName = meeting?.title?.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '-').slice(0, 100).replace(/[. ]+$/, '') || 'Meeting'
   const transcriptText = typeof meeting?.transcript === 'string' ? meeting.transcript : ''
   const hasTranscript = Boolean(transcriptSegments || transcriptText.trim())
-  const handleExport = async (kind, format) => {
+  const handleExport = async (kind, format, origin = 'header') => {
     const documentName = kind === 'recap' ? 'Recap' : 'Transcript'
-    setExportBusy(true)
+    window.clearTimeout(exportSettleRef.current)
+    setExportJob({ origin, phase: 'busy' })
+    let phase = 'done'
     try {
       await reportsApi.downloadMeetingDocument(id, kind, format, `${exportName} - ${documentName}.${format}`)
     } catch (err) {
       console.error('Failed to download meeting export:', err)
       toast.error('Error', `The ${kind} could not be downloaded`)
-    } finally {
-      setExportBusy(false)
+      phase = 'error'
     }
+    // Hold the closing beat long enough to read, then settle back to rest.
+    setExportJob({ origin, phase })
+    exportSettleRef.current = window.setTimeout(() => setExportJob({ origin: null, phase: 'idle' }), phase === 'done' ? 1600 : 2400)
   }
+  const exportStatus = exportJob.phase === 'busy' ? 'Preparing the export'
+    : exportJob.phase === 'done' ? 'Export downloaded'
+      : exportJob.phase === 'error' ? 'The export failed' : ''
 
   const handlePostToChat = async () => {
     if (!selectedChannel) {
@@ -630,6 +647,8 @@ export default function MeetingDetail() {
   // On the Follow-up tab the primary key is Send now, until it has gone out.
   const followUpRow = followUp.data?.row
   const followUpPrimary = activeTab === 'followup' && followUpRow && !['sent', 'sending'].includes(followUpRow.status)
+  // While the letter is being edited, its own Save is the one primary key.
+  const followUpEditing = activeTab === 'followup' && followUp.editing
   const followUpBlocker = followUp.data ? sendBlocker(followUp.data) : 'Loading'
 
   const actions = editingTitle ? (
@@ -666,9 +685,10 @@ export default function MeetingDetail() {
       />
       <Key icon={<ListChecks aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setShowIntel(true)}>Intelligence profile</Key>
       <Key onClick={handleSyncToCRM}>Send to CRM</Key>
+      <span className="bs-sr" role="status">{exportStatus}</span>
       <Menu
         label="Export meeting"
-        trigger={exportBusy ? 'Preparing export' : 'Export'}
+        trigger={<ProgressLabel phase={exportPhase('header')} idle="Export" busy="Preparing" done="Downloaded" error="Export failed" />}
         entries={[
           { key: 'recap-pdf', label: 'Recap PDF', disabled: exportBusy, onSelect: () => handleExport('recap', 'pdf') },
           { key: 'recap-docx', label: 'Recap Word (.docx)', disabled: exportBusy, onSelect: () => handleExport('recap', 'docx') },
@@ -676,7 +696,9 @@ export default function MeetingDetail() {
           { key: 'transcript-docx', label: 'Transcript Word (.docx)', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'docx') },
         ]}
       />
-      {followUpPrimary ? (
+      {followUpEditing ? (
+        <Key onClick={openShareModal}>Share recap</Key>
+      ) : followUpPrimary ? (
         <>
           <Key onClick={openShareModal}>Share recap</Key>
           <Key
@@ -686,7 +708,7 @@ export default function MeetingDetail() {
             title={followUpBlocker || undefined}
           >
             {followUp.busy === 'send' && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {followUp.busy === 'send' ? 'Sending' : 'Send now'}
+            {followUp.busy === 'send' ? 'Sending' : isCorrection(followUpRow) ? 'Send corrected version' : 'Send now'}
           </Key>
         </>
       ) : (
@@ -697,9 +719,72 @@ export default function MeetingDetail() {
     </>
   )
 
-  // The context column (a tab on phone): ask, earlier commitments, the transcript, ecosystem sync.
-  const context = (
-    <div className="bs-mtg-context">
+  const answerView = answer && (
+    <div className="bs-mtg-answer" aria-live="polite">
+      <div className="bs-mtg-answer-head">
+        {answer.question && <div className="bs-lbl">Q · {answer.question}</div>}
+        <Key size="sm" aria-label="Dismiss answer" onClick={() => setAnswer(null)}><X aria-hidden="true" /></Key>
+      </div>
+      <p className="bs-para">{answer.answer}</p>
+      {typeof answer.confidence === 'number' && (
+        <div className="bs-why">
+          <Signal tone="ai">Answer · {Math.round(answer.confidence * 100)}% confident</Signal>
+        </div>
+      )}
+    </div>
+  )
+
+  // Timed transcript lines: one field searches and asks; speakers filter, rename and merge in one row.
+  // `fill` (the Transcript tab) runs the list to the bottom of the window so only the transcript scrolls.
+  const transcriptBody = (fill) => transcriptSegments ? (
+    <div className="bs-transcript">
+      {canRepairTranscript && <TranscriptRepair key={id} meetingId={id} durationMs={roomRecordingDuration}
+        selection={repairSelection?.meetingId === id ? repairSelection : undefined}
+        disabled={rebuildingTranscript || requestingTranscriptRebuild} onSaved={repairSaved}
+        getBleedEdits={() => playerRef.current?.getBleedEdits()}
+        onListen={(startMs, endMs) => playerRef.current?.playFrom(startMs, endMs)} />}
+      <TranscriptPanel
+        key={meeting.id}
+        meetingId={meeting.id}
+        segments={displayedSegments}
+        fill={fill}
+        onAsk={askMeeting}
+        asking={askingQuestion}
+        answer={answerView}
+        focusAtMs={transcriptFocus}
+        focusEventId={focusEventId}
+        focusSourcePosition={activeSourcePosition}
+        focusSource={sourceAtMs != null && sourceAtMs === transcriptFocus}
+        playingAtMs={playable ? playingAtMs : null}
+        onPlayFrom={playable ? (atMs) => {
+          const cue = audioTime(atMs)
+          if (cue != null) playerRef.current?.playFrom(cue)
+        } : undefined}
+        onPreviewSpeaker={playable ? (atMs, endMs) => {
+          const cue = audioTime(atMs)
+          if (cue != null) playerRef.current?.playFrom(cue, audioTime(endMs) ?? roomRecordingDuration ?? undefined)
+        } : undefined}
+        speakerEditsDisabled={rebuildingTranscript || requestingTranscriptRebuild}
+        onClip={(line) => clipToSearchNotes({ kind: 'transcript', body: line.speaker ? `${line.speaker}: ${line.text}` : line.text, atMs: line.atMs })}
+        onCreateTask={openTask}
+        onRepaired={canRepairTranscript ? repairSaved : undefined}
+        suggestions={meeting.recording_job?.speakerSuggestions}
+        onRenamed={({ segments, transcript }) => {
+          setMeeting(prev => ({ ...prev, transcript_segments: segments, transcript }))
+          // The rename also moves attendees and action item owners on the server.
+          cache.invalidate(`/meetings/${id}`)
+          meetingsApi.get(id).then((fresh) => { if (fresh) setMeeting(fresh) }).catch(() => {})
+        }}
+      />
+    </div>
+  ) : (
+    <div className="bs-transcript-plain">
+      <pre>{plainPassage ? <>{plainPassage[0]}<mark ref={quoteRef} tabIndex={-1}>{plainPassage[1]}</mark>{plainPassage[2]}</> : transcriptText || 'No transcript yet.'}</pre>
+    </div>
+  )
+
+  // A plain-text transcript has no search field, so Ask keeps its own box.
+  const askbox = !transcriptSegments && (
       <section className="bs-mtg-askbox" aria-labelledby="meeting-ask-heading">
         <h3 id="meeting-ask-heading" className="bs-sr">Ask this meeting</h3>
         <form onSubmit={handleAskQuestion} className="bs-mtg-ask">
@@ -716,18 +801,14 @@ export default function MeetingDetail() {
             Ask
           </Key>
         </form>
-        {answer && (
-          <div className="bs-mtg-answer" aria-live="polite">
-            {answer.question && <div className="bs-lbl">Q · {answer.question}</div>}
-            <p className="bs-para">{answer.answer}</p>
-            {typeof answer.confidence === 'number' && (
-              <div className="bs-why">
-                <Signal tone="ai">Answer · {Math.round(answer.confidence * 100)}% confident</Signal>
-              </div>
-            )}
-          </div>
-        )}
+        {answerView}
       </section>
+  )
+
+  // The context column beside Minutes (desktop): earlier commitments, the transcript, ecosystem sync.
+  const context = (
+    <div className="bs-mtg-context">
+      {askbox}
       <CarryForward data={carryForward} title="From earlier meetings" />
       {/* Transcript and sync stay in view while the minutes scroll (desktop). */}
       <div className="bs-mtg-follow">
@@ -740,49 +821,7 @@ export default function MeetingDetail() {
             ? <Signal tone={focusAtMs != null ? 'brand' : 'off'}>{focusAtMs != null ? `At ${formatClock(focusAtMs)}` : `${transcriptSegments.length} lines`}</Signal>
             : meeting.transcript ? <Signal tone="off">Plain text</Signal> : undefined}
         />
-        {transcriptSegments ? (
-          // Timed lines: search and speaker rename.
-          <div className="bs-transcript">
-            {canRepairTranscript && <TranscriptRepair key={id} meetingId={id} durationMs={roomRecordingDuration}
-              selection={repairSelection?.meetingId === id ? repairSelection : undefined}
-              disabled={rebuildingTranscript || requestingTranscriptRebuild} onSaved={repairSaved}
-              getBleedEdits={() => playerRef.current?.getBleedEdits()}
-              onListen={(startMs, endMs) => playerRef.current?.playFrom(startMs, endMs)} />}
-            <TranscriptPanel
-              key={meeting.id}
-              meetingId={meeting.id}
-              segments={displayedSegments}
-              focusAtMs={transcriptFocus}
-              focusEventId={focusEventId}
-              focusSourcePosition={activeSourcePosition}
-              focusSource={sourceAtMs != null && sourceAtMs === transcriptFocus}
-              playingAtMs={playable ? playingAtMs : null}
-              onPlayFrom={playable ? (atMs) => {
-                const cue = audioTime(atMs)
-                if (cue != null) playerRef.current?.playFrom(cue)
-              } : undefined}
-              onPreviewSpeaker={playable ? (atMs, endMs) => {
-                const cue = audioTime(atMs)
-                if (cue != null) playerRef.current?.playFrom(cue, audioTime(endMs) ?? roomRecordingDuration ?? undefined)
-              } : undefined}
-              speakerEditsDisabled={rebuildingTranscript || requestingTranscriptRebuild}
-              onClip={(line) => clipToSearchNotes({ kind: 'transcript', body: line.speaker ? `${line.speaker}: ${line.text}` : line.text, atMs: line.atMs })}
-              onCreateTask={openTask}
-              onRepaired={canRepairTranscript ? repairSaved : undefined}
-              suggestions={meeting.recording_job?.speakerSuggestions}
-              onRenamed={({ segments, transcript }) => {
-                setMeeting(prev => ({ ...prev, transcript_segments: segments, transcript }))
-                // The rename also moves attendees and action item owners on the server.
-                cache.invalidate(`/meetings/${id}`)
-                meetingsApi.get(id).then((fresh) => { if (fresh) setMeeting(fresh) }).catch(() => {})
-              }}
-            />
-          </div>
-        ) : (
-          <div className="bs-transcript-plain">
-            <pre>{plainPassage ? <>{plainPassage[0]}<mark ref={quoteRef} tabIndex={-1}>{plainPassage[1]}</mark>{plainPassage[2]}</> : transcriptText || 'No transcript yet.'}</pre>
-          </div>
-        )}
+        {transcriptBody(false)}
       </section>
       <div className="bs-mtg-sync">
         <EcosystemSyncStatus meetingId={id} />
@@ -791,11 +830,6 @@ export default function MeetingDetail() {
     </div>
   )
 
-  const voices = transcriptSegments ? speakersOf(transcriptSegments) : []
-  const at = playingAtMs ?? focusAtMs
-  const currentLine = playingAtMs == null && activeSourcePosition != null
-    ? displayedSegments?.find(line => line.sourcePosition === activeSourcePosition)
-    : at != null && displayedSegments ? displayedSegments[lineAt(displayedSegments, at)] : null
 
   return (
     <div className="bs-mtg bs-mtg-detail bs-meeting-workspace">
@@ -1041,6 +1075,8 @@ export default function MeetingDetail() {
                 <Section id="meeting-notes-heading" title="Notes" level={3} aside="Private unless you share with the team" />
                 <div className="bs-skin bs-mtg-notes"><MeetingNotesPanel meetingId={id} /></div>
               </section>
+              {/* The context column is hidden on phone; its one-line sync status sits here instead. */}
+              {isPhone && <div className="bs-mtg-sync"><EcosystemSyncStatus meetingId={id} /></div>}
             </TabPanel>
           )}
 
@@ -1053,33 +1089,11 @@ export default function MeetingDetail() {
                   ? <span className="bs-mut">{sourceAtMs != null && (playable || timedSegments) ? 'The transcript changed or expired. Showing the saved time.' : 'This passage is no longer available in the transcript.'}</span>
                   : sourceAtMs != null && !timedSegments && <span className="bs-mut">A timed transcript is unavailable.</span>}
               </div>}
-              <div className="bs-meeting-playback">
-                <section aria-label="Meeting speakers">
-                  <Section title="Speakers" level={3} />
-                  <div className="bs-meeting-voices">
-                    {voices.map(voice => {
-                      const lineCount = `${voice.lines} ${voice.lines === 1 ? 'line' : 'lines'}`
-                      return (
-                        <Key
-                          key={voice.name}
-                          aria-label={`${voice.name}, ${lineCount}`}
-                          aria-pressed={currentLine?.speaker === voice.name}
-                          onClick={() => {
-                            const first = transcriptSegments.find(line => line.speaker === voice.name)
-                            if (first) playMoment(first.atMs)
-                          }}
-                        >
-                          <span>{voice.name}</span>
-                          <span className="bs-lbl">{lineCount}</span>
-                        </Key>
-                      )
-                    })}
-                  </div>
-                  {!voices.length && <p className="bs-mut">Speaker timestamps are unavailable for this meeting.</p>}
-                  {currentLine && <p className="bs-meeting-caption"><b>{currentLine.speaker}</b> {currentLine.text}</p>}
-                </section>
-                {context}
-              </div>
+              {/* Full width: one field searches and asks, one speaker row, and only the list scrolls. */}
+              <section id="meeting-transcript" className="bs-mtg-room" aria-label="Transcript">
+                {askbox}
+                {transcriptBody(true)}
+              </section>
             </TabPanel>
           )}
 
@@ -1174,11 +1188,11 @@ export default function MeetingDetail() {
               <Key size="sm" onClick={() => { setShowShareModal(false); chooseTab('followup') }}>
                 Email the people who were there
               </Key>
-              <Key size="sm" onClick={() => handleExport('recap', 'pdf')} disabled={exportBusy}>
-                {exportBusy ? 'Preparing export' : 'Download PDF'}
+              <Key size="sm" onClick={() => handleExport('recap', 'pdf', 'share-pdf')} disabled={exportBusy}>
+                <ProgressLabel phase={exportPhase('share-pdf')} idle="Download PDF" busy="Preparing PDF" done="Downloaded" error="Download failed" />
               </Key>
-              <Key size="sm" onClick={() => handleExport('recap', 'docx')} disabled={exportBusy}>
-                Download Word (.docx)
+              <Key size="sm" onClick={() => handleExport('recap', 'docx', 'share-docx')} disabled={exportBusy}>
+                <ProgressLabel phase={exportPhase('share-docx')} idle="Download Word (.docx)" busy="Preparing Word file" done="Downloaded" error="Download failed" />
               </Key>
             </div>
           </div>

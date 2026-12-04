@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  addRecipients, canEdit, clock, normalizeFollowUp, peopleLine, sendBlocker, sendingView, type FollowUpData,
+  addRecipients, canEdit, clock, draftFrom, isCorrection, letterParts, normalizeFollowUp, patchFrom, peopleLine,
+  sendBlocker, sendingView, type FollowUpData,
 } from '../services/followUpView'
 
 const reply = (row: Record<string, unknown> | null, extra: Record<string, unknown> = {}): FollowUpData => normalizeFollowUp({
@@ -58,7 +59,9 @@ describe('sendBlocker and canEdit', () => {
   })
   it('blocks once sent, without permission, without mail or people', () => {
     expect(sendBlocker(reply({ status: 'sent' }))).toMatch(/already/)
-    expect(canEdit(reply({ status: 'sent' }))).toBe(false)
+    expect(canEdit(reply({ status: 'sent' }))).toBe(true) // edits become a corrected version
+    expect(canEdit(reply({ status: 'sending' }))).toBe(false)
+    expect(canEdit(reply({}, { canSend: false }))).toBe(false)
     expect(sendBlocker(reply({}, { canSend: false }))).toMatch(/admin/)
     expect(sendBlocker(reply({}, { mailReady: false }))).toMatch(/not set up/)
     expect(sendBlocker(reply({ recipients: [] }))).toMatch(/Add/)
@@ -80,5 +83,38 @@ describe('labels', () => {
     expect(peopleLine([{ name: 'Ana Ruiz', email: 'a@x.test', source: 'invite' }, { name: null, email: 'bo@x.test', source: 'added' }])).toBe('Ana and bo')
     expect(clock('2026-11-23T09:07:00Z', 'UTC')).toBe('09:07')
     expect(clock(null)).toBe('')
+  })
+})
+
+describe('editing the letter', () => {
+  it('shows the edited body over the minutes', () => {
+    expect(letterParts(reply({})).decisions).toEqual(['Ship'])
+    const d = reply({ body: { summary: 'Fixed', decisions: ['Ship on Fri'], items: [] } })
+    expect(letterParts(d)).toEqual({ summary: 'Fixed', decisions: ['Ship on Fri'], items: [] })
+  })
+
+  it('round-trips a draft and drops blank rows', () => {
+    const d = draftFrom(reply({ next_meeting: { title: 'Weekly', when: 'Fri 11 Dec' } }))!
+    expect(d.subject).toBe('Follow-up: Q4')
+    expect(d.items).toEqual([{ title: 'Brief', owner: 'Ana', due: 'Fri 27 Nov' }])
+    const patch = patchFrom({ ...d, decisions: ['Ship ', ''], items: [...d.items, { title: ' ', owner: 'x', due: null }], nextWhen: '' })
+    expect(patch.body).toEqual({ summary: 'S', decisions: ['Ship'], items: [{ title: 'Brief', owner: 'Ana', due: 'Fri 27 Nov' }] })
+    expect(patch.nextMeeting).toEqual({ title: 'Weekly', when: null })
+    expect(patchFrom({ ...d, nextTitle: '' }).nextMeeting).toBeNull()
+  })
+
+  it('marks a correction of a sent one in the subject, once', () => {
+    expect(draftFrom(reply({ status: 'sent' }))!.subject).toBe('Corrected: Follow-up: Q4')
+    expect(draftFrom(reply({ status: 'sent', subject: 'Corrected: X' }))!.subject).toBe('Corrected: X')
+  })
+
+  it('a held correction says the first version went and waits for you', () => {
+    const d = reply({ history: [{ sent_at: '2026-12-04T12:17:00Z', subject: 'Follow-up: Q4' }] })
+    expect(isCorrection(d.row)).toBe(true)
+    const v = sendingView(d, 'UTC')
+    expect(v.word).toBe('Correction held')
+    expect(v.sub).toContain('12:17')
+    expect(v.tabWord).toBe('Correction')
+    expect(isCorrection(reply({ status: 'sent', history: [{ sent_at: null }] }).row)).toBe(false)
   })
 })

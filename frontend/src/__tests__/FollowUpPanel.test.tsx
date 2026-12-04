@@ -119,7 +119,7 @@ describe('follow-up read and mutation ordering', () => {
     mutate.mockResolvedValueOnce(edited)
     const { result } = renderHook(() => useFollowUp('m1', true))
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f1'))
-    let retry!: Promise<void>
+    let retry!: Promise<unknown>
     act(() => { retry = result.current.retry() })
     await act(async () => { await result.current.save({ subject: 'Saved edit' }) })
     await act(async () => { outcome === 'success' ? read.resolve(draft) : read.reject(new Error('Old read failed')); await retry })
@@ -134,7 +134,7 @@ describe('follow-up read and mutation ordering', () => {
     mutate.mockReturnValueOnce(write.promise)
     const { result } = renderHook(() => useFollowUp('m1', true))
     await waitFor(() => expect(result.current.data?.row?.subject).toBe('Saved edit'))
-    let retry!: Promise<void>, save!: Promise<void>
+    let retry!: Promise<unknown>, save!: Promise<unknown>
     act(() => { retry = result.current.retry(); save = result.current.save({ opening: 'Another edit' }) })
     await act(async () => { read.resolve(draft); await retry })
     expect(result.current.data?.row?.subject).toBe('Saved edit')
@@ -148,7 +148,7 @@ describe('follow-up read and mutation ordering', () => {
     mutate.mockReturnValueOnce(write.promise)
     const { result } = renderHook(() => useFollowUp('m1', true))
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f1'))
-    let save!: Promise<void>, retry!: Promise<void>
+    let save!: Promise<unknown>, retry!: Promise<unknown>
     act(() => { save = result.current.save({ subject: 'Saved edit' }); retry = result.current.retry() })
     await act(async () => { write.resolve(edited); await save })
     await act(async () => { read.resolve(draft); await retry })
@@ -188,7 +188,7 @@ describe('follow-up read and mutation ordering', () => {
     mutate.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const { result } = renderHook(() => useFollowUp('m1', true))
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f1'))
-    let firstSave!: Promise<void>, secondSave!: Promise<void>, retry!: Promise<void>
+    let firstSave!: Promise<unknown>, secondSave!: Promise<unknown>, retry!: Promise<unknown>
     act(() => { firstSave = result.current.save({ subject: 'Saved edit' }); secondSave = result.current.save({ opening: 'New opening' }); retry = result.current.retry() })
     await act(async () => { first.resolve(edited); await firstSave })
     expect(result.current.busy).toBe('save')
@@ -206,7 +206,7 @@ describe('follow-up read and mutation ordering', () => {
     mutate.mockResolvedValueOnce(reply)
     const { result } = renderHook(() => useFollowUp('m1', true))
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f1'))
-    let retry!: Promise<void>
+    let retry!: Promise<unknown>
     act(() => { retry = result.current.retry() })
     await act(async () => { await (kind === 'auto' ? result.current.setAutoSend(true) : result.current[kind]()) })
     await act(async () => { read.resolve(draft); await retry })
@@ -287,7 +287,7 @@ describe('follow-up request isolation', () => {
     const first = pending(), second = pending()
     load.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const { result } = renderHook(() => useFollowUp('m1', true))
-    let retry!: Promise<void>
+    let retry!: Promise<unknown>
     act(() => { retry = result.current.retry() })
     await act(async () => { second.resolve(otherDraft); await retry })
     await act(async () => { first.resolve(draft) })
@@ -347,7 +347,7 @@ describe('follow-up request isolation', () => {
     mutate.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise)
     const { result, rerender } = renderHook(({ id }) => useFollowUp(id, true), { initialProps: { id: 'm1' } })
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f1'))
-    let oldSave!: Promise<void>, newSave!: Promise<void>
+    let oldSave!: Promise<unknown>, newSave!: Promise<unknown>
     act(() => { oldSave = result.current.save({ subject: 'Old meeting' }) })
     rerender({ id: 'm2' })
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f2'))
@@ -366,7 +366,7 @@ describe('follow-up request isolation', () => {
     mutate.mockReturnValueOnce(mutation.promise)
     const { result, rerender } = renderHook(({ id }) => useFollowUp(id, true), { initialProps: { id: 'm1' } })
     await waitFor(() => expect(result.current.data?.row?.id).toBe('f1'))
-    let done!: Promise<void>
+    let done!: Promise<unknown>
     act(() => { done = kind === 'save' ? result.current.save({ subject: 'Updated' }) : kind === 'auto' ? result.current.setAutoSend(true) : result.current[kind]() })
     expect(mutate.mock.calls[0]).toEqual(kind === 'save' ? ['m1', { subject: 'Updated' }] : kind === 'auto' ? [true] : ['m1'])
     expect(result.current.busy).toBe(kind)
@@ -377,5 +377,47 @@ describe('follow-up request isolation', () => {
     expect(result.current.data?.row?.id).toBe('f2')
     expect(result.current.data?.autoSend).toBe(false)
     expect(success).not.toHaveBeenCalled()
+  })
+})
+
+describe('editing the letter', () => {
+  const scheduled = {
+    followUp: {
+      id: 'f1', status: 'scheduled', send_at: '2099-01-01T00:00:00Z', subject: 'Follow-up: M2', opening: 'Hi all', signoff: 'Thanks',
+      recipients: [{ name: 'Info', email: 'info@x.test', source: 'invite' }], include: { decisions: true, items: true },
+    },
+    parts: { summary: 'S', decisions: ['Ensure Delane is present'], items: [{ title: 'Grant LOIs', owner: 'Magan Messana', due: 'Mon 21 Dec' }] },
+    autoSend: true, mailReady: true, canSend: true,
+  }
+
+  it('holds a scheduled one on Edit and saves the fixed words as the letter', async () => {
+    load.mockResolvedValue(scheduled)
+    const held = { ...scheduled, followUp: { ...scheduled.followUp, status: 'draft', send_at: null, edited_at: '2026-12-04T12:00:00Z' } }
+    mutate.mockResolvedValueOnce(held).mockImplementationOnce(async () => ({
+      ...held, followUp: { ...held.followUp, body: { summary: 'S', decisions: ['Ensure Delaine is present'], items: [{ title: 'Grant LOIs', owner: 'Megan Messana', due: 'Mon 21 Dec' }] } },
+    }))
+    render(<Panel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(mutate).toHaveBeenNthCalledWith(1, 'm1', {})
+    fireEvent.change(screen.getByLabelText('Decision 1'), { target: { value: 'Ensure Delaine is present' } })
+    fireEvent.change(screen.getByLabelText('Who is on task 1'), { target: { value: 'Megan Messana' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2))
+    expect(mutate.mock.calls[1]).toEqual(['m1', expect.objectContaining({
+      body: { summary: 'S', decisions: ['Ensure Delaine is present'], items: [{ title: 'Grant LOIs', owner: 'Megan Messana', due: 'Mon 21 Dec' }] },
+    })])
+    expect(await screen.findByText('Ensure Delaine is present')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Decision 1')).not.toBeInTheDocument()
+  })
+
+  it('offers a corrected version for a sent one', async () => {
+    load.mockResolvedValue({ ...scheduled, followUp: { ...scheduled.followUp, status: 'sent', sent_at: '2026-12-04T12:17:00Z', send_at: null } })
+    render(<Panel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit and correct' }))
+    expect(mutate).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Subject')).toHaveValue('Corrected: Follow-up: M2')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
   })
 })

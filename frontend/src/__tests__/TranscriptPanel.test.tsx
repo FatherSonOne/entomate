@@ -7,7 +7,7 @@ const cacheMock = vi.hoisted(() => ({ invalidate: vi.fn() }))
 vi.mock('../services/api', () => ({ meetingsApi: api }))
 vi.mock('../services/apiCache', () => ({ default: cacheMock }))
 
-import TranscriptPanel from '../components/meetings/TranscriptPanel'
+import TranscriptPanel, { looksLikeQuestion } from '../components/meetings/TranscriptPanel'
 import { formatClock, toSegments, matchingLines, toSuggestions, isGenericSpeaker, type TranscriptSegment } from '../services/meetingTranscriptService'
 
 const MEETING = 'meeting-1'
@@ -46,7 +46,8 @@ describe('TranscriptPanel', () => {
     expect(lines).toHaveLength(3)
     expect(lines[1]).toHaveTextContent('1:05')
     expect(lines[1]).toHaveTextContent('Ann Lee')
-    expect(screen.getByRole('button', { name: 'Rename Speaker 200' })).toHaveTextContent('2')
+    expect(screen.getByRole('button', { name: 'Speaker 200, 2 lines' })).toHaveTextContent('2')
+    expect(screen.getByRole('button', { name: 'Rename Speaker 200' })).toBeInTheDocument()
   })
 
   test('search counts matches and steps through them', () => {
@@ -80,7 +81,7 @@ describe('TranscriptPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Merge$/ }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Rename Speaker 200' })).toBeNull())
     expect(api.mergeSpeakers).toHaveBeenCalledWith(MEETING, 'Speaker 200', 'Ann Lee')
-    expect(screen.getByRole('button', { name: 'Rename Ann Lee' })).toHaveTextContent('3')
+    expect(screen.getByRole('button', { name: 'Ann Lee, 3 lines' })).toHaveTextContent('3')
   })
 
   test('renaming a speaker updates every line and tells the page', async () => {
@@ -181,5 +182,43 @@ describe('speaker name suggestions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Suggest names' }))
     expect(await screen.findByRole('status')).toHaveTextContent('No names could be worked out')
     expect(api.suggestSpeakers).toHaveBeenCalledWith(MEETING)
+  })
+
+  test('a speaker chip shows only their lines; All shows everyone again', () => {
+    render(<TranscriptPanel meetingId={MEETING} segments={SEGMENTS} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ann Lee, 1 line' }))
+    expect(screen.getByRole('button', { name: 'Ann Lee, 1 line' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByTestId('transcript-line')).toHaveLength(1)
+    fireEvent.change(screen.getByLabelText('Search transcript'), { target: { value: 'budget' } })
+    expect(screen.getByText('1 of 1')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^All/ }))
+    expect(screen.getAllByTestId('transcript-line')).toHaveLength(3)
+    expect(screen.getByText('1 of 2')).toBeInTheDocument()
+  })
+
+  test('one field searches and asks: Enter asks a question, steps through words that match', async () => {
+    const onAsk = vi.fn().mockResolvedValue(true)
+    render(<TranscriptPanel meetingId={MEETING} segments={SEGMENTS} onAsk={onAsk} />)
+    const field = screen.getByLabelText('Search transcript or ask this meeting')
+    fireEvent.change(field, { target: { value: 'budget' } })
+    fireEvent.submit(field)
+    expect(onAsk).not.toHaveBeenCalled()
+    expect(screen.getByText('2 of 2')).toBeInTheDocument()
+
+    fireEvent.change(field, { target: { value: 'what did Ann approve?' } })
+    fireEvent.submit(field)
+    await waitFor(() => expect(onAsk).toHaveBeenCalledWith('what did Ann approve?'))
+    await waitFor(() => expect(field).toHaveValue(''))
+
+    fireEvent.change(field, { target: { value: 'budget' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    await waitFor(() => expect(onAsk).toHaveBeenCalledWith('budget'))
+  })
+
+  test('looksLikeQuestion', () => {
+    expect(looksLikeQuestion('budget?')).toBe(true)
+    expect(looksLikeQuestion('who owns the form')).toBe(true)
+    expect(looksLikeQuestion('what')).toBe(false)
+    expect(looksLikeQuestion('budget approved')).toBe(false)
   })
 })

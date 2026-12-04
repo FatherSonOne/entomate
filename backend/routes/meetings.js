@@ -1525,17 +1525,25 @@ router.get('/:id/follow-up', authenticate, validate(schemas.followUpAction), asy
   }
 });
 
-/** PUT /api/meetings/:id/follow-up — save edits; a scheduled one waits for Send now. */
+/**
+ * PUT /api/meetings/:id/follow-up — save edits. A scheduled one waits for Send
+ * now; a sent one becomes a corrected version (the sent one is kept in history).
+ * Same people as Send: the person it is sent for, or a workspace owner/admin.
+ */
 router.put('/:id/follow-up', authenticate, validate(schemas.followUpUpdate), async (req, res) => {
   try {
     if (!supabase) return res.status(503).json({ error: 'Database not configured' });
     const orgId = await meetingOrgOrRespond(req, res, req.params.id);
     if (!orgId) return;
-    const out = await followUp.update(req.params.id, req.body);
+    const current = await followUp.getOrCreate(req.params.id, { userId: req.user.id });
+    if (!current?.row) return res.status(404).json({ error: 'No follow-up for this meeting yet' });
+    if (!(await followUp.canSend(req.user.id, current.row, orgId))) {
+      return res.status(403).json({ error: 'Only the person it is sent for, or a workspace admin, can edit it.' });
+    }
+    const out = await followUp.update(req.params.id, req.body, { minutes: current.parts });
     if (out.error === 'not_found') return res.status(404).json({ error: 'No follow-up for this meeting yet' });
-    if (out.error === 'locked') return res.status(409).json({ error: 'It has already gone out.', status: out.status });
-    const result = await followUp.getOrCreate(req.params.id, { userId: req.user.id });
-    res.json(await followUpPayload(req, { ...result, row: out.row }, orgId));
+    if (out.error === 'locked') return res.status(409).json({ error: 'It is going out right now. Edit it again once it has sent.', status: out.status });
+    res.json(await followUpPayload(req, { ...current, row: out.row }, orgId));
   } catch (error) {
     log.error('Error saving follow-up:', { error: error.message || error });
     res.status(500).json({ error: 'Could not save the follow-up' });
@@ -1561,6 +1569,11 @@ function followUpAction(action) {
         log.info('Follow-up sent', { meetingId: req.params.id, orgId });
         return res.json(await followUpPayload(req, { ...current, row: out.row }, orgId));
       }
+      if (action === 'discard') {
+        const out = await followUp.discardCorrection(req.params.id);
+        if (out.error) return res.status(409).json({ error: 'There is no unsent correction to throw away.' });
+        return res.json(await followUpPayload(req, { ...current, row: out.row }, orgId));
+      }
       const row = await followUp.stop(req.params.id);
       if (!row) return res.status(409).json({ error: 'It has already gone out.' });
       res.json(await followUpPayload(req, { ...current, row }, orgId));
@@ -1573,6 +1586,7 @@ function followUpAction(action) {
 
 router.post('/:id/follow-up/send', authenticate, validate(schemas.followUpAction), followUpAction('send'));
 router.post('/:id/follow-up/stop', authenticate, validate(schemas.followUpAction), followUpAction('stop'));
+router.post('/:id/follow-up/discard', authenticate, validate(schemas.followUpAction), followUpAction('discard'));
 
 module.exports = router;
 
