@@ -101,3 +101,30 @@ describe('recording state', () => {
     expect(buildBotView({ session: { ...base, status: 'in_call', ended_at: null }, now: NOW }).recording).toBeNull();
   });
 });
+
+describe('bot sent the night before', () => {
+  const { buildBotView, inCallAt } = require('../services/botView');
+  const session = {
+    id: 's1', meeting_id: 'm1', platform: 'zoom', status: 'in_call',
+    started_at: '2026-12-04T03:31:12Z', join_at: '2026-12-04T15:00:00Z',
+    live_state: { recording: true, recordingAt: '2026-12-04T15:04:26Z', heard: { lastAt: '2026-12-04T15:10:00Z', lines: 4, speakers: ['Delaine'] } },
+    events: [
+      { event: 'sent', by: 'manual', receivedAt: '2026-12-04T03:31:12Z' },
+      { event: 'joining_call', at: '2026-12-04T14:59:59Z' },
+      { event: 'in_waiting_room', at: '2026-12-04T15:00:01Z' },
+      { event: 'in_call_not_recording', at: '2026-12-04T15:04:24Z' },
+      { event: 'in_call_recording', at: '2026-12-04T15:04:25Z' }
+    ]
+  };
+  test('counts from admission, not the send', () => {
+    expect(inCallAt(session)).toBe('2026-12-04T15:04:24.000Z');
+    const v = buildBotView({ session, now: Date.parse('2026-12-04T15:20:00Z') });
+    expect(v.inCallAt).toBe('2026-12-04T15:04:24.000Z');
+    expect(v.recordingSince).toBe('2026-12-04T15:04:25.000Z');
+    expect(v.heard).toMatchObject({ lines: 4, speakers: ['Delaine'] });
+    expect(v.timeline.map((t) => t.label)).toEqual(['Sent', 'Joining', 'In the lobby', 'Admitted', 'Recording']);
+  });
+  test('old rows without events fall back to the launch time', () => {
+    expect(inCallAt({ started_at: '2026-12-01T10:00:00Z' })).toBe('2026-12-01T10:00:00Z');
+  });
+});

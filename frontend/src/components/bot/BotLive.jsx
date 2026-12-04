@@ -17,7 +17,7 @@ const POLL_MS = 2000
 
 /** Caption lines for a live session, polled every 2 s while `active`. */
 export function useBotCaptions(sessionId, active) {
-  const [state, setState] = useState({ lines: [], seq: 0, paused: false, pausedByYou: false, lastLineAt: null, watchingSince: null, captionsOn: null, optOutsHidden: false, available: false })
+  const [state, setState] = useState({ lines: [], seq: 0, paused: false, pausedByYou: false, lastLineAt: null, watchingSince: null, captionsOn: null, heard: null, optOutsHidden: false, available: false })
   const seqRef = useRef(0)
   useEffect(() => { seqRef.current = 0; setState((s) => ({ ...s, lines: [], seq: 0 })) }, [sessionId])
   const poll = useCallback(async () => {
@@ -33,6 +33,7 @@ export function useBotCaptions(sessionId, active) {
         lastLineAt: typeof res?.lastLineAt === 'string' ? res.lastLineAt : null,
         watchingSince: typeof res?.watchingSince === 'string' ? res.watchingSince : null,
         captionsOn: typeof res?.captionsOn === 'boolean' ? res.captionsOn : null,
+        heard: res?.heard && typeof res.heard === 'object' ? res.heard : null,
         optOutsHidden: Boolean(res?.optOutsHidden),
         available: s.available || seqRef.current > 0 || fresh.length > 0,
       }))

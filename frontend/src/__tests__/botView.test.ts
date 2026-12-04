@@ -21,6 +21,8 @@ describe('botView', () => {
   test('elapsed runs to now while live and stops at the end', () => {
     expect(elapsedMs({ startedAt: '2026-11-22T15:00:00Z', endedAt: null }, NOW)).toBe(3600000)
     expect(elapsedMs({ startedAt: '2026-11-22T15:00:00Z', endedAt: '2026-11-22T15:24:00Z' }, NOW)).toBe(1440000)
+    // Sent the night before, admitted at 15:30: counts from admission.
+    expect(elapsedMs({ startedAt: '2026-11-22T03:00:00Z', inCallAt: '2026-11-22T15:30:00Z', endedAt: null }, NOW)).toBe(1800000)
     expect(elapsedMs({ startedAt: null, endedAt: null }, NOW)).toBe(0)
   })
 

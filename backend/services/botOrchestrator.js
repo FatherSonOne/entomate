@@ -1173,6 +1173,7 @@ async function ingestSessionTranscript(sessionId) {
 }
 
 module.exports = {
+  saveLiveState,
   launchBotSession,
   rescheduleBotSession,
   stopBotSession,

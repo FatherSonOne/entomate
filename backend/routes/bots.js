@@ -207,6 +207,24 @@ async function optedOutFor(sessionId) {
 }
 
 /**
+ * Keep the latest "heard" summary on the session row (at most every 20 s per
+ * call), so the live view can prove the bot hears people even after a
+ * restart, and a person (or a support thread) can check it in the database.
+ */
+const HEARD_SAVE_MS = 20 * 1000;
+const heardSavedAt = new Map();
+function persistHeard(sessionId) {
+  const last = heardSavedAt.get(sessionId) || 0;
+  if (Date.now() - last < HEARD_SAVE_MS) return;
+  heardSavedAt.set(sessionId, Date.now());
+  if (heardSavedAt.size > 500) heardSavedAt.delete(heardSavedAt.keys().next().value);
+  const heard = captions.heardSummary(sessionId);
+  if (!heard) return;
+  orchestrator.saveLiveState(sessionId, { heard })
+    .catch((err) => log.warn('Could not save heard summary', { sessionId, error: err.message }));
+}
+
+/**
  * POST /api/admin/bots/realtime/:sessionId?token=<t> — Recall's real-time
  * transcript events (transcript.data) for live captions. Accepted with the
  * per-session token from the launch URL, or with Recall's workspace-secret
@@ -219,7 +237,8 @@ router.post('/realtime/:sessionId', async (req, res) => {
   if (!ok) return res.status(401).json({ error: 'Invalid realtime token' });
   try {
     if (req.body?.event === 'transcript.data') {
-      captions.addTranscriptEvent(sessionId, req.body, await optedOutFor(sessionId));
+      const line = captions.addTranscriptEvent(sessionId, req.body, await optedOutFor(sessionId));
+      if (line) persistHeard(sessionId);
     }
     res.json({ ok: true });
   } catch (err) {
@@ -239,8 +258,13 @@ router.get('/:sessionId/captions', authenticate, authorizeOrgRole(MEMBER_ROLES, 
       ? await supabaseAdmin.from('bot_sessions').select('live_state').eq('id', req.params.sessionId).maybeSingle()
       : { data: null };
     const ls = session?.live_state || {};
+    // Lines from before a restart are gone; the saved summary still says when someone was last heard.
+    const heard = ls.heard && typeof ls.heard === 'object' ? ls.heard : null;
+    const lastLineAt = [out.lastLineAt, heard?.lastAt].filter(Boolean).sort().pop() || null;
     res.json({
       ...out,
+      lastLineAt,
+      heard: captions.heardSummary(req.params.sessionId) || heard,
       paused: out.paused || ls.recording === false,
       pausedByYou: Boolean(ls.pausedByYou) && ls.recording === false,
       captionsOn: typeof ls.captions === 'boolean' ? ls.captions : null

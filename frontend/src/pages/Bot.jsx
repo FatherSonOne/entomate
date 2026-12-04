@@ -143,7 +143,14 @@ export default function Bot() {
             {live ? (
               <>
                 <Readout label="Status" value={<Signal tone={sig.tone}>{sig.word}</Signal>} context={live.autoJoin ? 'Sent by your calendar' : 'Sent by hand'} />
-                <Readout label="Joined" value={live.startedAt ? when(live.startedAt) : '—'} />
+                <Readout label="In the call since" value={live.inCallAt && live.phase === 'live' ? when(live.inCallAt) : '—'} context={live.startedAt ? `Sent ${when(live.startedAt)}` : undefined} />
+                {live.timeline?.length > 0 && (
+                  <ol className="bs-bot-timeline" aria-label="What the bot has done">
+                    {live.timeline.map((t) => (
+                      <li key={`${t.key}-${t.at}`}><span className="bs-lbl">{new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span> {t.label}</li>
+                    ))}
+                  </ol>
+                )}
               </>
             ) : null}
             <Section title="Last runs" level={3} />
