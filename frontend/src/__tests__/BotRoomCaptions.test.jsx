@@ -53,4 +53,24 @@ describe('reviewing a finished bot room', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry transcript' }))
     expect(await screen.findByText('Early in the call')).toBeVisible()
   })
+
+  test('back to top pauses auto-follow and focuses the room header', () => {
+    const view = { ...ready, phase: 'live' }
+    const page = render(<><a id="bot-room-top" href="/bot">Live rooms</a><BotRoomCaptions view={view} captions={cached} /></>)
+    const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(500)
+    try {
+      fireEvent.scroll(window)
+      fireEvent.click(screen.getByRole('button', { name: 'Back to top' }))
+      expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' })
+      expect(screen.getByRole('link', { name: 'Live rooms' })).toHaveFocus()
+      expect(screen.getByText('Reading earlier captions')).toBeVisible()
+      const calls = vi.mocked(window.scrollTo).mock.calls.length
+      page.rerender(<><a id="bot-room-top" href="/bot">Live rooms</a><BotRoomCaptions view={view}
+        captions={{ lines: [...cached.lines, { seq: 2, atMs: 20000, text: 'New live caption' }] }} /></>)
+      expect(window.scrollTo).toHaveBeenCalledTimes(calls)
+      expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeVisible()
+    } finally {
+      scrollY.mockRestore()
+    }
+  })
 })

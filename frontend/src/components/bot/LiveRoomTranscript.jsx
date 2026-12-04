@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, ArrowUp } from 'lucide-react'
 import { Key, Signal } from '../bench'
 import { formatElapsed, isActive } from '../../services/botView'
 
@@ -16,6 +16,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
   const [seen, setSeen] = useState(saved ? captions.lines.length : 0)
   const [position, setPosition] = useState(null)
   const [target, setTarget] = useState(null)
+  const [topShortcut, setTopShortcut] = useState(false)
   const lines = captions.lines
   const active = isActive(phase) || phase === 'scheduled'
   const times = useMemo(() => lines.flatMap((line, index) =>
@@ -30,6 +31,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     if (!follow.current || !lengthRef.current) return
     window.scrollTo({ top: pageEnd(), behavior: 'instant' })
     previousY.current = window.scrollY
+    setTopShortcut(window.scrollY > 112)
   }, [])
 
   useLayoutEffect(pinLatest, [lines.length, pinLatest])
@@ -54,6 +56,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     let frame = 0
     const scroll = () => {
       const y = window.scrollY
+      setTopShortcut(y > 112)
       if (seekY.current !== null && Math.abs(y - seekY.current) > 1) {
         seekY.current = null
         setTarget(null)
@@ -77,6 +80,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
         if (time !== '') setPosition(Number(time))
       })
     }
+    setTopShortcut(window.scrollY > 112)
     window.addEventListener('scroll', scroll, { passive: true })
     return () => { window.removeEventListener('scroll', scroll); window.cancelAnimationFrame(frame) }
   }, [review])
@@ -89,6 +93,17 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     seekY.current = null
     pinLatest()
     browse.current?.focus({ preventScroll: true })
+  }
+
+  const backToTop = () => {
+    review()
+    setBrowseOpen(false)
+    setPosition(null)
+    setTarget(null)
+    seekY.current = null
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    setTopShortcut(false)
+    document.getElementById('bot-room-top')?.focus({ preventScroll: true })
   }
 
   const seek = event => {
@@ -142,6 +157,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
           {times.length > 0 && <span className="bs-lbl">{formatElapsed(selectedTime * 1000)} / {formatElapsed(last * 1000)} elapsed</span>}
         </div>
         <div className="bs-room-key-row">
+          {topShortcut && <Key size="sm" icon={<ArrowUp size={14} aria-hidden="true" />} onClick={backToTop}>Back to top</Key>}
           <Key ref={browse} size="sm" disabled={times.length < 2} aria-expanded={open} aria-controls="caption-time-controls"
             onClick={() => setBrowseOpen(!open)}>{open ? 'Hide scrubber' : 'Browse captions'}</Key>
           {!following && <Key size="sm" variant="primary" icon={<ArrowDown size={14} aria-hidden="true" />} onClick={jump}>

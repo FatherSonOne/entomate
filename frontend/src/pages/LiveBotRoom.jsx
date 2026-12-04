@@ -50,8 +50,8 @@ function Room({ sessionId, orgId }) {
   const details = <RoomDetails data={data} />
   return <div className="bs-room-page">
     {!canControl || ['live', 'joining', 'scheduled'].includes(bot.phase)
-      ? <Link className="bs-room-back" to="/bot">← Live rooms</Link>
-      : <Link className="bs-room-back" to="/bot/send">← Last runs</Link>}
+      ? <Link id="bot-room-top" className="bs-room-back" to="/bot">← Live rooms</Link>
+      : <Link id="bot-room-top" className="bs-room-back" to="/bot/send">← Last runs</Link>}
     <TitleRule title={title} meta={PLATFORM_LABEL[bot.platform]}
       actions={<div className="bs-room-key-row"><Signal tone={phase.tone}>{phase.word}</Signal>
         {bot.phase === 'live' && <RoomClock bot={bot} />}</div>} />
