@@ -4,9 +4,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { expect, test, vi } from 'vitest'
 import UpcomingMeetings from '../components/meetings/UpcomingMeetings'
 
-const api = vi.hoisted(() => ({ upcoming: vi.fn(), propose: vi.fn(), confirm: vi.fn(), getProfile: vi.fn(), setProfile: vi.fn() }))
+const api = vi.hoisted(() => ({ upcoming: vi.fn(), propose: vi.fn(), confirm: vi.fn(), getProfile: vi.fn(), setProfile: vi.fn(), setRoom: vi.fn() }))
 vi.mock('../services/api', () => ({
-  calendarApi: { getUpcomingMeetings: api.upcoming, getMeetingProfile: api.getProfile, setMeetingProfile: api.setProfile },
+  calendarApi: { getUpcomingMeetings: api.upcoming, getMeetingProfile: api.getProfile, setMeetingProfile: api.setProfile, setBotRoom: api.setRoom },
   meetingsApi: { carryForwardPreview: vi.fn().mockResolvedValue(null) },
   entoAiApi: { calendarBookings: { propose: api.propose, confirm: api.confirm, reject: vi.fn() } },
 }))
@@ -21,6 +21,23 @@ vi.mock('../services/supabaseClient', () => ({
     }) }) }),
   }) },
 }))
+
+test('choosing Zoom updates the booked occurrence without requesting another bot', async () => {
+  const start = new Date(Date.now() + 86_400_000).toISOString()
+  const zoom = 'https://zoom.us/j/12345'
+  const meet = 'https://meet.google.com/abc-defg-hij'
+  const event = { id: 'dual', key: 'dual@' + start, title: 'Review', start, join: true,
+    platform: 'meet', meetingLink: meet, roomLinks: [meet, zoom], canSchedule: true, botStatus: 'launching' }
+  api.getProfile.mockResolvedValue({ profileId: null })
+  api.upcoming.mockImplementation(async () => ({ connected: true, autoJoin: { enabled: true }, events: [event] }))
+  api.setRoom.mockImplementation(async () => { event.platform = 'zoom'; event.meetingLink = zoom })
+  render(<MemoryRouter initialEntries={['/meetings/upcoming?event=dual']}><UpcomingMeetings /></MemoryRouter>)
+  const rooms = within(await screen.findByRole('group', { name: 'Bot room' }))
+  fireEvent.click(rooms.getByRole('button', { name: /Zoom/ }))
+  expect(api.setRoom).toHaveBeenCalledWith('workspace', event.key, zoom)
+  await waitFor(() => expect(screen.getByRole('link', { name: /Join meeting/ })).toHaveAttribute('href', zoom))
+  expect(api.propose).not.toHaveBeenCalled()
+})
 
 test('schedules and cancels the selected occurrence while recurring auto-join is off', async () => {
   const start = new Date(Date.now() + 86_400_000).toISOString()

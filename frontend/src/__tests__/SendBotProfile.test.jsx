@@ -64,13 +64,13 @@ test('requires a future arrival and schedules it in local time', async () => {
   expect(api.launch).not.toHaveBeenCalled()
 })
 
-test('matches a secondary Zoom room, keeps the pasted link and requires a choice for a reused room', async () => {
+test('routes a secondary Zoom room to the same booking and asks for an occurrence when reused', async () => {
   const { calendarApi, botsApi } = await import('../services/api')
   const meet = 'https://meet.google.com/abc-defg-hij'
   const zoom = 'https://us06web.zoom.us/j/123456789?pwd=example'
   const start = '2099-12-04T15:00:00.000Z'
   calendarApi.getUpcomingMeetings.mockResolvedValueOnce({ connected: true, autoJoin: { enabled: true }, events: [
-    { id: 'a', title: 'First', start, join: true, platform: 'meet', meetingLink: meet, roomLinks: ['https://zoom.us/j/123456789'] },
+    { id: 'a', title: 'First', start, join: true, platform: 'meet', meetingLink: meet, roomLinks: [meet, 'https://zoom.us/j/123456789'] },
     { id: 'b', title: 'Second', start: '2099-12-11T15:00:00Z', platform: 'meet', meetingLink: meet },
   ] })
   render(<SendBotForm />)
@@ -82,7 +82,9 @@ test('matches a secondary Zoom room, keeps the pasted link and requires a choice
   expect(schedule).toBeDisabled()
   fireEvent.change(link, { target: { value: zoom } })
   expect(await screen.findByText(/From your calendar/)).toBeTruthy()
-  expect(screen.getByText(/already plans a bot/)).toBeTruthy()
-  fireEvent.click(schedule)
-  expect(botsApi.schedule).toHaveBeenCalledWith(expect.objectContaining({ joinAt: start, meetingUrl: zoom, platform: 'zoom' }))
+  expect(screen.getByRole('link', { name: 'Choose bot room' })).toHaveAttribute('href', '/meetings/upcoming?event=a')
+  expect(screen.queryByRole('button', { name: 'Schedule bot' })).toBeNull()
+  botsApi.schedule.mockClear()
+  fireEvent.submit(link.closest('form'))
+  expect(botsApi.schedule).not.toHaveBeenCalled()
 })

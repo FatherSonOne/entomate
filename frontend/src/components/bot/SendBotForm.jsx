@@ -108,7 +108,9 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
   const urlOk = isMeetingUrl(url)
   const scheduled = timing === 'later'
   const arrival = useBotArrival(url, canSend && scheduled)
-  const ready = canSend && urlOk && consent && !sending && org?.id && (!scheduled || arrival.valid)
+  const calendarRoom = scheduled && arrival.calendarRoom
+  const ready = canSend && urlOk && consent && !sending && org?.id && !calendarRoom
+    && (!scheduled || (arrival.valid && (!arrival.lookup || arrival.calendar)))
 
   if (!canSend) {
     return <p className="bs-bot-note">Only owners and admins can send the bot.</p>
@@ -169,48 +171,50 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
 
       {scheduled && <BotArrival arrival={arrival} disabled={sending} />}
 
-      <div className="bs-bot-field">
-        <span className="bs-lbl">Platform</span>
-        <Switch
-          label="Meeting platform"
-          options={PLATFORMS}
-          value={platform}
-          onChange={(v) => { setPlatform(v); setPlatformPicked(true) }}
-        />
-      </div>
+      {!calendarRoom && <>
+        <div className="bs-bot-field">
+          <span className="bs-lbl">Platform</span>
+          <Switch
+            label="Meeting platform"
+            options={PLATFORMS}
+            value={platform}
+            onChange={(v) => { setPlatform(v); setPlatformPicked(true) }}
+          />
+        </div>
 
-      <MeetingProfileField value={profileId} onChange={setProfileId} disabled={sending} />
+        <MeetingProfileField value={profileId} onChange={setProfileId} disabled={sending} />
 
-      <details className="bs-bot-more">
-        <summary>Invitees (optional){invitees.length > 0 && ` · ${invitees.length}`}</summary>
-        <p className="bs-bot-hint">Each gets an email before the call with a link to opt out. People who opt out are left out of the captions and the transcript.</p>
-        <TextArea
-          rows={3}
-          placeholder="dana@acme.com, sam@acme.com"
-          value={emails}
-          onChange={(e) => setEmails(e.target.value)}
-          aria-label="Invitee emails"
-        />
-      </details>
-
-      <div className="bs-bot-consent">
-        <label className="bs-aj-consent">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{copy.label}</span>
-        </label>
-        <details className="bs-bot-why">
-          <summary>Why</summary>
-          <p className="bs-bot-hint">{copy.why}</p>
+        <details className="bs-bot-more">
+          <summary>Invitees (optional){invitees.length > 0 && ` · ${invitees.length}`}</summary>
+          <p className="bs-bot-hint">Each gets an email before the call with a link to opt out. People who opt out are left out of the captions and the transcript.</p>
+          <TextArea
+            rows={3}
+            placeholder="dana@acme.com, sam@acme.com"
+            value={emails}
+            onChange={(e) => setEmails(e.target.value)}
+            aria-label="Invitee emails"
+          />
         </details>
-      </div>
 
-      {error && <p className="bs-bot-note bs-bot-err" role="alert">{error}</p>}
+        <div className="bs-bot-consent">
+          <label className="bs-aj-consent">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>{copy.label}</span>
+          </label>
+          <details className="bs-bot-why">
+            <summary>Why</summary>
+            <p className="bs-bot-hint">{copy.why}</p>
+          </details>
+        </div>
 
-      <div className="bs-bot-send">
-        <Key type="submit" variant="primary" disabled={!ready}>
-          {sending && <Loader2 className="animate-spin" aria-hidden="true" />}{scheduled ? 'Schedule bot' : 'Send bot now'}
-        </Key>
-      </div>
+        {error && <p className="bs-bot-note bs-bot-err" role="alert">{error}</p>}
+
+        <div className="bs-bot-send">
+          <Key type="submit" variant="primary" disabled={!ready}>
+            {sending && <Loader2 className="animate-spin" aria-hidden="true" />}{scheduled ? 'Schedule bot' : 'Send bot now'}
+          </Key>
+        </div>
+      </>}
     </form>
   )
 }

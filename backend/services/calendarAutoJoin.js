@@ -78,17 +78,46 @@ function findLink(text) {
 
 // A calendar can attach Meet even when the host puts a Zoom room in the invite.
 // Expose room addresses for time matching without copying passcodes or invite text.
-function roomLinks(event) {
+function inviteRooms(event) {
   const sources = [event.hangoutLink, event.location, event.description,
     ...(event.conferenceData?.entryPoints || []).filter(e => e.entryPointType === 'video').map(e => e.uri)];
-  const links = new Set();
+  const links = new Map();
   for (const { platform, re } of LINK_PATTERNS) {
     if (platform === 'teams') continue;
-    for (const link of sources.join(' ').match(new RegExp(re.source, 'gi')) || []) {
-      links.add(link.split('?')[0].replace(/[.,]+$/, ''));
+    for (const link of sources.join(' ').replace(/&amp;/gi, '&').match(new RegExp(re.source, 'gi')) || []) {
+      const url = link.replace(/[.,]+$/, '');
+      const address = url.split('?')[0];
+      if (!links.has(address) || (!links.get(address).url.includes('?') && url.includes('?'))) {
+        links.set(address, { platform, url });
+      }
     }
   }
-  return [...links];
+  return links;
+}
+
+function botRoom(event, settings) {
+  const choice = settings.rooms?.[event.id];
+  if (choice?.address) return inviteRooms(event).get(choice.address) || null;
+  return meetingLink(event);
+}
+
+function sameRoom(a, b) {
+  const key = url => url.split(/[?#]/)[0].replace(/\/$/, '').toLowerCase()
+    .replace(/^https:\/\/[\w-]+\.zoom\.us\//, 'https://zoom.us/');
+  return Boolean(a && b && key(a) === key(b));
+}
+
+// Older pasted-link bookings have no calendar key. Match either room near this start.
+function matchesInvite(event, meetingUrl, joinAt) {
+  if (!(Math.abs(Date.parse(joinAt) - startOf(event)?.getTime()) <= 15 * 60_000)) return false;
+  const addresses = [...inviteRooms(event).keys()];
+  return addresses.length > 1 && addresses.some(address => sameRoom(address, meetingUrl));
+}
+
+function standaloneBot(event, sessions) {
+  return sessions.find(s => !s.calendar_event_key &&
+    ['pending', 'launching', 'joining', 'in_call'].includes(s.status) &&
+    matchesInvite(event, s.meeting_url, s.join_at));
 }
 
 /** The event's meeting link: conference data first, then location, then description. */
@@ -195,6 +224,8 @@ function normalizeSettings(raw, now = new Date()) {
     consent_at: typeof s.consent_at === 'string' ? s.consent_at : null,
     overrides: normalizeOverrides(s.overrides, now),
     bookings: normalizeBookings(s.bookings, now),
+    ...(s.rooms ? { rooms: Object.fromEntries(Object.entries(s.rooms).filter(([id, room]) =>
+      validEventId(id) && typeof room?.address === 'string' && Date.parse(room.start) > now.getTime() - 90 * DAY_MS)) } : {}),
   };
 }
 
@@ -368,6 +399,55 @@ async function prepareBooking(ctx, args, now = new Date()) {
   return { id, orgId, event, start, joinAt, leadMinutes, connection: json.connected_at || null };
 }
 
+// Recheck at submission for stale tabs and bookings beyond Upcoming's display window.
+async function calendarRoomConflict(userId, meetingUrl, joinAt) {
+  if (!calendar().isConfigured()) return false;
+  const tokens = (await readCalendarSettings(userId, db()))?.calendar_json?.tokens;
+  if (!tokens) return false;
+  const at = Date.parse(joinAt);
+  const events = await calendar().getEvents({ ...tokens, _onRefresh: t => persistTokens(userId, t, tokens) }, {
+    timeMin: new Date(at - 16 * 60_000).toISOString(),
+    timeMax: new Date(at + 16 * 60_000).toISOString(),
+    maxResults: 250,
+  });
+  return events.some(event => chosenMeeting(event) && matchesInvite(event, meetingUrl, joinAt));
+}
+
+async function saveRoom(userId, orgId, eventKey, address) {
+  const booking = await prepareBooking({ userId, orgIds: [orgId], db: db() },
+    { orgId, eventKey, decision: 'schedule' });
+  if (!inviteRooms(booking.event).has(address)) {
+    throw new SettingsError(409, 'room_changed', 'Refresh Upcoming and choose a room from this invitation.');
+  }
+  const { data: sessions, error } = await db().from('bot_sessions')
+    .select('calendar_event_key, status, join_at, meeting_url').eq('org_id', orgId)
+    .eq('consent_acknowledged_by', userId).neq('status', 'stopped')
+    .gte('join_at', new Date(Date.now() - DAY_MS).toISOString());
+  if (error) throw error;
+  if (standaloneBot(booking.event, sessions || [])) {
+    throw new SettingsError(409, 'standalone_bot', 'A standalone bot is already booked. Manage it on the Bot page.');
+  }
+  if (sessions?.some(s => s.calendar_event_key === eventKey &&
+    (!LIVE_STATUSES.includes(s.status) || Date.parse(s.join_at) <= Date.now() + RECALL_SCHEDULE_NOTICE_MS))) {
+    throw new SettingsError(409, 'bot_started', 'This reservation is too close to dispatch to change rooms.');
+  }
+  const json = await updateCalendarSettings(userId, current => {
+    const settings = normalizeSettings(current.auto_join);
+    if (!current.tokens || (current.connected_at || null) !== booking.connection ||
+      (settings.org_id && settings.org_id !== orgId && (settings.enabled || Object.keys(settings.bookings).length))) {
+      throw new SettingsError(409, 'calendar_changed', 'Refresh Upcoming and review the calendar workspace.');
+    }
+    settings.rooms = { ...settings.rooms, [booking.id]: { address, start: booking.start.toISOString() } };
+    return { ...current, auto_join: settingsForStorage(settings) };
+  }, { client: db() });
+  if (!json) throw new SettingsError(409, 'calendar_changed', 'Reconnect your calendar and try again.');
+  try {
+    await runForUser({ user_id: userId, calendar_json: json });
+  } catch (error) {
+    log.warn('[AutoJoin] room saved; calendar sync will retry', { userId, error: error.message });
+  }
+}
+
 async function saveBooking(ctx, args) {
   const booking = await prepareBooking(ctx, args);
   const json = await updateCalendarSettings(ctx.userId, (current) => {
@@ -478,7 +558,8 @@ async function runForUser(row, now = new Date()) {
     const rule = settings.enabled && !booking
       ? decide(event, { scope: settings.scope, now, overrides: settings.overrides })
       : null;
-    const link = booking?.decision === 'schedule' ? chosenMeeting(event) : rule?.join ? rule.link : null;
+    const eligible = booking?.decision === 'schedule' ? chosenMeeting(event) : rule?.join;
+    const link = eligible ? botRoom(event, settings) : null;
     if (link && start && start.getTime() >= now.getTime() - GRACE_MS && start.getTime() <= now.getTime() + LOOKAHEAD_MS) {
       const key = eventKey(event);
       const lead = booking?.leadMinutes ?? settings.lead_minutes;
@@ -495,7 +576,6 @@ async function runForUser(row, now = new Date()) {
     .select('id, calendar_event_key, status, join_at, recall_bot_id, meeting_url')
     .eq('org_id', settings.org_id)
     .eq('consent_acknowledged_by', userId)
-    .not('calendar_event_key', 'is', null)
     .neq('status', 'stopped')
     .gte('join_at', new Date(now.getTime() - MISSED_WINDOW_MS - MAX_LEAD_MINUTES * 60 * 1000).toISOString());
   if (error) throw error;
@@ -506,6 +586,7 @@ async function runForUser(row, now = new Date()) {
   const canSchedule = (at) => at.getTime() > now.getTime() + RECALL_SCHEDULE_NOTICE_MS;
   const byKey = new Map(events.map((e) => [eventKey(e), e]));
   for (const s of existing || []) {
+    if (!s.calendar_event_key) continue;
     const id = eventIdOf(s.calendar_event_key);
     const explicit = Object.hasOwn(settings.bookings, id) ? settings.bookings[id] : null;
     // The meeting was cancelled, deleted or declined: pull the bot even if it is already
@@ -529,8 +610,12 @@ async function runForUser(row, now = new Date()) {
     if ((!LIVE_STATUSES.includes(s.status) && !(cancel && s.status === 'joining')) || !s.join_at) continue;
     const oldTime = new Date(s.join_at);
     if (oldTime <= now && !cancel) continue;
-    const planned = wanted.get(s.calendar_event_key) || (explicit ? plannedById.get(id) : null);
+    const planned = wanted.get(s.calendar_event_key) || (explicit || settings.rooms?.[id] ? plannedById.get(id) : null);
     const moved = planned && (planned.key !== s.calendar_event_key || (s.meeting_url && planned.link.url !== s.meeting_url));
+    if (moved && settings.rooms?.[id] && (!canSchedule(oldTime) || !canSchedule(planned.joinAt))) {
+      have.add(planned.key);
+      continue;
+    }
     if (planned && !moved && (planned.joinAt.getTime() === oldTime.getTime() ||
       !canSchedule(oldTime) || !canSchedule(planned.joinAt))) continue;
     try {
@@ -558,7 +643,7 @@ async function runForUser(row, now = new Date()) {
 
   const me = await userIdentity(userId);
   for (const [key, { event, link, joinAt, lead, oneOff }] of wanted) {
-    if (have.has(key)) continue;
+    if (have.has(key) || standaloneBot(event, existing || [])) continue;
     // A selected bot must not launch ad hoc before its confirmed arrival.
     if ((oneOff || lead) && joinAt > now && !canSchedule(joinAt)) continue;
     try {
@@ -626,6 +711,7 @@ function missedEvents(events, sessions, scope, now = new Date(), overrides = {})
     if (!start) continue;
     const ago = now.getTime() - start.getTime();
     if (ago < MISSED_AFTER_MS || ago > MISSED_WINDOW_MS) continue;
+    if (standaloneBot(event, sessions)) continue;
     // Would auto-join have taken it, judged at its own start time?
     if (!decide(event, { scope, now: start, overrides }).join) continue;
     const key = eventKey(event);
@@ -747,7 +833,7 @@ async function preview(userId, tokens, settings, now = new Date()) {
         id: e.id,
         title: e.summary || 'Untitled event',
         start: startOf(e).toISOString(),
-        platform: q.link?.platform || meetingLink(e)?.platform || null,
+        platform: botRoom(e, s)?.platform || null,
         join: q.join,
         reason: q.join ? null : q.reason,
         botStatus: byKey.get(key) || null,
@@ -776,14 +862,15 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
     timeMax: new Date(now.getTime() + span * 24 * 60 * 60 * 1000).toISOString(),
     maxResults: 250,
   });
-  const { data: sessions } = await db()
+  const { data: sessions, error } = await db()
     .from('bot_sessions')
-    .select('id, calendar_event_key, status, join_at')
+    .select('id, meeting_id, meeting_url, platform, org_id, calendar_event_key, status, join_at')
     .eq('consent_acknowledged_by', userId)
-    .not('calendar_event_key', 'is', null)
     .neq('status', 'stopped')
     .gte('join_at', new Date(now.getTime() - GRACE_MS - MAX_LEAD_MINUTES * 60 * 1000).toISOString());
-  const byKey = new Map((sessions || []).map((x) => [x.calendar_event_key, x]));
+  if (error) throw error;
+  const scoped = (sessions || []).filter(x => !s.org_id || !x.org_id || x.org_id === s.org_id);
+  const byKey = new Map(scoped.filter(x => x.calendar_event_key).map(x => [x.calendar_event_key, x]));
   return events
     .filter((e) => dayOf(e) && e.status !== 'cancelled')
     .map((e) => {
@@ -795,6 +882,8 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
       const link = e.start?.dateTime ? chosenMeeting(e) : null;
       const scheduledAt = link ? targetArrival(e, { lead_minutes: booking?.leadMinutes ?? s.lead_minutes }) : null;
       const session = key ? byKey.get(key) : null;
+      const manual = key ? standaloneBot(e, scoped) : null;
+      const room = botRoom(e, s);
       const organizer = e.organizer?.self ? 'you' : (e.organizer?.displayName || e.organizer?.email || null);
       return {
         id: e.id,
@@ -803,7 +892,11 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         start: allDay ? e.start.date : e.start.dateTime,
         end: allDay ? (e.end?.date || null) : (e.end?.dateTime || null),
         allDay,
-        platform: d.link?.platform || meetingLink(e)?.platform || null,
+        platform: manual?.platform || room?.platform || null,
+        roomPending: Boolean(s.rooms?.[e.id] && session?.meeting_url && room && session.meeting_url !== room.url),
+        bookedPlatform: session?.platform || null,
+        standaloneMeetingId: manual?.meeting_id || null,
+        roomMissing: Boolean(s.rooms?.[e.id] && !room),
         join: d.join,
         reason: d.join ? null : d.reason,
         override: d.override,
@@ -813,10 +906,10 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         organizer,
         attendees: (e.attendees || []).filter((a) => !a.resource).map((a) => ({ name: a.displayName || null, email: a.email || null, self: Boolean(a.self) })),
         botStatus: session?.status || null,
-        joinAt: session?.join_at || (booking?.decision === 'schedule' ? scheduledAt?.toISOString() || null : (d.join ? targetArrival(e, s).toISOString() : null)),
+        joinAt: manual?.join_at || session?.join_at || (booking?.decision === 'schedule' ? scheduledAt?.toISOString() || null : (d.join ? targetArrival(e, s).toISOString() : null)),
         htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : null,
-        meetingLink: meetingLink(e)?.url || null,
-        roomLinks: roomLinks(e),
+        meetingLink: manual?.meeting_url || room?.url || null,
+        roomLinks: [...inviteRooms(e).keys()],
       };
     });
 }
@@ -890,6 +983,8 @@ module.exports = {
   SCOPES,
   findLink,
   meetingLink,
+  saveRoom,
+  calendarRoomConflict,
   otherInvitees,
   eventKey,
   qualifies,

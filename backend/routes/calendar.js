@@ -741,6 +741,17 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
 
 const profileRoles = ['owner', 'admin'];
 
+router.put('/meeting-room', authenticate, authorizeOrgRole(profileRoles, req => req.body?.workspaceId), async (req, res) => {
+  try {
+    await autoJoin.saveRoom(req.user.id, req.orgId, req.body.eventKey, req.body.address);
+    res.json({ saved: true });
+  } catch (error) {
+    if (error instanceof autoJoin.SettingsError) return res.status(error.status).json({ message: error.message });
+    log.warn('Could not update the bot room', { error: error.message });
+    res.status(500).json({ message: 'Could not save the bot room. Refresh Upcoming and try again.' });
+  }
+});
+
 router.get('/meeting-profile', authenticate, authorizeOrgRole(profileRoles, req => req.query.workspaceId), async (req, res) => {
   const eventId = calendarEventId(req.query.eventKey);
   if (!eventId) return res.status(400).json({ error: 'Choose an upcoming calendar meeting.' });

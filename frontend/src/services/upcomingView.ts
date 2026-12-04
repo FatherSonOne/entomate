@@ -33,6 +33,10 @@ export interface UpcomingEvent {
   htmlLink: string | null
   meetingLink?: string | null
   roomLinks?: string[]
+  roomPending?: boolean
+  roomMissing?: boolean
+  bookedPlatform?: string | null
+  standaloneMeetingId?: string | null
   joinAt?: string | null
   booking?: 'schedule' | 'cancel' | null
   canSchedule?: boolean
@@ -79,6 +83,10 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     htmlLink: str(r.htmlLink),
     meetingLink: platform && typeof r.meetingLink === 'string' && r.meetingLink.startsWith('https://') ? r.meetingLink : null,
     joinAt: str(r.joinAt),
+    roomPending: r.roomPending === true,
+    roomMissing: r.roomMissing === true,
+    bookedPlatform: str(r.bookedPlatform),
+    standaloneMeetingId: str(r.standaloneMeetingId),
     roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],
     booking: r.booking === 'schedule' || r.booking === 'cancel' ? r.booking : null,
     canSchedule: r.canSchedule === true,
@@ -156,6 +164,9 @@ const BOOKED = ['pending', 'launching']
 
 /** What the bot will do for this meeting, and the one key that changes it. */
 export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
+  if (e.standaloneMeetingId) return { tone: 'mint', word: 'Bot booked', why: 'Booked from the Bot page', key: null, goes: true }
+  if (e.roomMissing) return { tone: 'brand', word: 'Choose room', why: 'Your selected room was removed from the invitation', key: null, goes: false }
+  if (e.roomPending) return { tone: 'brand', word: 'Room change pending', why: 'The provider has not confirmed the new room', key: null, goes: true }
   if (e.booking === 'cancel' && e.botStatus === 'joining') {
     return { tone: 'brand', word: 'Cancelling bot', why: 'This occurrence only', key: null, goes: false }
   }

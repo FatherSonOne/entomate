@@ -183,6 +183,36 @@ describe('runForUser', () => {
     expect(mockLaunch).toHaveBeenCalledTimes(1);
   });
 
+  test('moves the calendar bot to the selected Zoom room with its passcode', async () => {
+    const address = 'https://us06web.zoom.us/j/123456789';
+    const invite = event({ description: address + '?pwd=guest' });
+    const selected = { ...row, calendar_json: { ...row.calendar_json, auto_join: {
+      ...row.calendar_json.auto_join, rooms: { ev1: { address, start: inMin(30) } },
+    } } };
+    mockTables.user_settings = [selected];
+    mockTables.bot_sessions = [{ id: 'bot', org_id: 'o1', consent_acknowledged_by: 'u1',
+      calendar_event_key: aj.eventKey(invite), recall_bot_id: 'r', status: 'launching',
+      join_at: inMin(30), meeting_url: invite.hangoutLink }];
+    mockGetEvents.mockResolvedValue([invite]);
+    await aj.runForUser(selected, now);
+    expect(mockReschedule).toHaveBeenCalledWith(expect.objectContaining({ id: 'bot' }), expect.any(String),
+      { calendarEventKey: aj.eventKey(invite), platform: 'zoom', meetingUrl: address + '?pwd=guest' });
+    expect(mockLaunch).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
+  });
+
+  test('an older standalone Zoom reservation prevents a second calendar bot on Meet', async () => {
+    mockGetEvents.mockResolvedValue([event({ location: 'https://zoom.us/j/123456789' })]);
+    expect(await aj.calendarRoomConflict('u1', 'https://us06web.zoom.us/j/123456789?pwd=guest', inMin(25))).toBe(true);
+    expect(await aj.calendarRoomConflict('u1', event().hangoutLink, inMin(30))).toBe(true);
+    expect(await aj.calendarRoomConflict('u1', event().hangoutLink, inMin(90))).toBe(false);
+    mockTables.bot_sessions = [{ org_id: 'o1', consent_acknowledged_by: 'u1', status: 'launching',
+      join_at: inMin(30), meeting_url: 'https://us06web.zoom.us/j/123456789?pwd=guest' }];
+    await aj.runForUser(row, now);
+    expect(mockLaunch).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
+  });
+
   test('retimes a selected occurrence and updates its changed video link in place', async () => {
     const selected = { ...row, calendar_json: { ...row.calendar_json, auto_join: {
       enabled: false, org_id: 'o1', bookings: { ev1: { decision: 'schedule', leadMinutes: 5, start: inMin(30) } },

@@ -84,6 +84,7 @@ function Row({ event: e, autoJoinOn, selected, busy, carry, onOpen, onDecide }: 
       <span className="bs-up-tm">{timeOf(e)}<span>{durationLabel(durationMin(e))}</span></span>
       <span className="bs-up-main">
         <span className="bs-up-tt">{e.title}</span>
+        {(e.roomLinks?.length ?? 0) > 1 && !e.standaloneMeetingId && <span className="bs-up-pp">Choose bot room</span>}
         <span className="bs-up-pp">{peopleLine(e) || (e.allDay ? 'All day' : 'No guests')}</span>
         {carry && <span className="bs-up-cf"><i aria-hidden="true" />Open from last time: {carry}</span>}
         <span className="bs-up-ph-sig"><Signal tone={plan.tone}>{plan.word}</Signal></span>
@@ -297,6 +298,47 @@ function BookingControls({ event, defaultLead, onBooked }: {
   )
 }
 
+function BotRoomChoice({ event, workspaceId, refresh }: { event: UpcomingEvent; workspaceId: string; refresh: () => void }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const rooms = event.roomLinks ?? []
+  if (event.standaloneMeetingId) return <p>
+    A separate {event.platform && PLATFORM_LABEL[event.platform]} bot is already booked.
+    {' '}<Link to={`/meetings/${event.standaloneMeetingId}`}>Manage booked bot</Link>
+  </p>
+  if (rooms.length < 2 && !event.roomMissing && !event.roomPending) return null
+  const change = async (address: string) => {
+    setSaving(true)
+    setError('')
+    try {
+      await calendarApi.setBotRoom(workspaceId, event.key, address)
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the bot room.')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return <section className="bs-up-prep-sec">
+    <Section title="Bot room" level={3} />
+    <div role="group" aria-label="Bot room" className="bs-bot-field">
+      {rooms.map(address => {
+        const selected = address === event.meetingLink?.split('?')[0]
+        return <Key key={address} aria-pressed={selected} variant={selected ? 'primary' : 'plain'}
+          disabled={saving || !event.canSchedule} onClick={() => void change(address)}>
+          {address.includes('meet.google.com/') ? 'Google Meet' : 'Zoom'} · {address.split('/').pop()}
+        </Key>
+      })}
+    </div>
+    <p role="status">{saving ? 'Saving room…' : event.roomPending
+      ? `Room change pending. The current reservation is on ${event.bookedPlatform}.`
+      : event.roomMissing ? 'Your selected room was removed. Choose another room.'
+      : !event.canSchedule ? 'Room changes require more than 10 minutes before arrival.'
+      : 'Applies to this occurrence only. Changing rooms moves an existing calendar bot.'}</p>
+    {error && <p role="alert">{error}</p>}
+  </section>
+}
+
 function UpcomingProfile({ workspaceId, eventKey }: { workspaceId: string; eventKey: string }) {
   const [saved, setSaved] = useState<string | null>(null)
   const [profileId, setProfileId] = useState('')
@@ -391,7 +433,10 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAs
         && event.reason !== 'declined' && d.getTime() > Date.now() && (
         <UpcomingProfile key={`${workspace.org.id}:${event.key}`} workspaceId={workspace.org.id} eventKey={event.key} />
       )}
-      <BookingControls key={event.key ?? event.id} event={event} defaultLead={defaultLead} onBooked={onBooked} />
+      {workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && !event.allDay &&
+        <BotRoomChoice key={event.key} event={event} workspaceId={workspace.org.id} refresh={onBooked} />}
+      {!event.standaloneMeetingId && !event.roomMissing &&
+        <BookingControls key={event.key ?? event.id} event={event} defaultLead={defaultLead} onBooked={onBooked} />}
       <CarryForward data={carry} title="Open from last time" limit={5} />
       {event.attendees.length > 0 && (
         <section className="bs-up-prep-sec">
@@ -445,7 +490,7 @@ export default function UpcomingMeetings(): React.ReactElement {
 
   const events = useMemo(() => data?.events ?? [], [data])
   const autoJoinOn = Boolean(data?.autoJoin.enabled)
-  const pendingBookings = events.some((e) => (e.booking === 'schedule' && !e.botStatus) ||
+  const pendingBookings = events.some((e) => e.roomPending || (e.booking === 'schedule' && !e.botStatus) ||
     (e.booking === 'cancel' && ['pending', 'launching', 'joining'].includes(e.botStatus ?? '')))
   useEffect(() => {
     if (!pendingBookings) return undefined
