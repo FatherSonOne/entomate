@@ -105,6 +105,8 @@
 .bs-room-caption-lines time { color: var(--bs-muted); font-size: 12px; padding-top: 2px; }
 .bs-room-caption-lines strong { display: block; font-size: 13px; }
 .bs-room-caption-lines p { margin: 2px 0 0; font-size: 16px; line-height: 1.55; max-width: 70ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bs-room-caption-lines mark { background: color-mix(in srgb, var(--bs-ai) 24%, var(--bs-plate)); color: var(--bs-ink); }
+.bs-room-caption-lines mark[data-current-match] { background: var(--bs-brand); color: var(--bs-on-brand); }
 .bs-room-clock { font-weight: 600; }
 
 .bs-room-caption-nav {
@@ -122,6 +124,9 @@
 }
 .bs-app[data-rail-collapsed] .bs-room-caption-nav { inset-inline-start: 24px; }
 .bs-room-caption-toolbar { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bs-room-search { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.bs-room-search input { flex: 1 1 150px; min-width: 0; max-width: 100%; }
+.bs-room-search .bs-lbl { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bs-room-position { display: grid; gap: 3px; }
 .bs-room-scrubber {
   display: grid;

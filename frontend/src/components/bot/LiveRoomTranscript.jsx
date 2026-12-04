@@ -1,13 +1,31 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
-import { Key, Signal } from '../bench'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Search } from 'lucide-react'
+import { Key, Signal, TextInput } from '../bench'
 import { formatElapsed, isActive } from '../../services/botView'
+import { findRoomTranscriptMatches } from '../../services/roomTranscriptSearch'
 
 const pageEnd = () => Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - window.innerHeight)
+
+function CaptionText({ text, ranges, selected }) {
+  if (!ranges?.length) return text
+  const parts = []
+  let from = 0
+  for (const range of ranges) {
+    if (range.start > from) parts.push(text.slice(from, range.start))
+    parts.push(<mark key={range.start} data-current-match={range.match === selected || undefined}>
+      {text.slice(range.start, range.end)}
+    </mark>)
+    from = range.end
+  }
+  if (from < text.length) parts.push(text.slice(from))
+  return parts
+}
 
 export default function LiveRoomTranscript({ captions, phase, paused, saved = false }) {
   const feed = useRef(null)
   const browse = useRef(null)
+  const find = useRef(null)
+  const searchInput = useRef(null)
   const follow = useRef(!saved)
   const previousY = useRef(0)
   const seekY = useRef(null)
@@ -17,7 +35,11 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
   const [position, setPosition] = useState(null)
   const [target, setTarget] = useState(null)
   const [topShortcut, setTopShortcut] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState(null)
   const lines = captions.lines
+  const search = useMemo(() => findRoomTranscriptMatches(lines, searchOpen ? query : ''), [lines, query, searchOpen])
   const active = isActive(phase) || phase === 'scheduled'
   const times = useMemo(() => lines.flatMap((line, index) =>
     Number.isFinite(line.atMs) ? [{ index, time: Math.max(0, Math.floor(line.atMs / 1000)) }] : []
@@ -90,6 +112,8 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     setFollowing(true)
     setBrowseOpen(null)
     setTarget(null)
+    setSearchOpen(false)
+    setSelected(null)
     seekY.current = null
     pinLatest()
     browse.current?.focus({ preventScroll: true })
@@ -100,6 +124,8 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     setBrowseOpen(false)
     setPosition(null)
     setTarget(null)
+    setSearchOpen(false)
+    setSelected(null)
     seekY.current = null
     window.scrollTo({ top: 0, behavior: 'instant' })
     setTopShortcut(false)
@@ -113,12 +139,37 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     const index = times.findIndex(line => line.time >= time)
     const line = times[Math.max(0, index)]
     if (!line) return
-    setTarget(line)
-    feed.current?.children[line.index]?.scrollIntoView({ behavior: 'instant', block: 'start' })
+    jumpToLine(line.index)
+  }
+
+  const jumpToLine = index => {
+    const atMs = lines[index]?.atMs
+    setTarget({ index, time: Number.isFinite(atMs) ? Math.max(0, Math.floor(atMs / 1000)) : null })
+    feed.current?.children[index]?.scrollIntoView({ behavior: 'instant', block: 'start' })
     seekY.current = window.scrollY
   }
 
-  const open = browseOpen ?? !following
+  const closeSearch = () => {
+    setSearchOpen(false)
+    setSelected(null)
+    find.current?.focus({ preventScroll: true })
+  }
+
+  useLayoutEffect(() => {
+    if (searchOpen) searchInput.current?.focus({ preventScroll: true })
+  }, [searchOpen])
+
+  const findNext = direction => {
+    const count = search.matches.length
+    if (!count) return
+    const index = selected == null ? (direction > 0 ? 0 : count - 1) : (selected + direction + count) % count
+    review()
+    setBrowseOpen(false)
+    setSelected(index)
+    jumpToLine(search.matches[index].lineIndex)
+  }
+
+  const open = !searchOpen && (browseOpen ?? !following)
   const selectedTime = following ? last : target?.time ?? position ?? first
   const newCount = Math.max(0, lines.length - seen)
   const captionStatus = saved ? 'Saved transcript'
@@ -147,7 +198,9 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
         data-caption-time={Number.isFinite(line.atMs) ? Math.max(0, Math.floor(line.atMs / 1000)) : ''}
         data-selected={target?.index === index || undefined}>
         <time>{line.atMs != null ? formatElapsed(line.atMs) : '—'}</time>
-        <div>{line.speaker && <strong>{line.speaker}</strong>}<p>{line.text}</p></div>
+        <div>{line.speaker && <strong>{line.speaker}</strong>}<p>
+          <CaptionText text={line.text} ranges={search.ranges.get(index)} selected={selected} />
+        </p></div>
       </li>)}
     </ol>
     <aside className="bs-room-caption-nav" aria-label="Caption navigation">
@@ -158,13 +211,39 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
         </div>
         <div className="bs-room-key-row">
           {topShortcut && <Key size="sm" icon={<ArrowUp size={14} aria-hidden="true" />} onClick={backToTop}>Back to top</Key>}
+          <Key ref={find} size="sm" icon={<Search size={14} aria-hidden="true" />} aria-expanded={searchOpen}
+            aria-controls="room-caption-search" onClick={() => {
+              if (searchOpen) closeSearch()
+              else { review(); setSearchOpen(true) }
+            }}>Search</Key>
           <Key ref={browse} size="sm" disabled={times.length < 2} aria-expanded={open} aria-controls="caption-time-controls"
-            onClick={() => setBrowseOpen(!open)}>{open ? 'Hide scrubber' : 'Browse captions'}</Key>
+            onClick={() => { setSearchOpen(false); setSelected(null); setBrowseOpen(!open) }}>{open ? 'Hide scrubber' : 'Browse captions'}</Key>
           {!following && <Key size="sm" variant="primary" icon={<ArrowDown size={14} aria-hidden="true" />} onClick={jump}>
             {active ? 'Jump to latest' : 'Jump to end'}{active && newCount > 0 ? ` · ${newCount} new` : ''}
           </Key>}
         </div>
       </div>
+      {searchOpen && <form id="room-caption-search" className="bs-room-search" role="search" aria-label="Search room transcript"
+        onSubmit={event => { event.preventDefault(); findNext(1) }}>
+        <TextInput ref={searchInput} type="search" aria-label="Find a word or phrase" placeholder="Find a word or phrase" maxLength={240}
+          value={query} onChange={event => { setQuery(event.target.value); setSelected(null) }}
+          onKeyDown={event => {
+            if (event.key === 'Escape') { event.preventDefault(); closeSearch() }
+            if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); findNext(-1) }
+          }} />
+        <span className="bs-lbl" aria-live="polite">
+          {query.trim() && (search.matches.length
+            ? selected == null ? `${search.matches.length} ${search.matches.length === 1 ? 'match' : 'matches'}`
+              : `${selected + 1} of ${search.matches.length}`
+            : 'No matches')}
+        </span>
+        <div className="bs-room-key-row">
+          <Key size="sm" iconOnly aria-label="Previous match" icon={<ChevronUp size={16} aria-hidden="true" />}
+            disabled={!search.matches.length} onClick={() => findNext(-1)} />
+          <Key size="sm" iconOnly type="submit" aria-label="Next match" icon={<ChevronDown size={16} aria-hidden="true" />}
+            disabled={!search.matches.length} />
+        </div>
+      </form>}
       {open && times.length > 1 && <div id="caption-time-controls" className="bs-room-scrubber">
         <time>{formatElapsed(first * 1000)}</time>
         <input type="range" aria-label="Find captions by elapsed time" min={first} max={last} step={1}

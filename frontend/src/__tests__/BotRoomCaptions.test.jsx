@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { meetingsApi } from '../services/api'
 import BotRoomCaptions from '../components/bot/BotRoomCaptions'
+import { findRoomTranscriptMatches } from '../services/roomTranscriptSearch'
 
 vi.mock('../services/api', () => ({ meetingsApi: { get: vi.fn() } }))
 
@@ -19,6 +20,51 @@ beforeEach(() => {
 })
 
 describe('reviewing a finished bot room', () => {
+  test('finds literal phrases across adjacent captions without searching redactions', () => {
+    const lines = [
+      { text: 'We agreed on Plan' },
+      { text: '(B). Plan (B) starts Monday.' },
+      { text: 'Earlier, we agreed on Plan' },
+      { text: 'private response', hidden: true },
+      { text: '(B) is still open.' },
+    ]
+    const result = findRoomTranscriptMatches(lines, 'plan   (b)')
+    expect(result.matches).toEqual([{ lineIndex: 0 }, { lineIndex: 1 }])
+    expect(result.ranges.get(1).map(range => lines[1].text.slice(range.start, range.end))).toEqual(['(B)', 'Plan (B)'])
+    expect(findRoomTranscriptMatches(lines, 'private response').matches).toEqual([])
+  })
+
+  test('jumps among highlighted transcript matches and stays put when captions arrive', () => {
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    const jump = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: jump })
+    const view = { ...ready, phase: 'live' }
+    const lines = [{ seq: 1, atMs: 2000, text: 'We planned a client' }, { seq: 2, atMs: 4000, text: 'review. The next client review is tomorrow.' }]
+    const page = render(<BotRoomCaptions view={view} captions={{ lines }} />)
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Search', exact: true }))
+      const input = screen.getByRole('searchbox', { name: 'Find a word or phrase' })
+      expect(input).toHaveFocus()
+      fireEvent.change(input, { target: { value: 'client review' } })
+      expect(screen.getByText('2 matches')).toBeVisible()
+      fireEvent.submit(screen.getByRole('search', { name: 'Search room transcript' }))
+      expect(screen.getByText('1 of 2')).toBeVisible()
+      expect(jump.mock.contexts[0]).toBe(screen.getByText('We planned a', { exact: false }).closest('li'))
+      fireEvent.submit(screen.getByRole('search', { name: 'Search room transcript' }))
+      expect(screen.getByText('2 of 2')).toBeVisible()
+      expect(page.container.querySelector('[data-current-match]').textContent).toBe('client review')
+      page.rerender(<BotRoomCaptions view={view} captions={{ lines: [...lines, { seq: 3, atMs: 7000, text: 'Another client review.' }] }} />)
+      expect(screen.getByText('2 of 3')).toBeVisible()
+      expect(jump).toHaveBeenCalledTimes(2)
+      fireEvent.keyDown(input, { key: 'Escape' })
+      expect(screen.getByRole('button', { name: 'Search', exact: true })).toHaveFocus()
+      expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeVisible()
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original)
+      else delete Element.prototype.scrollIntoView
+    }
+  })
+
   test('reopens the saved transcript after the temporary captions are gone', async () => {
     meetingsApi.get.mockResolvedValue(meeting)
     render(<BotRoomCaptions view={ready} captions={{ lines: [] }} />)
