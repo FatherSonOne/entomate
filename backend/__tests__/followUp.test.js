@@ -127,3 +127,35 @@ describe('shouldAutoSend', () => {
     expect(fu.shouldAutoSend({ autoSend: true, recipients, p, meeting, now: new Date('2026-11-24T15:00:00Z') })).toBe(false);
   });
 });
+
+describe('edited letter', () => {
+  const minutes = { summary: 'Raw', decisions: ['Ensure Delane is present'], items: [{ title: 'Grant LOIs', owner: 'Magan Messana', due: 'Mon 21 Dec' }] };
+
+  it('cleans an edited body', () => {
+    const b = fu.cleanBody({ summary: '  Fixed  ', decisions: ['Ensure Delaine is present', '', 4], items: [{ title: 'Grant LOIs', owner: ' Megan Messana ', due: '' }, { title: '' }] });
+    expect(b).toEqual({ summary: 'Fixed', decisions: ['Ensure Delaine is present', '4'], items: [{ title: 'Grant LOIs', owner: 'Megan Messana', due: null }] });
+    expect(fu.cleanBody(null)).toBeNull();
+    expect(fu.cleanBody([])).toBeNull();
+  });
+
+  it('uses the edited body over the minutes, and the minutes when there is none', () => {
+    expect(fu.content({ body: null }, minutes)).toBe(minutes);
+    expect(fu.content({ body: { decisions: ['Ensure Delaine is present'] } }, minutes).decisions).toEqual(['Ensure Delaine is present']);
+  });
+
+  it('sends the edited words', () => {
+    const row = { subject: 'S', opening: 'Hi', include: { decisions: true, items: true }, body: { decisions: ['Ensure Delaine is present'], items: [{ title: 'Grant LOIs', owner: 'Megan Messana' }] } };
+    const out = fu.render(row, minutes, 'Frankie');
+    expect(out.html).toContain('Delaine');
+    expect(out.html).not.toContain('Delane');
+    expect(out.text).toContain('Grant LOIs (Megan Messana)');
+  });
+
+  it('keeps the calendar start only while the typed time matches', () => {
+    const prev = { title: 'Weekly', start: '2026-12-11T15:00:00Z', when: 'Fri 11 Dec, 15:00' };
+    expect(fu.cleanNext({ title: 'Weekly sync', when: 'Fri 11 Dec, 15:00' }, prev)).toEqual({ title: 'Weekly sync', start: prev.start, when: prev.when });
+    expect(fu.cleanNext({ title: 'Weekly', when: 'Mon 14 Dec' }, prev)).toEqual({ title: 'Weekly', start: null, when: 'Mon 14 Dec' });
+    expect(fu.cleanNext({ title: ' ' }, prev)).toBeNull();
+    expect(fu.cleanNext(null, prev)).toBeNull();
+  });
+});

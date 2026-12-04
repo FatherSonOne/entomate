@@ -43,6 +43,15 @@ export interface FollowUpRow {
   sentTo: Recipient[]
   error: string | null
   editedAt: string | null
+  /** The letter as edited, or null to draw it from the minutes. */
+  body: FollowUpParts | null
+  /** Earlier sent versions, when this one is a correction. */
+  history: SentVersion[]
+}
+
+export interface SentVersion {
+  sentAt: string | null
+  subject: string
 }
 
 export interface FollowUpItem {
@@ -93,6 +102,17 @@ function toInclude(v: unknown): FollowUpInclude {
   return { decisions: pick('decisions'), items: pick('items'), next: pick('next'), summary: pick('summary'), copy: pick('copy') }
 }
 
+function toParts(v: unknown): FollowUpParts {
+  const p = obj(v)
+  return {
+    summary: str(p.summary),
+    decisions: Array.isArray(p.decisions) ? p.decisions.filter((d): d is string => typeof d === 'string' && d.trim() !== '') : [],
+    items: Array.isArray(p.items)
+      ? p.items.map(obj).filter((i) => str(i.title)).map((i) => ({ title: str(i.title), owner: strOrNull(i.owner), due: strOrNull(i.due) }))
+      : [],
+  }
+}
+
 function toRow(v: unknown): FollowUpRow | null {
   const r = obj(v)
   if (!str(r.id)) return null
@@ -112,22 +132,17 @@ function toRow(v: unknown): FollowUpRow | null {
     sentTo: toRecipients(r.sent_to),
     error: strOrNull(r.error),
     editedAt: strOrNull(r.edited_at),
+    body: r.body && typeof r.body === 'object' && !Array.isArray(r.body) ? toParts(r.body) : null,
+    history: Array.isArray(r.history) ? r.history.map(obj).map((h) => ({ sentAt: strOrNull(h.sent_at), subject: str(h.subject) })) : [],
   }
 }
 
 /** Survives an empty or partial reply. */
 export function normalizeFollowUp(reply: unknown): FollowUpData {
   const o = obj(reply)
-  const p = obj(o.parts)
   return {
     row: toRow(o.followUp),
-    parts: {
-      summary: str(p.summary),
-      decisions: Array.isArray(p.decisions) ? p.decisions.filter((d): d is string => typeof d === 'string' && d.trim() !== '') : [],
-      items: Array.isArray(p.items)
-        ? p.items.map(obj).filter((i) => str(i.title)).map((i) => ({ title: str(i.title), owner: strOrNull(i.owner), due: strOrNull(i.due) }))
-        : [],
-    },
+    parts: toParts(o.parts),
     autoSend: o.autoSend !== false,
     mailReady: o.mailReady === true,
     canSend: o.canSend === true,
@@ -196,6 +211,15 @@ export function sendingView(data: FollowUpData, timeZone?: string): SendingView 
     case 'failed':
       return { tone: 'brand', word: 'Not sent', time: '', sub: row.error || 'The email could not be sent.', canStop: false, tabWord: 'Not sent' }
     default: {
+      const prev = row.history[row.history.length - 1]
+      if (prev) {
+        const at = clock(prev.sentAt, timeZone)
+        return {
+          tone: 'brand', word: 'Correction held', time: '',
+          sub: `The first version went out${at ? ` at ${at}` : ''}. Your corrected version goes only when you press Send corrected version.`,
+          canStop: false, tabWord: 'Correction',
+        }
+      }
       let sub = `Ready when you are.${copy}`
       if (!row.recipients.length) sub = 'Add who gets it, then press Send now.'
       else if (row.editedAt) sub = 'You edited it, so it waits for you. Press Send now when it reads right.'
@@ -216,9 +240,72 @@ export function sendBlocker(data: FollowUpData): string | null {
   return null
 }
 
-/** Editable until it goes out. */
+/** Editable by the people who may send it, except in the seconds it is going out. Editing a sent one makes a correction. */
 export function canEdit(data: FollowUpData): boolean {
-  return Boolean(data.row && data.canSend && !['sent', 'sending'].includes(data.row.status))
+  return Boolean(data.row && data.canSend && data.row.status !== 'sending')
+}
+
+/** A corrected version of a follow-up that already went out, not sent yet. */
+export function isCorrection(row: FollowUpRow | null | undefined): boolean {
+  return Boolean(row && row.history.length > 0 && row.status !== 'sent' && row.status !== 'sending')
+}
+
+/** What the letter says: the edited body when there is one, else the minutes. */
+export function letterParts(data: FollowUpData): FollowUpParts {
+  return data.row?.body ?? data.parts
+}
+
+/** The editable copy of the whole letter. */
+export interface LetterDraft {
+  recipients: Recipient[]
+  subject: string
+  opening: string
+  summary: string
+  decisions: string[]
+  items: FollowUpItem[]
+  nextTitle: string
+  nextWhen: string
+  signoff: string
+}
+
+export function draftFrom(data: FollowUpData): LetterDraft | null {
+  const row = data.row
+  if (!row) return null
+  const p = letterParts(data)
+  return {
+    recipients: [...row.recipients],
+    // A sent one is being corrected: say so in the subject (editable, like the rest).
+    subject: row.status === 'sent' && !row.subject.startsWith('Corrected: ') ? `Corrected: ${row.subject}` : row.subject,
+    opening: row.opening,
+    summary: p.summary,
+    decisions: [...p.decisions],
+    items: p.items.map((i) => ({ ...i })),
+    nextTitle: row.nextMeeting?.title ?? '',
+    nextWhen: row.nextMeeting?.when ?? '',
+    signoff: row.signoff,
+  }
+}
+
+/** The PUT body for a draft: blank decisions and rows are dropped. */
+export function patchFrom(d: LetterDraft): {
+  recipients: Recipient[]; subject: string; opening: string; signoff: string
+  body: FollowUpParts; nextMeeting: { title: string; when: string | null } | null
+} {
+  const t = (v: string | null | undefined): string => (v ?? '').trim()
+  return {
+    recipients: d.recipients,
+    subject: t(d.subject),
+    opening: t(d.opening),
+    signoff: t(d.signoff),
+    body: {
+      summary: t(d.summary),
+      decisions: d.decisions.map(t).filter(Boolean),
+      items: d.items
+        .map((i) => ({ title: t(i.title), owner: t(i.owner) || null, due: t(i.due) || null }))
+        .filter((i) => i.title),
+    },
+    nextMeeting: t(d.nextTitle) ? { title: t(d.nextTitle), when: t(d.nextWhen) || null } : null,
+  }
 }
 
 /**

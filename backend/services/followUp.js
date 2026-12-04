@@ -30,7 +30,11 @@ const MAX_RECIPIENTS = 20;
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const DONE = new Set(['done', 'completed', 'complete', 'cancelled', 'canceled']);
 const DEFAULT_INCLUDE = Object.freeze({ decisions: true, items: true, next: true, summary: false, copy: true });
-const EDITABLE = new Set(['draft', 'scheduled', 'stopped', 'failed']);
+// 'sent' is editable too: the edit becomes a corrected version, and the sent one moves to history.
+const EDITABLE = new Set(['draft', 'scheduled', 'stopped', 'failed', 'sent']);
+const MAX_DECISIONS = 20;
+const MAX_ITEMS = 30;
+const CORRECTED = 'Corrected: ';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -123,12 +127,60 @@ function parts(meeting, actionItems) {
   };
 }
 
+const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+
+/** An edited letter body, cleaned. Returns null for anything that is not an object. */
+function cleanBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  return {
+    summary: clip(body.summary, 4000),
+    decisions: asList(body.decisions).map((d) => clip(d, 600)).filter(Boolean).slice(0, MAX_DECISIONS),
+    items: asList(body.items)
+      .map((i) => ({ title: clip(i?.title, 400), owner: clip(i?.owner, 120) || null, due: clip(i?.due, 40) || null }))
+      .filter((i) => i.title)
+      .slice(0, MAX_ITEMS),
+  };
+}
+
+/** The next meeting line as typed: null clears it. */
+function cleanNext(next, previous) {
+  if (!next || typeof next !== 'object') return null;
+  const title = clip(next.title, 200);
+  if (!title) return null;
+  const when = clip(next.when, 80) || null;
+  // Keep the calendar start only while the typed time still matches it.
+  const start = previous && previous.when === when ? previous.start || null : null;
+  return { title, start, when };
+}
+
+/** What the letter says: the edited body when there is one, else the minutes. Pure. */
+function content(row, p) {
+  const b = cleanBody(row?.body);
+  return b ? { ...p, ...b } : p;
+}
+
+/** The sent version, as it went out, for history. */
+function snapshot(row, p) {
+  return {
+    sent_at: row.sent_at || null,
+    sent_to: row.sent_to || row.recipients || [],
+    subject: row.subject || null,
+    opening: row.opening || null,
+    signoff: row.signoff || null,
+    include: row.include || null,
+    next_meeting: row.next_meeting || null,
+    body: cleanBody(row.body) || cleanBody(p) || null,
+    provider_id: row.provider_id || null,
+  };
+}
+
 /**
  * The email itself. Every value is escaped; the text part mirrors the HTML.
  * @returns {{ subject: string, html: string, text: string }}
  */
-function render(row, p, ownerName) {
+function render(row, minutes, ownerName) {
   const e = mailer.escapeHtml;
+  const p = content(row, minutes);
   const inc = { ...DEFAULT_INCLUDE, ...(row.include || {}) };
   const opening = String(row.opening || '').trim();
   const signoff = String(row.signoff || '').trim() || `Thanks,\n${firstName(ownerName) || ''}`.trim();
@@ -363,8 +415,15 @@ async function getOrCreate(meetingId, { userId = null, now = new Date() } = {}) 
   return { row: created, meeting, parts: p };
 }
 
-/** Save edits. Editing a scheduled follow-up holds it for Send now. */
-async function update(meetingId, patch, { now = new Date() } = {}) {
+/**
+ * Save edits. Editing a scheduled follow-up holds it for Send now (the job
+ * only sends rows still 'scheduled'). Editing a sent one starts a corrected
+ * version: the sent version moves to history, untouched, and the new one waits
+ * for Send corrected version.
+ * @param {object} patch recipients, subject, opening, signoff, include, body, nextMeeting
+ * @param {{ now?: Date, minutes?: object }} [opts] minutes: parts() of the meeting, to freeze history
+ */
+async function update(meetingId, patch, { now = new Date(), minutes = null } = {}) {
   const { data: row } = await db().from('follow_ups').select('*').eq('meeting_id', meetingId).maybeSingle();
   if (!row) return { error: 'not_found' };
   if (!EDITABLE.has(row.status)) return { error: 'locked', status: row.status };
@@ -377,9 +436,51 @@ async function update(meetingId, patch, { now = new Date() } = {}) {
     next.include = { ...DEFAULT_INCLUDE, ...(row.include || {}) };
     for (const k of Object.keys(DEFAULT_INCLUDE)) if (typeof patch.include[k] === 'boolean') next.include[k] = patch.include[k];
   }
+  if (patch.body !== undefined) next.body = patch.body === null ? null : cleanBody(patch.body);
+  if (patch.nextMeeting !== undefined) next.next_meeting = cleanNext(patch.nextMeeting, row.next_meeting);
   if (row.status === 'scheduled') { next.status = 'draft'; next.send_at = null; }
-  const { data, error } = await db().from('follow_ups').update(next).eq('id', row.id).select('*').single();
+  if (row.status === 'sent') {
+    // A correction: keep what went out, word for word, and start a new draft from it.
+    next.history = [...asList(row.history), snapshot(row, minutes || {})];
+    next.status = 'draft';
+    next.send_at = null;
+    if (next.body === undefined && !row.body && minutes) next.body = cleanBody(minutes);
+    const subject = next.subject ?? row.subject ?? '';
+    if (!subject.startsWith(CORRECTED)) next.subject = `${CORRECTED}${subject}`.slice(0, 200);
+  }
+  // Only write over the row we read, so a send that started meanwhile wins.
+  const { data, error } = await db().from('follow_ups').update(next).eq('id', row.id).eq('status', row.status).select('*').maybeSingle();
   if (error) throw error;
+  if (!data) return { error: 'locked', status: 'sending' };
+  return { row: data };
+}
+
+/** Throw away an unsent correction: the last sent version comes back as it was. */
+async function discardCorrection(meetingId) {
+  const { data: row } = await db().from('follow_ups').select('*').eq('meeting_id', meetingId).maybeSingle();
+  if (!row) return { error: 'not_found' };
+  const history = asList(row.history);
+  if (!history.length || !['draft', 'stopped', 'failed'].includes(row.status)) return { error: 'nothing' };
+  const last = history[history.length - 1];
+  const back = {
+    status: 'sent',
+    sent_at: last.sent_at,
+    sent_to: last.sent_to,
+    recipients: last.sent_to || row.recipients,
+    subject: last.subject,
+    opening: last.opening,
+    signoff: last.signoff,
+    include: last.include || row.include,
+    next_meeting: last.next_meeting,
+    body: last.body,
+    provider_id: last.provider_id,
+    history: history.slice(0, -1),
+    send_at: null,
+    error: null,
+  };
+  const { data, error } = await db().from('follow_ups').update(back).eq('id', row.id).eq('status', row.status).select('*').maybeSingle();
+  if (error) throw error;
+  if (!data) return { error: 'nothing' };
   return { row: data };
 }
 
@@ -400,16 +501,19 @@ async function stop(meetingId) {
  * person pressing Send cannot both send it.
  * @returns {Promise<{ row?: object, error?: string, status?: number }>}
  */
-async function send(meetingId, { now = new Date() } = {}) {
-  const { data: claimed, error: claimError } = await db()
+async function send(meetingId, { now = new Date(), dueOnly = false } = {}) {
+  // The job claims only a row that is still scheduled and due: an edit made
+  // after the job read the queue holds it (status -> draft) and wins.
+  let claim = db()
     .from('follow_ups')
     .update({ status: 'sending', error: null })
-    .eq('meeting_id', meetingId)
-    .in('status', ['draft', 'scheduled', 'stopped', 'failed'])
-    .select('*')
-    .maybeSingle();
+    .eq('meeting_id', meetingId);
+  claim = dueOnly
+    ? claim.eq('status', 'scheduled').lte('send_at', now.toISOString())
+    : claim.in('status', ['draft', 'scheduled', 'stopped', 'failed']);
+  const { data: claimed, error: claimError } = await claim.select('*').maybeSingle();
   if (claimError) throw claimError;
-  if (!claimed) return { error: 'Already sent or being sent.', status: 409 };
+  if (!claimed) return { error: dueOnly ? 'Held or already sent.' : 'Already sent or being sent.', status: 409 };
 
   const fail = async (message, status = 502) => {
     await db().from('follow_ups').update({ status: 'failed', error: message.slice(0, 500) }).eq('id', claimed.id);
@@ -422,7 +526,8 @@ async function send(meetingId, { now = new Date() } = {}) {
   const loaded = await loadMeeting(meetingId);
   if (!loaded) return fail('The meeting is gone.', 404);
   const me = await identity(claimed.owner_id);
-  const msg = render(claimed, parts(loaded.meeting, loaded.items), me.name);
+  const minutes = parts(loaded.meeting, loaded.items);
+  const msg = render(claimed, minutes, me.name);
   try {
     const res = await mailer.send({ to: recipients.map((r) => r.email), replyTo: me.email, ...msg });
     if (res.skipped) return fail('Email is not set up on the server.', 422);
@@ -431,7 +536,8 @@ async function send(meetingId, { now = new Date() } = {}) {
     }
     const { data } = await db()
       .from('follow_ups')
-      .update({ status: 'sent', sent_at: now.toISOString(), sent_to: recipients, provider_id: res.id || null, error: null, send_at: null })
+      // body is frozen to what went out, so later edits to the minutes do not rewrite it.
+      .update({ status: 'sent', sent_at: now.toISOString(), sent_to: recipients, provider_id: res.id || null, error: null, send_at: null, body: content(claimed, minutes) })
       .eq('id', claimed.id)
       .select('*')
       .single();
@@ -497,8 +603,8 @@ async function runFollowUps(now = new Date()) {
     .lte('send_at', now.toISOString())
     .limit(20);
   for (const r of asList(due)) {
-    const res = await send(r.meeting_id, { now }).catch((err) => ({ error: err.message }));
-    if (res.row) out.sent += 1; else out.failed += 1;
+    const res = await send(r.meeting_id, { now, dueOnly: true }).catch((err) => ({ error: err.message }));
+    if (res.row) out.sent += 1; else if (res.status !== 409) out.failed += 1;
   }
   return out;
 }
@@ -525,12 +631,16 @@ module.exports = {
   defaultSubject,
   defaultOpening,
   parts,
+  cleanBody,
+  cleanNext,
+  content,
   render,
   pickEvent,
   pickNext,
   shouldAutoSend,
   getOrCreate,
   update,
+  discardCorrection,
   stop,
   send,
   setAutoSend,

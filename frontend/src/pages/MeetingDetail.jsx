@@ -21,7 +21,7 @@ import { DebriefLoader } from '../components/bot/DebriefLoader'
 import { LiveMeetingInsights } from '../components/meetings/LiveMeetingInsights'
 import CrmSendDrawer from '../components/meetings/CrmSendDrawer'
 import { useFollowUp, FollowUpLetter, FollowUpContext, FollowUpSending, FollowUpOptions } from '../components/meetings/FollowUpPanel'
-import { sendBlocker, sendingView } from '../services/followUpView'
+import { isCorrection, sendBlocker, sendingView } from '../services/followUpView'
 import { canPlay, isRebuildingTranscript, rebuildRecordingTranscript, toRecordingJob, toWaveformPeaks } from '../services/meetingRecorderService'
 import { recordingRebuildSource } from '../services/recordingProgress'
 import cache from '../services/apiCache'
@@ -647,6 +647,8 @@ export default function MeetingDetail() {
   // On the Follow-up tab the primary key is Send now, until it has gone out.
   const followUpRow = followUp.data?.row
   const followUpPrimary = activeTab === 'followup' && followUpRow && !['sent', 'sending'].includes(followUpRow.status)
+  // While the letter is being edited, its own Save is the one primary key.
+  const followUpEditing = activeTab === 'followup' && followUp.editing
   const followUpBlocker = followUp.data ? sendBlocker(followUp.data) : 'Loading'
 
   const actions = editingTitle ? (
@@ -694,7 +696,9 @@ export default function MeetingDetail() {
           { key: 'transcript-docx', label: 'Transcript Word (.docx)', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'docx') },
         ]}
       />
-      {followUpPrimary ? (
+      {followUpEditing ? (
+        <Key onClick={openShareModal}>Share recap</Key>
+      ) : followUpPrimary ? (
         <>
           <Key onClick={openShareModal}>Share recap</Key>
           <Key
@@ -704,7 +708,7 @@ export default function MeetingDetail() {
             title={followUpBlocker || undefined}
           >
             {followUp.busy === 'send' && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {followUp.busy === 'send' ? 'Sending' : 'Send now'}
+            {followUp.busy === 'send' ? 'Sending' : isCorrection(followUpRow) ? 'Send corrected version' : 'Send now'}
           </Key>
         </>
       ) : (

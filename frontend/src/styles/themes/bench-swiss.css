@@ -3616,3 +3616,45 @@ html[data-motion="reduce"] .bs-prog-check path { animation: none; stroke-dashoff
 html[data-motion="reduce"] .bs-prog-line[data-phase="busy"] i { width: auto; opacity: 0.6; animation: bs-dl-pulse 1600ms ease-in-out infinite; }
 html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-prog-out 260ms 900ms ease-out forwards; }
 @keyframes bs-prog-fade { from { opacity: 0; } }
+
+/* Follow-up edit mode (2026-12-04): Edit bar, the letter as fields, corrections. */
+.bs-fu-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 14px 0 10px; min-width: 0;
+}
+.bs-fu-bar .bs-sub { font-size: 13px; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.bs-fu-bar-keys { display: inline-flex; gap: 8px; flex: none; }
+.bs-fu-bar-on { position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--bs-plate); border-bottom: 1px solid var(--bs-rule); }
+.bs-fu-bar + .bs-fu-paper { margin-top: 0; }
+.bs-fu-paper.is-editing { box-shadow: inset 0 0 0 1.5px var(--bs-ink); }
+.bs-fu-ro { margin: 0; white-space: pre-line; }
+.bs-fu-hdr .bs-fu-ro { line-height: 28px; }
+.bs-fu-letter > .bs-fu-ro { margin: 0 0 12px; }
+.bs-fu-paper.is-editing .bs-fu-ed { background: var(--bs-sunk); box-shadow: inset 0 0 0 1px var(--bs-rule); }
+.bs-fu-paper.is-editing .bs-fu-ed:focus { box-shadow: inset 0 0 0 1.5px var(--bs-ink); }
+.bs-fu-paper.is-editing .bs-fu-ed::placeholder { color: var(--bs-muted); }
+.bs-fu-dec li.bs-fu-edrow { grid-template-columns: 3px minmax(0, 1fr) 28px; align-items: start; }
+.bs-fu-who-ed { grid-template-columns: minmax(0, 1fr) 140px 104px 28px; align-items: start; }
+.bs-fu-who-head { font: 500 10px var(--bs-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bs-muted); border-bottom: 0; padding-bottom: 0; grid-template-columns: minmax(0, 1fr) 140px 104px 28px; }
+.bs-fu-who-ed .bs-fu-d { text-align: left; }
+.bs-fu-x {
+  width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--bs-muted); font-size: 16px; cursor: pointer;
+}
+.bs-fu-x:hover { color: var(--bs-brand); background: var(--bs-sunk); }
+.bs-fu-x:focus-visible, .bs-fu-addrow:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: 1px; }
+.bs-fu-addrow {
+  margin: 8px 0 4px; padding: 4px 0; border: 0; background: none; cursor: pointer;
+  font: 500 12px var(--bs-mono); letter-spacing: 0.04em; color: var(--bs-ink2);
+}
+.bs-fu-addrow:hover { color: var(--bs-ink); }
+.bs-fu-note { font-size: 12px; color: var(--bs-muted); margin: 4px 0 12px !important; }
+.bs-fu-next-ed { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 8px; }
+@media (max-width: 720px) {
+  .bs-fu-bar { flex-wrap: wrap; }
+  .bs-fu-who-ed, .bs-fu-who-head { grid-template-columns: minmax(0, 1fr) 28px; }
+  .bs-fu-who-head span:not(:first-child) { display: none; }
+  .bs-fu-who-ed > :nth-child(2), .bs-fu-who-ed > :nth-child(3) { grid-column: 1; }
+  .bs-fu-who-ed > .bs-fu-x { grid-column: 2; grid-row: 1; }
+  .bs-fu-next-ed { grid-template-columns: minmax(0, 1fr); }
+}

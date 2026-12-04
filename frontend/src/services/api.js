@@ -368,6 +368,7 @@ export const meetingsApi = {
   saveFollowUp: (id, patch) => api.put(`/meetings/${id}/follow-up`, patch),
   sendFollowUp: (id) => api.post(`/meetings/${id}/follow-up/send`),
   stopFollowUp: (id) => api.post(`/meetings/${id}/follow-up/stop`),
+  discardFollowUp: (id) => api.post(`/meetings/${id}/follow-up/discard`),
   setFollowUpAutoSend: (enabled) => api.put('/meetings/follow-up/auto-send', { enabled }),
 
   // ========================================
