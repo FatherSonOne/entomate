@@ -109,6 +109,11 @@ function addTranscriptEvent(sessionId, payload, optedOutEmails = new Set()) {
   const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 80) : pid ? `Speaker ${pid}` : 'Speaker';
   call.seq += 1;
   call.lastLineAt = new Date().toISOString();
+  if (!call.firstLineAt) call.firstLineAt = call.lastLineAt;
+  if (!hidden && name) {
+    if (!call.speakers) call.speakers = new Set();
+    if (call.speakers.size < 50) call.speakers.add(name);
+  }
   const line = {
     seq: call.seq,
     atMs: relMs(words[0]?.start_timestamp),
@@ -157,12 +162,27 @@ function isPaused(sessionId) {
   return Boolean(calls.get(sessionId)?.paused);
 }
 
+/**
+ * Proof the bot hears the call, small enough to keep on the session row so it
+ * survives a restart: first and last caption times, line count, voices heard.
+ */
+function heardSummary(sessionId) {
+  const call = calls.get(sessionId);
+  if (!call?.lastLineAt) return null;
+  return {
+    firstAt: call.firstLineAt || call.lastLineAt,
+    lastAt: call.lastLineAt,
+    lines: call.seq,
+    speakers: [...(call.speakers || [])].slice(0, 12)
+  };
+}
+
 function clear(sessionId) {
   calls.delete(sessionId);
 }
 
 module.exports = {
   captionToken, verifyToken, verifyWorkspaceSignature, addTranscriptEvent, linesAfter,
-  latestAtMs, latestLine, setPaused, isPaused, clear,
+  latestAtMs, latestLine, heardSummary, setPaused, isPaused, clear,
   _internal: { calls, sweep, OPTED_OUT, MAX_LINES }
 };

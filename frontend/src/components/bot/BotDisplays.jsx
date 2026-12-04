@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Display, Key, Led } from '../bench'
-import { BOT_DISPLAY_NAME, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
+import { askHostMessage, botNameOf, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now())
@@ -58,7 +58,7 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
   const timerLabel = countingDown ? `Time until scheduled join: ${timer}`
     : live ? `In the call for ${timer}` : 'Not recording yet'
   const quiet = live && captions
-    ? quietWarning({ startedAt: view.startedAt, lastLineAt: captions.lastLineAt ?? null, watchingSince: captions.watchingSince ?? null, captionsOn: captions.captionsOn ?? view.captionsOn ?? null, paused }, now)
+    ? quietWarning({ startedAt: view.recordingSince || view.inCallAt || view.startedAt, lastLineAt: captions.lastLineAt ?? null, watchingSince: captions.watchingSince ?? null, captionsOn: captions.captionsOn ?? view.captionsOn ?? null, paused }, now)
     : null
   return (
     <Display className={`bs-bot-disp${compact ? ' is-compact' : ''}`}>
@@ -72,14 +72,16 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
       </div>
       {inLobby && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">
-          The bot is in the lobby since {clock(view.lobbySince)}. Ask the host to click Admit for “{BOT_DISPLAY_NAME}”. It waits up to 40 minutes.
+          The bot is in the lobby since {clock(view.lobbySince)}. Ask the host to click Admit for “{botNameOf(view)}”. It waits up to 40 minutes.
         </p>
       )}
+      {inLobby && <AskHostKey view={view} />}
       {live && !paused && quiet && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">{quiet}</p>
       )}
+      {live && !compact && <CaptureProof view={view} captions={captions} now={now} />}
       {live && captions ? (
-        <CaptionList captions={captions} paused={paused} byYou={byYou} compact={compact} />
+        <CaptionList captions={captions} captionsOn={captions.captionsOn ?? view.captionsOn ?? null} paused={paused} byYou={byYou} compact={compact} />
       ) : !compact && (
         <p className="bs-bot-disp-note">
           {live
@@ -88,7 +90,7 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
               ? 'The bot will join automatically at the scheduled time.'
               : inLobby
                 ? 'Sending another bot will not help: it would wait in the same lobby.'
-                : `The bot is asking to join as “${BOT_DISPLAY_NAME}”. Let it in from the waiting room if your meeting has one.`}
+                : `The bot is asking to join as “${botNameOf(view)}”. Let it in from the waiting room if your meeting has one.`}
         </p>
       )}
       {canControl && (
@@ -107,7 +109,79 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
 /** The newest caption lines, newest last; the region announces new lines politely. */
 const NOT_RECORDING = 'The bot is in the call but not recording. On Zoom, the host may need to allow it to record.'
 
-function CaptionList({ captions, paused, byYou = true, compact }) {
+const ago = (ms) => {
+  const mins = Math.floor(ms / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  return `${Math.floor(mins / 60)} h ${mins % 60} min ago`
+}
+
+/**
+ * Proof the bot is doing its job, from what Recall and the live captions told us:
+ * when it was admitted, when recording started, when someone was last heard and
+ * whose voices it has picked up. Every value is a fact we received, never a guess.
+ */
+/**
+ * One tap for a ready-made "please admit my notetaker" message: the phone's share
+ * sheet where there is one (text, WhatsApp, Slack...), the clipboard otherwise.
+ */
+export function AskHostKey({ view }) {
+  const [done, setDone] = useState(null)
+  const ask = async () => {
+    const text = askHostMessage(view)
+    try {
+      if (typeof navigator.share === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
+        await navigator.share({ text })
+        setDone('Shared')
+        return
+      }
+      await navigator.clipboard.writeText(text)
+      setDone('Copied. Paste it to the host in a text or the meeting chat.')
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      setDone(`Copy this to the host: ${text}`)
+    }
+  }
+  return (
+    <div className="bs-bot-askhost">
+      <Key size="sm" onDisplay onClick={ask}>Ask the host to admit it</Key>
+      {done && <p className="bs-bot-disp-note" role="status">{done}</p>}
+    </div>
+  )
+}
+
+function CaptureProof({ view, captions, now }) {
+  const heard = captions?.heard || view.heard || null
+  const lastAt = captions?.lastLineAt || heard?.lastAt || null
+  const lastMs = lastAt ? Date.parse(lastAt) : NaN
+  const fresh = Number.isFinite(lastMs) && now - lastMs < 2 * 60 * 1000
+  const voices = heard?.speakers?.length ? heard.speakers : [...new Set((captions?.lines || []).filter((l) => !l.hidden && l.speaker).map((l) => l.speaker))]
+  const captionsOn = captions?.captionsOn ?? view.captionsOn ?? null
+  return (
+    <dl className="bs-bot-proof" aria-label="What the bot has done so far">
+      <div>
+        <dt className="bs-lbl">In the call</dt>
+        <dd>{view.inCallAt ? `since ${clock(view.inCallAt)}` : 'Not yet'}</dd>
+      </div>
+      <div>
+        <dt className="bs-lbl">Recording</dt>
+        <dd>{view.recording === false ? 'Not recording' : view.recordingSince ? `since ${clock(view.recordingSince)}` : view.recording ? 'Yes' : 'Waiting for Recall'}</dd>
+      </div>
+      <div>
+        <dt className="bs-lbl">Last heard</dt>
+        <dd className={fresh ? 'is-fresh' : undefined}>
+          {Number.isFinite(lastMs) ? <>{fresh && <Led tone="live" />} {clock(lastAt)} · {ago(now - lastMs)}</> : captionsOn === false ? 'Captions off' : 'No words yet'}
+        </dd>
+      </div>
+      <div>
+        <dt className="bs-lbl">Voices heard</dt>
+        <dd>{voices.length ? voices.slice(0, 4).join(', ') + (voices.length > 4 ? ` +${voices.length - 4}` : '') : '—'}</dd>
+      </div>
+    </dl>
+  )
+}
+
+function CaptionList({ captions, captionsOn = null, paused, byYou = true, compact }) {
   const lines = captions.lines.slice(compact ? -4 : -6)
   const boxRef = useRef(null)
   const lastSeq = lines.length ? lines[lines.length - 1].seq : 0
@@ -118,8 +192,9 @@ function CaptionList({ captions, paused, byYou = true, compact }) {
       {lines.length === 0 ? (
         <p className="bs-bot-cap-empty">
           {paused ? (byYou ? 'Recording is paused. Nothing is recorded or captioned until you resume.' : NOT_RECORDING)
-            : captions.available ? 'Captions appear here as people speak, a second or two behind.'
-              : 'Live captions start with the next bot you send.'}
+            : captions.available || captionsOn === true ? 'Listening. Captions appear here a second or two after someone speaks.'
+              : captionsOn === false ? 'Live captions are off for this bot. Recall still records, and the full transcript arrives after the call.'
+                : 'Live captions start with the next bot you send.'}
         </p>
       ) : lines.map((l) => (
         <p key={l.key || l.seq} className={`bs-bot-cap${l.hidden ? ' is-hidden' : ''}`}>

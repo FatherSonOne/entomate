@@ -18,6 +18,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const orchestrator = require('../services/botOrchestrator');
 const { buildBotView } = require('../services/botView');
 const { buildBotReceipt } = require('../services/botReceipt');
+const { buildBotStats } = require('../services/botStats');
 const captions = require('../services/botCaptions');
 const { calendarEventId, getCalendarProfile, validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 const log = require('../utils/log');
@@ -85,6 +86,55 @@ async function viewsFor(sessions) {
 }
 
 /**
+ * GET /api/admin/bots/name?workspaceId= — the name the bot uses in meetings.
+ * PUT /api/admin/bots/name { workspaceId, name } — set it; blank goes back to Meet Mate.
+ */
+router.get('/name', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromQuery), async (req, res) => {
+  try {
+    const name = await orchestrator.resolveBotName(req.orgId || req.query.workspaceId);
+    res.json({ success: true, name, defaultName: orchestrator.DEFAULT_BOT_NAME });
+  } catch (err) {
+    log.error('Bot name read failed', { error: err.message });
+    res.status(500).json({ error: 'bot_name_failed', message: 'The bot name could not be loaded.' });
+  }
+});
+
+router.put('/name', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody), async (req, res) => {
+  const raw = req.body?.name;
+  if (raw != null && typeof raw !== 'string') return res.status(400).json({ error: 'invalid_name', message: 'The name must be text.' });
+  if (typeof raw === 'string' && raw.trim().length > 40) return res.status(400).json({ error: 'invalid_name', message: 'Keep the name to 40 characters or fewer.' });
+  try {
+    const name = await orchestrator.setBotName(req.orgId || req.body.workspaceId, raw);
+    res.json({ success: true, name, defaultName: orchestrator.DEFAULT_BOT_NAME });
+  } catch (err) {
+    log.error('Bot name save failed', { error: err.message });
+    res.status(500).json({ error: 'bot_name_failed', message: 'The bot name could not be saved.' });
+  }
+});
+
+/**
+ * GET /api/admin/bots/stats?workspaceId=&days=30 — the bot track record: sent, got in,
+ * typical lobby wait, top reasons for misses (services/botStats.js).
+ */
+router.get('/stats', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromQuery), async (req, res) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 365);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabaseAdmin
+      .from('bot_sessions')
+      .select('status, events, failure_reason, transcript_url, started_at, live_state, created_at')
+      .eq('org_id', req.orgId || req.query.workspaceId)
+      .gte('created_at', since)
+      .limit(2000);
+    if (error) throw error;
+    res.json({ success: true, days, stats: buildBotStats(data || []) });
+  } catch (err) {
+    log.error('Bot stats failed', { error: err.message });
+    res.status(500).json({ error: 'bot_stats_failed', message: 'The bot track record could not be loaded.' });
+  }
+});
+
+/**
  * GET /api/admin/bots/recent?workspaceId=<id> — the workspace's last bot runs
  * (live, scheduled and finished), newest first, for the Bot page and the
  * watcher that moves the app to a debrief when a call ends.
@@ -112,7 +162,7 @@ router.get('/live', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromQuery), 
   try {
     const due = new Date(Date.now() + 60_000).toISOString();
     const { data, error } = await supabaseAdmin.from('bot_sessions')
-      .select('id, meeting_id, title, platform, status, join_at, started_at, live_state, calendar_event_key')
+      .select('id, meeting_id, title, platform, status, join_at, started_at, live_state, calendar_event_key, events')
       .eq('org_id', req.orgId).in('status', ['pending', 'launching', 'joining', 'in_call'])
       .or(`status.eq.in_call,join_at.is.null,join_at.lte.${due}`)
       .order('created_at', { ascending: false });
@@ -157,7 +207,7 @@ router.get('/:sessionId/room', authenticate, authorizeOrgRole(MEMBER_ROLES, orgF
     const sent = (Array.isArray(session.events) ? session.events : []).find(e => e?.event === 'sent');
     res.set('Cache-Control', 'no-store');
     res.json({
-      session: views[0], profile, botName: sent?.botName || 'Meet Mate',
+      session: views[0], profile, botName: views[0].botName,
       sentAt: sent?.receivedAt || null, canControl: ADMIN_ROLES.includes(req.orgRole),
     });
   } catch (err) {
@@ -265,6 +315,24 @@ async function optedOutFor(sessionId) {
 }
 
 /**
+ * Keep the latest "heard" summary on the session row (at most every 20 s per
+ * call), so the live view can prove the bot hears people even after a
+ * restart, and a person (or a support thread) can check it in the database.
+ */
+const HEARD_SAVE_MS = 20 * 1000;
+const heardSavedAt = new Map();
+function persistHeard(sessionId) {
+  const last = heardSavedAt.get(sessionId) || 0;
+  if (Date.now() - last < HEARD_SAVE_MS) return;
+  heardSavedAt.set(sessionId, Date.now());
+  if (heardSavedAt.size > 500) heardSavedAt.delete(heardSavedAt.keys().next().value);
+  const heard = captions.heardSummary(sessionId);
+  if (!heard) return;
+  orchestrator.saveLiveState(sessionId, { heard })
+    .catch((err) => log.warn('Could not save heard summary', { sessionId, error: err.message }));
+}
+
+/**
  * POST /api/admin/bots/realtime/:sessionId?token=<t> — Recall's real-time
  * transcript events (transcript.data) for live captions. Accepted with the
  * per-session token from the launch URL, or with Recall's workspace-secret
@@ -277,7 +345,8 @@ router.post('/realtime/:sessionId', async (req, res) => {
   if (!ok) return res.status(401).json({ error: 'Invalid realtime token' });
   try {
     if (req.body?.event === 'transcript.data') {
-      captions.addTranscriptEvent(sessionId, req.body, await optedOutFor(sessionId));
+      const line = captions.addTranscriptEvent(sessionId, req.body, await optedOutFor(sessionId));
+      if (line) persistHeard(sessionId);
     }
     res.json({ ok: true });
   } catch (err) {
@@ -299,9 +368,14 @@ router.get('/:sessionId/captions', authenticate, authorizeOrgRole(MEMBER_ROLES, 
       ? await supabaseAdmin.from('bot_sessions').select('live_state').eq('id', req.params.sessionId).maybeSingle()
       : { data: null };
     const ls = session?.live_state || {};
+    // Lines from before a restart are gone; the saved summary still says when someone was last heard.
+    const heard = ls.heard && typeof ls.heard === 'object' ? ls.heard : null;
+    const lastLineAt = [out.lastLineAt, heard?.lastAt].filter(Boolean).sort().pop() || null;
     res.set('Cache-Control', 'no-store');
     res.json({
       ...out,
+      lastLineAt,
+      heard: captions.heardSummary(req.params.sessionId) || heard,
       paused: out.paused || ls.recording === false,
       pausedByYou: Boolean(ls.pausedByYou) && ls.recording === false,
       captionsOn: typeof ls.captions === 'boolean' ? ls.captions : null

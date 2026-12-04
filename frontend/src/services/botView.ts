@@ -35,6 +35,14 @@ export interface BotSessionView {
   phase: BotPhase
   joinAt: string | null
   startedAt: string | null
+  /** When the bot was admitted to the call (not when it was sent); null before. */
+  inCallAt?: string | null
+  /** When Recall first said the bot is recording. */
+  recordingSince?: string | null
+  /** Saved proof the bot hears people (from live captions); null until the first words. */
+  heard?: BotHeard | null
+  /** What happened so far in words (Sent, In the lobby, Admitted, Recording), oldest first. */
+  timeline?: BotTimelineStep[]
   endedAt: string | null
   launchedBy: string | null
   autoJoin: boolean
@@ -44,10 +52,25 @@ export interface BotSessionView {
   captionsOn?: boolean | null
   /** When Recall said the bot reached the lobby and is waiting to be admitted; null otherwise. */
   lobbySince?: string | null
+  /** The name the bot uses in the meeting (the workspace's choice, or Meet Mate). */
+  botName?: string
   failure: string | null
   meetingReady: boolean
   marks: BotMark[]
   debrief: BotDebrief | null
+}
+
+export interface BotHeard {
+  firstAt: string
+  lastAt: string
+  lines: number
+  speakers: string[]
+}
+
+export interface BotTimelineStep {
+  key: string
+  label: string
+  at: string
 }
 
 export interface BotMark {
@@ -86,8 +109,27 @@ export function phaseSignal(phase: BotPhase, inLobby = false): { tone: SignalTon
   }
 }
 
-/** The name the bot uses in the meeting, so the host knows whom to admit. */
+/** The default name the bot uses in the meeting, so the host knows whom to admit. */
 export const BOT_DISPLAY_NAME = 'Meet Mate'
+
+/** This bot's name in its meeting. */
+export const botNameOf = (view: Pick<BotSessionView, 'botName'>): string => view.botName || BOT_DISPLAY_NAME
+
+/** A recording bot with no words reaching Entomate for this long gets a "hears nothing" update. */
+export const SILENT_NOTICE_MS = 3 * 60 * 1000
+
+/** Minutes since the last proof the bot hears the call, when it is recording with captions on. */
+export function silentForMs(view: BotSessionView, now = Date.now()): number | null {
+  if (view.phase !== 'live' || view.recording !== true || view.captionsOn !== true) return null
+  const times = [view.heard?.lastAt, view.recordingSince].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite)
+  if (!times.length) return null
+  return now - Math.max(...times)
+}
+
+/** A ready-to-send message asking the host to let the bot in. */
+export function askHostMessage(view: BotSessionView): string {
+  return `Hi! My notetaker "${botNameOf(view)}" is waiting in the lobby${view.title ? ` of ${view.title}` : ''}. Could you click Admit? It takes notes for me. Thanks!`
+}
 
 export const isActive = (phase: BotPhase): boolean => phase === 'live' || phase === 'joining'
 
@@ -101,10 +143,14 @@ export function formatElapsed(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
-/** Time in the call so far (live) or the call's length (after). */
-export function elapsedMs(view: Pick<BotSessionView, 'startedAt' | 'endedAt'>, now = Date.now()): number {
-  if (!view.startedAt) return 0
-  const start = Date.parse(view.startedAt)
+/**
+ * Time in the call so far (live) or the call's length (after), counted from
+ * when the bot was admitted: a bot scheduled the night before must not count the night.
+ */
+export function elapsedMs(view: Pick<BotSessionView, 'startedAt' | 'endedAt'> & { inCallAt?: string | null }, now = Date.now()): number {
+  const from = view.inCallAt || view.startedAt
+  if (!from) return 0
+  const start = Date.parse(from)
   const end = view.endedAt ? Date.parse(view.endedAt) : now
   return Number.isFinite(start) && end > start ? end - start : 0
 }
@@ -171,6 +217,7 @@ export function isDebriefDelayed(view: BotSessionView, now = Date.now()): boolea
 export const QUIET_WARN_MS = 2 * 60 * 1000
 
 export interface QuietInput {
+  /** When listening began: the bot's recording start (or admission), never the send time. */
   startedAt: string | null
   lastLineAt: string | null
   /** When this server started collecting captions (lines from before a restart are gone). */
@@ -179,24 +226,36 @@ export interface QuietInput {
   paused: boolean
 }
 
+const hhmm = (ms: number): string => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+
 /**
  * "The bot hears nothing": live, recording, captions on, and no caption line for two
  * minutes. Without captions there is no way to tell, so no warning (never a false alarm).
+ * Says plainly whether words were never heard or stopped arriving, with clock times.
  */
 export function quietWarning(input: QuietInput, now = Date.now()): string | null {
   if (input.paused) return null
   if (input.captionsOn !== true && !input.lastLineAt) return null
-  const times = [input.startedAt, input.lastLineAt, input.watchingSince]
-    .map((t) => (t ? Date.parse(t) : NaN))
-    .filter((t) => Number.isFinite(t))
-  if (!times.length) return null
-  const quietMs = now - Math.max(...times)
+  const parse = (t: string | null) => (t ? Date.parse(t) : NaN)
+  const last = parse(input.lastLineAt)
+  const listening = parse(input.startedAt)
+  const watching = parse(input.watchingSince)
+  if (Number.isFinite(last) && (!Number.isFinite(listening) || last >= listening)) {
+    const quietMs = now - last
+    if (quietMs < QUIET_WARN_MS) return null
+    const mins = Math.floor(quietMs / 60000)
+    return `Nothing heard since ${hhmm(last)} (${mins} minute${mins === 1 ? '' : 's'}). If people are still talking, check that the bot is still in the meeting.`
+  }
+  // No words yet: count from when it started recording (or this server started listening, if later).
+  const from = Math.max(...[listening, watching].filter(Number.isFinite))
+  if (!Number.isFinite(from)) return null
+  const quietMs = now - from
   if (quietMs < QUIET_WARN_MS) return null
   const mins = Math.floor(quietMs / 60000)
-  return `Nothing heard for ${mins} minute${mins === 1 ? '' : 's'}. If people are talking, the bot may not be hearing the call. Check that it is still in the meeting.`
+  return `No words have reached Entomate since ${hhmm(from)} (${mins} minute${mins === 1 ? '' : 's'}). If people are talking, the bot may not be hearing the call. Recall keeps recording either way, and the full transcript arrives after the call.`
 }
 
-export type BotNoticeKey = 'joining' | 'lobby' | 'in_call' | 'recording' | 'not_recording' | 'left' | 'failed'
+export type BotNoticeKey = 'joining' | 'lobby' | 'in_call' | 'recording' | 'silent' | 'not_recording' | 'left' | 'failed'
 
 export interface BotNotice {
   key: BotNoticeKey
@@ -210,14 +269,19 @@ export interface BotNotice {
  * on its way, waiting in the lobby, in the meeting, recording, left, failed.
  * Null for states that need no update (scheduled, stopped; "debrief ready" has its own).
  */
-export function botStatusNotice(view: BotSessionView): BotNotice | null {
+export function botStatusNotice(view: BotSessionView, now = Date.now()): BotNotice | null {
   const name = runTitle(view)
+  const BOT_DISPLAY_NAME = botNameOf(view)
   switch (view.phase) {
     case 'joining':
       return view.lobbySince
         ? { key: 'lobby', title: 'Bot waiting to be admitted', message: `${name}: ask the host to admit “${BOT_DISPLAY_NAME}”.`, color: 'amber' }
         : { key: 'joining', title: 'Bot on its way', message: `${BOT_DISPLAY_NAME} is joining ${name}.`, color: 'phosphor' }
     case 'live':
+      if (view.recording === true && (silentForMs(view, now) ?? 0) >= SILENT_NOTICE_MS) {
+        const mins = Math.floor((silentForMs(view, now) as number) / 60000)
+        return { key: 'silent', title: 'Bot hears nothing', message: `${name}: no words have reached Entomate for ${mins} minutes. If people are talking, check that “${BOT_DISPLAY_NAME}” is still in the meeting.`, color: 'amber' }
+      }
       if (view.recording === true) return { key: 'recording', title: 'Bot recording', message: `${BOT_DISPLAY_NAME} is in ${name} and recording.`, color: 'mint' }
       if (view.recording === false) return { key: 'not_recording', title: 'Bot in the meeting, not recording', message: `${name}: recording is paused, or the host has not allowed it yet.`, color: 'amber' }
       return { key: 'in_call', title: 'Bot in the meeting', message: `${BOT_DISPLAY_NAME} joined ${name}.`, color: 'phosphor' }

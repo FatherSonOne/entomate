@@ -135,6 +135,42 @@ function normalizeEmailList(emails, organizerEmail) {
   return out;
 }
 
+/**
+ * The bot's name in the meeting: the workspace's own (tenant_organizations.settings.bot_name)
+ * or Meet Mate. Hosts admit a name they recognise, so the owner can set one.
+ */
+const BOT_NAME_MAX = 40;
+
+/** Clean a bot name; null means "use the default". */
+function sanitizeBotName(raw) {
+  if (raw == null) return null;
+  const name = String(raw).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return name ? name.slice(0, BOT_NAME_MAX) : null;
+}
+
+async function resolveBotName(workspaceId) {
+  try {
+    const { data } = await db().from('tenant_organizations').select('settings').eq('id', workspaceId).maybeSingle();
+    return sanitizeBotName(data?.settings?.bot_name) || DEFAULT_BOT_NAME;
+  } catch (err) {
+    log.warn('Bot name lookup failed; using the default', { workspaceId, error: err.message });
+    return DEFAULT_BOT_NAME;
+  }
+}
+
+/** Save the workspace's bot name (null or blank: back to Meet Mate). Returns the name in use. */
+async function setBotName(workspaceId, raw) {
+  const name = sanitizeBotName(raw);
+  const { data, error } = await db().from('tenant_organizations').select('settings').eq('id', workspaceId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Workspace not found');
+  const settings = { ...(data.settings || {}) };
+  if (name) settings.bot_name = name; else delete settings.bot_name;
+  const { error: updErr } = await db().from('tenant_organizations').update({ settings }).eq('id', workspaceId);
+  if (updErr) throw updErr;
+  return name || DEFAULT_BOT_NAME;
+}
+
 async function resolveAnnouncementMessage(workspaceId, organizerName) {
   try {
     const { data } = await db()
@@ -331,7 +367,6 @@ async function launchBotSession(p) {
     event: 'sent',
     receivedAt: new Date().toISOString(),
     by: calendarEventKey ? 'calendar' : 'manual',
-    ...(typeof botName === 'string' && botName ? { botName } : {}),
     ...(joinAt ? { joinAt } : {})
   }];
 
@@ -340,9 +375,10 @@ async function launchBotSession(p) {
     .insert(insertRow);
   if (insertErr) throw new Error(`bot_sessions insert failed: ${insertErr.message}`);
 
+  const nameInMeeting = sanitizeBotName(botName) || await resolveBotName(workspaceId);
   const recallPayload = {
     meeting_url: meetingUrl,
-    bot_name: botName || DEFAULT_BOT_NAME,
+    bot_name: nameInMeeting,
     automatic_leave: { waiting_room_timeout: WAITING_ROOM_TIMEOUT_S },
     // Recall needs more than ten minutes to reserve a bot. Pass a future
     // target when possible; a target at or near now uses its ad hoc pool.
@@ -453,7 +489,7 @@ async function launchBotSession(p) {
   const { error: updErr } = await db()
     .from('bot_sessions')
     .update({
-      live_state: { captions: Boolean(recallPayload.recording_config.realtime_endpoints) },
+      live_state: { captions: Boolean(recallPayload.recording_config.realtime_endpoints), botName: nameInMeeting },
       status: 'launching',
       recall_bot_id: bot.id,
       started_at: new Date().toISOString()
@@ -1174,6 +1210,7 @@ async function ingestSessionTranscript(sessionId) {
 }
 
 module.exports = {
+  saveLiveState,
   launchBotSession,
   rescheduleBotSession,
   stopBotSession,
@@ -1186,6 +1223,10 @@ module.exports = {
   resolveAttendeeFromToken,
   recordAttendeeOptOut,
   logBotEvent,
+  resolveBotName,
+  setBotName,
+  sanitizeBotName,
+  DEFAULT_BOT_NAME,
   _internal: {
     isTemporaryRecallError,
     findActiveBotForUrl,

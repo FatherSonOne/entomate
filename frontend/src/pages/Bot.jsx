@@ -20,6 +20,8 @@ import {
   TitleRule, Section, Key, Signal, Grid, Cell, Readout, useMediaQuery, PHONE_QUERY,
 } from '../components/bench'
 import SendBotForm from '../components/bot/SendBotForm'
+import BotNameSetting from '../components/bot/BotNameSetting'
+import BotTrackRecord from '../components/bot/BotTrackRecord'
 import BotLive from '../components/bot/BotLive'
 import BotNavigation from '../components/bot/BotNavigation'
 import {
@@ -140,14 +142,23 @@ export default function Bot() {
             )}
             <Section title="Send or schedule bot" level={3} />
             <SendBotForm onLaunched={onLaunched} />
+            <BotNameSetting orgId={orgId} />
           </Cell>
           <Cell span={4} rule>
             {live ? (
               <>
                 <Readout label="Status" value={<Signal tone={sig.tone}>{sig.word}</Signal>} context={live.autoJoin ? 'Sent by your calendar' : 'Sent by hand'} />
-                <Readout label="Joined" value={live.startedAt ? when(live.startedAt) : '—'} />
+                <Readout label="In the call since" value={live.inCallAt && live.phase === 'live' ? when(live.inCallAt) : '—'} context={live.startedAt ? `Sent ${when(live.startedAt)}` : undefined} />
+                {live.timeline?.length > 0 && (
+                  <ol className="bs-bot-timeline" aria-label="What the bot has done">
+                    {live.timeline.map((t) => (
+                      <li key={`${t.key}-${t.at}`}><span className="bs-lbl">{new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span> {t.label}</li>
+                    ))}
+                  </ol>
+                )}
               </>
             ) : null}
+            <BotTrackRecord orgId={orgId} refreshKey={past.length} />
             <Section title="Last runs" level={3} />
             {selection.controls}
             {error && <p className="bs-bot-note bs-bot-err">{error}</p>}

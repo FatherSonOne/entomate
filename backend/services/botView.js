@@ -40,12 +40,72 @@ function sessionPhase(session, meeting, now = Date.now()) {
   return 'processing';
 }
 
+const IN_CALL_EVENTS = new Set(['in_call_not_recording', 'in_call_recording']);
+
+/** Earliest time of a logged Recall event matching `names` (its own `at`, else when we got it). */
+function firstEventAt(session, names) {
+  const events = Array.isArray(session?.events) ? session.events : [];
+  const times = events
+    .filter((e) => e && names.has(e.event))
+    .map((e) => Date.parse(e.at || e.receivedAt))
+    .filter(Number.isFinite);
+  return times.length ? new Date(Math.min(...times)).toISOString() : null;
+}
+
+/**
+ * When the bot got into the call (admitted from the lobby), not when it was
+ * sent: a bot scheduled the night before would otherwise count the whole night.
+ * Falls back to the first recording time, then to the launch time for old rows.
+ */
+function inCallAt(session) {
+  return firstEventAt(session, IN_CALL_EVENTS)
+    || session?.live_state?.recordingAt
+    || session?.started_at
+    || null;
+}
+
+/** What has happened so far, oldest first, in words: sent, lobby, admitted, recording. */
+const STEP_WORDS = {
+  sent: 'Sent',
+  joining_call: 'Joining',
+  in_waiting_room: 'In the lobby',
+  in_call_not_recording: 'Admitted',
+  in_call_recording: 'Recording',
+  recording_permission_denied: 'Host refused recording',
+  call_ended: 'Left the call',
+  stopped: 'Stopped'
+};
+function timeline(session) {
+  const events = Array.isArray(session?.events) ? session.events : [];
+  const out = [];
+  for (const e of events) {
+    const label = STEP_WORDS[e?.event];
+    const at = e?.event === 'sent' ? (e.receivedAt || null) : (e?.at || e?.receivedAt || null);
+    if (!label || !at) continue;
+    if (out.length && out[out.length - 1].label === label) continue;
+    out.push({ key: e.event, label, at });
+  }
+  return out.slice(-8);
+}
+
+function heardOf(session) {
+  const h = session?.live_state?.heard;
+  if (!h || typeof h !== 'object' || !h.lastAt) return null;
+  return {
+    firstAt: h.firstAt || h.lastAt,
+    lastAt: h.lastAt,
+    lines: Number(h.lines) || 0,
+    speakers: Array.isArray(h.speakers) ? h.speakers.filter((x) => typeof x === 'string').slice(0, 12) : []
+  };
+}
+
 function durationMs(session, meeting) {
   const segs = Array.isArray(meeting?.transcript_segments) ? meeting.transcript_segments : [];
   const lastEnd = segs.reduce((m, s) => Math.max(m, Number(s?.endMs ?? s?.atMs ?? 0) || 0), 0);
   if (lastEnd > 0) return lastEnd;
   if (meeting?.duration_minutes) return meeting.duration_minutes * 60 * 1000;
-  const start = session?.started_at ? new Date(session.started_at).getTime() : 0;
+  const startIso = inCallAt(session);
+  const start = startIso ? new Date(startIso).getTime() : 0;
   const end = session?.ended_at ? new Date(session.ended_at).getTime() : 0;
   return start && end > start ? end - start : 0;
 }
@@ -112,6 +172,12 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
     phase,
     joinAt: session.join_at || null,
     startedAt: session.started_at || null,
+    // When the bot was admitted to the call; the live timer counts from here.
+    inCallAt: phase === 'joining' || phase === 'scheduled' ? null : inCallAt(session),
+    recordingSince: firstEventAt(session, new Set(['in_call_recording'])) || session.live_state?.recordingAt || null,
+    // Saved proof the bot hears people (from live captions); null until the first words.
+    heard: heardOf(session),
+    timeline: timeline(session),
     endedAt: session.ended_at || null,
     launchedBy: session.consent_acknowledged_by || null,
     autoJoin: Boolean(session.calendar_event_key),
@@ -119,6 +185,7 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
     recording: typeof session.live_state?.recording === 'boolean' ? session.live_state.recording : null,
     captionsOn: typeof session.live_state?.captions === 'boolean' ? session.live_state.captions : null,
     // Recall said the bot is in the meeting's lobby and nobody has admitted it yet.
+    botName: session.live_state?.botName || 'Meet Mate',
     lobbySince: phase === 'joining' && session.live_state?.lobbyAt ? session.live_state.lobbyAt : null,
     failure: phase === 'failed' ? friendlyFailure(session.failure_reason) : null,
     meetingReady: Boolean(meeting),
@@ -151,4 +218,4 @@ function friendlyFailure(reason) {
   return 'The bot could not finish this meeting.';
 }
 
-module.exports = { buildBotView, sessionPhase, pipeline, durationMs, friendlyFailure };
+module.exports = { buildBotView, sessionPhase, pipeline, durationMs, friendlyFailure, inCallAt, timeline };

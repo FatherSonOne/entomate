@@ -90,6 +90,7 @@ function RoomClock({ bot }) {
 
 function RoomDetails({ data }) {
   const { session: bot, profile, botName, sentAt } = data
+  const admitted = bot.inCallAt || (bot.phase === 'live' ? bot.startedAt : null)
   return <>
     <section className="bs-room-profile" aria-label="Bot profile">
       <p className="bs-lbl">Bot profile</p>
@@ -99,7 +100,7 @@ function RoomDetails({ data }) {
         <div><dt>Bot name</dt><dd>{botName}</dd></div>
         <div><dt>Platform</dt><dd>{PLATFORM_LABEL[bot.platform]}</dd></div>
         <div><dt>Assignment</dt><dd>{bot.autoJoin ? 'Calendar bot' : 'Sent manually'}</dd></div>
-        {bot.startedAt && <div><dt>Joined</dt><dd><time dateTime={bot.startedAt}>{stamp(bot.startedAt)}</time></dd></div>}
+        {admitted && <div><dt>Joined</dt><dd><time dateTime={admitted}>{stamp(admitted)}</time></dd></div>}
         {bot.captionsOn != null && <div><dt>Live captions</dt><dd>{bot.captionsOn ? 'Enabled' : 'Unavailable'}</dd></div>}
       </dl>
     </section>
@@ -108,7 +109,9 @@ function RoomDetails({ data }) {
       <ol>
         {sentAt && <li><time dateTime={sentAt}>{stamp(sentAt)}</time><span>Sent to meeting</span></li>}
         {bot.lobbySince && <li><time dateTime={bot.lobbySince}>{stamp(bot.lobbySince)}</time><span>Reached waiting room</span></li>}
-        {bot.startedAt && <li><time dateTime={bot.startedAt}>{stamp(bot.startedAt)}</time><span>Joined the meeting</span></li>}
+        {admitted && <li><time dateTime={admitted}>{stamp(admitted)}</time><span>Joined the meeting</span></li>}
+        {bot.recordingSince && <li><time dateTime={bot.recordingSince}>{stamp(bot.recordingSince)}</time><span>Recording started</span></li>}
+        {bot.heard?.lastAt && <li><time dateTime={bot.heard.lastAt}>{stamp(bot.heard.lastAt)}</time><span>Last speech heard</span></li>}
         {(bot.marks || []).map(mark => <li key={mark.id}>
           <time>{mark.atMs != null ? formatElapsed(mark.atMs) : '—'}</time><span>{mark.note || 'Moment marked'}</span></li>)}
         {bot.endedAt && <li><time dateTime={bot.endedAt}>{stamp(bot.endedAt)}</time><span>Bot left the meeting</span></li>}

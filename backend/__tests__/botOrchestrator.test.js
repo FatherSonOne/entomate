@@ -825,3 +825,27 @@ describe('launch retry', () => {
     expect(recallPosts()).toHaveLength(2);
   });
 });
+
+describe('bot name', () => {
+  const { sanitizeBotName } = orchestrator;
+  test('cleans names and falls back to Meet Mate when blank', () => {
+    expect(sanitizeBotName('  Frankie’s   notetaker ')).toBe('Frankie’s notetaker');
+    expect(sanitizeBotName('a\nb')).toBe('a b');
+    expect(sanitizeBotName('   ')).toBeNull();
+    expect(sanitizeBotName(null)).toBeNull();
+    expect(sanitizeBotName('x'.repeat(60))).toHaveLength(40);
+  });
+
+  test("launch uses the workspace's bot name", async () => {
+    const originalFetch = global.fetch;
+    mockSupabase.__reset();
+    mockSupabase.rpc.mockResolvedValue({ data: null, error: null });
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 201, headers: new Map([['content-type', 'application/json']]), json: () => Promise.resolve({ id: 'r-9' }), text: () => Promise.resolve('') });
+    // Queue order: duplicate-bot check, announcement lookup, row insert, bot name lookup.
+    mockSupabase.__queueTerminal({ data: [], error: null }, { data: null, error: null }, { data: null, error: null }, { data: { settings: { bot_name: 'Frankie’s notetaker' } }, error: null });
+    await orchestrator.launchBotSession({ workspaceId: 'org-1', meetingId: 'm-1', meetingUrl: 'https://meet.google.com/abc-defg-hij', platform: 'meet' });
+    const post = global.fetch.mock.calls.find(([url]) => /\/bot$/.test(url));
+    expect(JSON.parse(post[1].body).bot_name).toBe('Frankie’s notetaker');
+    global.fetch = originalFetch;
+  });
+});

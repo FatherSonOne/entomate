@@ -81,3 +81,17 @@ describe('botCaptions', () => {
     expect(captions.verifyWorkspaceSignature(headers, body, '')).toBe(false);
   });
 });
+
+describe('heardSummary', () => {
+  const c = require('../services/botCaptions');
+  test('records first/last time, lines and voices', () => {
+    expect(c.heardSummary('hs1')).toBeNull();
+    c.addTranscriptEvent('hs1', { data: { data: { words: [{ text: 'hello' }], participant: { id: 1, name: 'Delaine' } } } });
+    c.addTranscriptEvent('hs1', { data: { data: { words: [{ text: 'hi' }], participant: { id: 2, name: 'Frankie' } } } });
+    const h = c.heardSummary('hs1');
+    expect(h.lines).toBe(2);
+    expect(h.speakers).toEqual(['Delaine', 'Frankie']);
+    expect(h.firstAt <= h.lastAt).toBe(true);
+    c.clear('hs1');
+  });
+});

@@ -90,7 +90,7 @@ test('live directory is workspace-scoped and excludes future reservations', asyn
 test('room reads the selected workspace and hides another creator’s custom profile', async () => {
   const db = require('../config/supabase').supabaseAdmin;
   const session = { id: 'room', org_id: 'org', meeting_id: 'meeting', platform: 'zoom', status: 'in_call',
-    intelligence_profile_id: 'private', events: [{ event: 'sent', botName: 'Meet Mate Demo' }] };
+    intelligence_profile_id: 'private', live_state: { botName: 'Meet Mate Demo' } };
   const q = {};
   for (const method of ['select', 'eq']) q[method] = jest.fn(() => q);
   q.maybeSingle = jest.fn().mockResolvedValue({ data: session });
