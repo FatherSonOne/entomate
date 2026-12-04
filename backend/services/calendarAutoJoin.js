@@ -1071,6 +1071,14 @@ async function runAutoJoin(now = new Date()) {
   // Every bot, calendar or not: email the sender when it has waited in a lobby for 5 minutes.
   await require('./botAlerts').sendLobbyAlerts(now)
     .catch((err) => log.warn('[AutoJoin] lobby alerts failed', { error: err.message }));
+  // Bot meetings whose audio copy failed or was cut off by a restart get another try.
+  if (process.env.RECALL_API_KEY) {
+    await require('./botRecording').retryMissingBotAudio(now.getTime())
+      .catch((err) => log.warn('[AutoJoin] bot audio retry failed', { error: err.message }));
+  }
+  // Runs Recall stopped telling us about are closed, so they cannot sit on the live panel.
+  await require('./botOrchestrator').closeForgottenRuns(now)
+    .catch((err) => log.warn('[AutoJoin] forgotten-run sweep failed', { error: err.message }));
   if (!calendar().isConfigured() || !process.env.RECALL_API_KEY) {
     return { users: 0, skipped: 'not_configured' };
   }

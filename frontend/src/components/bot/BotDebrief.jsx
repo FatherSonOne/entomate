@@ -93,7 +93,11 @@ export function BotDebrief({ meetingId, forced, onOpenTab, onMinutesReady, onJum
         <li><span className="bs-lbl">Meeting</span><span>Saved here, in <Link to="/meetings">Meetings</Link></span></li>
         <li>
           <span className="bs-lbl">Audio</span>
-          <span>{d.audioSaved ? `${formatElapsed(d.durationMs)} · plays on the tape` : audio?.state === 'done' ? 'Plays on the tape' : 'Saving'}</span>
+          <span>{d.audioSaved ? `${formatElapsed(d.durationMs)} · plays on the tape`
+            : d.audioState === 'copying' ? 'Saving a copy from Recall now'
+              : d.audioState === 'pending' ? 'Not saved yet. Entomate retries every 10 minutes.'
+                : d.audioState === 'recall_only' ? 'Could not be copied. Plays from Recall for about a week.'
+                  : d.audioState === 'removed' ? 'Removed' : audio?.state === 'done' ? 'Plays on the tape' : 'Saving'}</span>
         </li>
         <li>
           <span className="bs-lbl">Tasks</span>

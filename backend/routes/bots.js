@@ -326,10 +326,48 @@ function persistHeard(sessionId) {
   if (Date.now() - last < HEARD_SAVE_MS) return;
   heardSavedAt.set(sessionId, Date.now());
   if (heardSavedAt.size > 500) heardSavedAt.delete(heardSavedAt.keys().next().value);
-  const heard = captions.heardSummary(sessionId);
-  if (!heard) return;
-  orchestrator.saveLiveState(sessionId, { heard })
+  const now = captions.heardSummary(sessionId);
+  if (!now) return;
+  savedHeard(sessionId)
+    .then((before) => orchestrator.saveLiveState(sessionId, { heard: mergeHeard(before, now) }))
     .catch((err) => log.warn('Could not save heard summary', { sessionId, error: err.message }));
+}
+
+/**
+ * What an earlier server process saved for this call, read once per process:
+ * a restart starts counting from zero, and the saved first-heard time, line
+ * count and voices must survive it.
+ */
+const heardBefore = new Map();
+async function savedHeard(sessionId) {
+  if (heardBefore.has(sessionId)) return heardBefore.get(sessionId);
+  const { data } = await supabaseAdmin.from('bot_sessions').select('live_state').eq('id', sessionId).maybeSingle();
+  const h = data?.live_state?.heard;
+  const before = h && typeof h === 'object' && h.lastAt ? h : null;
+  heardBefore.set(sessionId, before);
+  if (heardBefore.size > 500) heardBefore.delete(heardBefore.keys().next().value);
+  return before;
+}
+
+function mergeHeard(before, now) {
+  if (!before) return now;
+  return {
+    firstAt: [before.firstAt, now.firstAt].filter(Boolean).sort()[0],
+    lastAt: [before.lastAt, now.lastAt].filter(Boolean).sort().pop(),
+    lines: (Number(before.lines) || 0) + (Number(now.lines) || 0),
+    speakers: [...new Set([...(before.speakers || []), ...(now.speakers || [])])].slice(0, 12)
+  };
+}
+
+/** Recall posted live words with a token we refused: saved (once a minute) so the panel can say so. */
+const rejectSavedAt = new Map();
+function noteRejected(sessionId) {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return;
+  if (Date.now() - (rejectSavedAt.get(sessionId) || 0) < 60 * 1000) return;
+  rejectSavedAt.set(sessionId, Date.now());
+  if (rejectSavedAt.size > 500) rejectSavedAt.delete(rejectSavedAt.keys().next().value);
+  orchestrator.saveLiveState(sessionId, { captionRejectedAt: new Date().toISOString() })
+    .catch(() => {});
 }
 
 /**
@@ -342,7 +380,11 @@ router.post('/realtime/:sessionId', async (req, res) => {
   const { sessionId } = req.params;
   const ok = captions.verifyToken(sessionId, req.query?.token)
     || captions.verifyWorkspaceSignature(req.headers, req.rawBody);
-  if (!ok) return res.status(401).json({ error: 'Invalid realtime token' });
+  if (!ok) {
+    log.warn('Realtime caption post refused (token)', { sessionId });
+    noteRejected(sessionId);
+    return res.status(401).json({ error: 'Invalid realtime token' });
+  }
   try {
     if (req.body?.event === 'transcript.data') {
       const line = captions.addTranscriptEvent(sessionId, req.body, await optedOutFor(sessionId));
@@ -375,7 +417,10 @@ router.get('/:sessionId/captions', authenticate, authorizeOrgRole(MEMBER_ROLES, 
     res.json({
       ...out,
       lastLineAt,
-      heard: captions.heardSummary(req.params.sessionId) || heard,
+      heard: heard && captions.heardSummary(req.params.sessionId)
+        ? mergeHeard(heardBefore.get(req.params.sessionId) || null, captions.heardSummary(req.params.sessionId))
+        : captions.heardSummary(req.params.sessionId) || heard,
+      rejectedAt: typeof ls.captionRejectedAt === 'string' ? ls.captionRejectedAt : null,
       paused: out.paused || ls.recording === false,
       pausedByYou: Boolean(ls.pausedByYou) && ls.recording === false,
       captionsOn: typeof ls.captions === 'boolean' ? ls.captions : null

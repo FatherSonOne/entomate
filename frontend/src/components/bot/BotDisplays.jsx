@@ -60,6 +60,10 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
   const quiet = live && captions
     ? quietWarning({ startedAt: view.recordingSince || view.inCallAt || view.startedAt, lastLineAt: captions.lastLineAt ?? null, watchingSince: captions.watchingSince ?? null, captionsOn: captions.captionsOn ?? view.captionsOn ?? null, paused }, now)
     : null
+  // Recall sent live words and this server refused them: say so instead of "nothing heard".
+  const refused = live && captions?.rejectedAt && !captions?.lastLineAt
+    ? `Recall is sending live words, but Entomate refused them (last at ${clock(captions.rejectedAt)}), so captions cannot show. The recording itself is safe at Recall.`
+    : null
   return (
     <Display className={`bs-bot-disp${compact ? ' is-compact' : ''}`}>
       <div className="bs-bot-disp-head">
@@ -76,10 +80,11 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
         </p>
       )}
       {inLobby && <AskHostKey view={view} />}
-      {live && !paused && quiet && (
-        <p className="bs-bot-disp-note bs-bot-err" role="alert">{quiet}</p>
+      {live && !paused && (refused || quiet) && (
+        <p className="bs-bot-disp-note bs-bot-err" role="alert">{refused || quiet}</p>
       )}
       {live && !compact && <CaptureProof view={view} captions={captions} now={now} />}
+      {live && compact && <LastHeardLine view={view} captions={captions} now={now} />}
       {live && captions ? (
         <CaptionList captions={captions} captionsOn={captions.captionsOn ?? view.captionsOn ?? null} paused={paused} byYou={byYou} compact={compact} />
       ) : !compact && (
@@ -178,6 +183,23 @@ function CaptureProof({ view, captions, now }) {
         <dd>{voices.length ? voices.slice(0, 4).join(', ') + (voices.length > 4 ? ` +${voices.length - 4}` : '') : '—'}</dd>
       </div>
     </dl>
+  )
+}
+
+/** The pop-out's one line of proof: when someone was last heard, and who. */
+function LastHeardLine({ view, captions, now }) {
+  const heard = captions?.heard || view.heard || null
+  const lastAt = captions?.lastLineAt || heard?.lastAt || null
+  const lastMs = lastAt ? Date.parse(lastAt) : NaN
+  const lastLine = captions?.lines?.length ? captions.lines[captions.lines.length - 1] : null
+  const who = lastLine && !lastLine.hidden ? lastLine.speaker : null
+  const fresh = Number.isFinite(lastMs) && now - lastMs < 2 * 60 * 1000
+  return (
+    <p className={`bs-lbl bs-bot-pop-heard${fresh ? ' is-fresh' : ''}`}>
+      {Number.isFinite(lastMs)
+        ? <>{fresh && <Led tone="live" />} Last heard {clock(lastAt)}{who ? ` · ${who}` : ''} · {ago(now - lastMs)}</>
+        : 'No words heard yet'}
+    </p>
   )
 }
 

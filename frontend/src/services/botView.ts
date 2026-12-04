@@ -24,6 +24,8 @@ export interface BotDebrief {
   actionItems: number
   invitees: { total: number; told: number; optedOut: number }
   audioSaved: boolean
+  /** saved | copying | pending (retrying) | recall_only | removed; null when not a bot recording. */
+  audioState?: 'saved' | 'copying' | 'pending' | 'recall_only' | 'removed' | null
 }
 
 export interface BotSessionView {
