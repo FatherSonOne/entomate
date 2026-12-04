@@ -103,6 +103,25 @@
   box-shadow: inset 2px 0 var(--bs-brand);
 }
 .bs-room-caption-lines time { color: var(--bs-muted); font-size: 12px; padding-top: 2px; }
+.bs-room-timecode {
+  justify-self: start;
+  align-self: start;
+  min-height: 28px;
+  border: 0;
+  border-radius: 4px;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--bs-ink);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.bs-room-timecode:hover { color: var(--bs-brand); }
+.bs-room-timecode:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: 3px; }
+.bs-room-transcript-playback { padding-bottom: 48px; }
 .bs-room-caption-lines strong { display: block; font-size: 13px; }
 .bs-room-caption-lines p { margin: 2px 0 0; font-size: 16px; line-height: 1.55; max-width: 70ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bs-room-caption-lines mark { background: color-mix(in srgb, var(--bs-ai) 24%, var(--bs-plate)); color: var(--bs-ink); }
@@ -124,6 +143,15 @@
 }
 .bs-app[data-rail-collapsed] .bs-room-caption-nav { inset-inline-start: 24px; }
 .bs-room-caption-toolbar { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bs-recording-compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--bs-rule);
+}
 .bs-room-search { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .bs-room-search input { flex: 1 1 150px; min-width: 0; max-width: 100%; }
 .bs-room-search .bs-lbl { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -150,6 +178,7 @@
   .bs-room-mobile-profile summary { cursor: pointer; font-weight: 600; }
   .bs-room-mobile-profile .bs-room-profile { padding-top: 12px; }
   .bs-room-caption-lines li { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 10px 2px; scroll-margin-top: 8px; }
+  .bs-room-transcript-playback .bs-room-caption-lines li { grid-template-columns: 54px minmax(0, 1fr); }
   .bs-room-caption-nav, .bs-app[data-rail-collapsed] .bs-room-caption-nav {
     inset-inline: 10px;
     bottom: calc(96px + env(safe-area-inset-bottom));

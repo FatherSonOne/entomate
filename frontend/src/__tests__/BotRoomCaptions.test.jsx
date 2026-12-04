@@ -1,11 +1,14 @@
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { meetingsApi } from '../services/api'
+import { meetingsApi, recordingsApi } from '../services/api'
 import BotRoomCaptions from '../components/bot/BotRoomCaptions'
 import { findRoomTranscriptMatches } from '../services/roomTranscriptSearch'
 
-vi.mock('../services/api', () => ({ meetingsApi: { get: vi.fn() } }))
+vi.mock('../services/api', () => ({
+  meetingsApi: { get: vi.fn() },
+  recordingsApi: { playback: vi.fn() },
+}))
 
 const ready = { meetingId: 'meeting', meetingReady: true, phase: 'ready' }
 const cached = { lines: [{ seq: 1, atMs: 16000, speaker: 'Maya', text: 'Buffered line' }] }
@@ -70,11 +73,63 @@ describe('reviewing a finished bot room', () => {
     render(<BotRoomCaptions view={ready} captions={{ lines: [] }} />)
     expect(await screen.findByText('Early in the call')).toBeVisible()
     expect(screen.getByText('Final decision')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Play recording from/ })).toBeNull()
     expect(screen.getByRole('heading', { name: 'Transcript' })).toBeVisible()
     const range = screen.getByRole('slider', { name: 'Find captions by elapsed time' })
     expect(range).toHaveAttribute('min', '2')
     expect(range).toHaveAttribute('max', '34')
     expect(meetingsApi.get).toHaveBeenCalledWith('meeting', { _noCache: true })
+  })
+
+  test('plays from the precise saved timestamp and seeks again on another click', async () => {
+    meetingsApi.get.mockResolvedValue({
+      transcript_segments: [...meeting.transcript_segments, { atMs: 34_567, text: 'Follow up' }],
+      recording_job: { status: 'done', source: 'bot', audioKept: true, durationMs: 60_000 },
+    })
+    recordingsApi.playback.mockResolvedValue({ url: 'https://signed.test/recording', durationMs: 60_000 })
+    render(<BotRoomCaptions view={ready} captions={{ lines: [] }} />)
+    const timestamps = await screen.findAllByRole('button', { name: 'Play recording from 00:34' })
+    expect(recordingsApi.playback).not.toHaveBeenCalled()
+    fireEvent.click(timestamps[1])
+    const audio = await screen.findByTestId('recording-player')
+    const play = vi.spyOn(audio, 'play').mockResolvedValue(undefined)
+    Object.defineProperty(audio, 'duration', { value: 60 })
+    fireEvent.loadedMetadata(audio)
+    expect(audio.currentTime).toBe(34.567)
+    expect(play).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Play recording from 00:02' }))
+    expect(audio.currentTime).toBe(2)
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(recordingsApi.playback).toHaveBeenCalledTimes(1)
+  })
+
+  test('uses the room recording offset and leaves lines outside the audio plain', async () => {
+    meetingsApi.get.mockResolvedValue({
+      ...meeting,
+      recording_job: { status: 'done', source: 'room', audioKept: true, roomOffsetMs: 3_000, durationMs: 40_000 },
+    })
+    recordingsApi.playback.mockResolvedValue({ url: 'https://signed.test/recording', durationMs: 40_000 })
+    render(<BotRoomCaptions view={ready} captions={{ lines: [] }} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Play recording from 00:34' }))
+    expect(screen.queryByRole('button', { name: 'Play recording from 00:02' })).toBeNull()
+    const audio = await screen.findByTestId('recording-player')
+    vi.spyOn(audio, 'play').mockResolvedValue(undefined)
+    Object.defineProperty(audio, 'duration', { value: 40 })
+    fireEvent.loadedMetadata(audio)
+    expect(audio.currentTime).toBe(31)
+  })
+
+  test('enables timestamps when the saved audio arrives after the transcript', async () => {
+    meetingsApi.get.mockResolvedValueOnce(meeting).mockResolvedValueOnce({
+      ...meeting,
+      recording_job: { status: 'done', source: 'bot', audioKept: true, durationMs: 60_000 },
+    })
+    const captions = { lines: [] }
+    const page = render(<BotRoomCaptions view={{ ...ready, debrief: { audioSaved: false } }} captions={captions} />)
+    expect(await screen.findByText('Early in the call')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Play recording from 00:02' })).toBeNull()
+    page.rerender(<BotRoomCaptions view={{ ...ready, debrief: { audioSaved: true } }} captions={captions} />)
+    expect(await screen.findByRole('button', { name: 'Play recording from 00:02' })).toBeVisible()
   })
 
   test('keeps the live buffer visible when the call ends until the reader switches source', async () => {

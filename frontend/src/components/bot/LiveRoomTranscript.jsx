@@ -21,7 +21,7 @@ function CaptionText({ text, ranges, selected }) {
   return parts
 }
 
-export default function LiveRoomTranscript({ captions, phase, paused, saved = false }) {
+export default function LiveRoomTranscript({ captions, phase, paused, saved = false, playback, playbackTime, onPlayFrom }) {
   const feed = useRef(null)
   const browse = useRef(null)
   const find = useRef(null)
@@ -185,7 +185,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     : captions.captionsOn === false ? 'Live captions weren’t enabled for this bot.'
     : 'Waiting for speech.'
 
-  return <section aria-labelledby="live-captions-title">
+  return <section aria-labelledby="live-captions-title" className={playback ? 'bs-room-transcript-playback' : undefined}>
     <div className="bs-room-caption-head">
       <h2 id="live-captions-title" className="bs-h3">{saved ? 'Transcript' : 'Captions'}</h2>
       <span className="bs-lbl">Meeting time</span>
@@ -194,16 +194,24 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
     {captions.optOutsHidden && <p className="bs-bot-note">Captions from opted-out participants are hidden.</p>}
     {!lines.length && <p className="bs-room-empty" role="status">{empty}</p>}
     <ol className="bs-room-caption-lines" ref={feed}>
-      {lines.map((line, index) => <li key={line.key || line.seq}
-        data-caption-time={Number.isFinite(line.atMs) ? Math.max(0, Math.floor(line.atMs / 1000)) : ''}
-        data-selected={target?.index === index || undefined}>
-        <time>{line.atMs != null ? formatElapsed(line.atMs) : '—'}</time>
-        <div>{line.speaker && <strong>{line.speaker}</strong>}<p>
-          <CaptionText text={line.text} ranges={search.ranges.get(index)} selected={selected} />
-        </p></div>
-      </li>)}
+      {lines.map((line, index) => {
+        const time = line.atMs != null ? formatElapsed(line.atMs) : '—'
+        const cue = playbackTime?.(line.atMs)
+        return <li key={line.key || line.seq}
+          data-caption-time={Number.isFinite(line.atMs) ? Math.max(0, Math.floor(line.atMs / 1000)) : ''}
+          data-selected={target?.index === index || undefined}>
+          {cue != null
+            ? <button type="button" className="bs-room-timecode" aria-label={`Play recording from ${time}`}
+                onClick={() => onPlayFrom(cue)}>{time}</button>
+            : <time>{time}</time>}
+          <div>{line.speaker && <strong>{line.speaker}</strong>}<p>
+            <CaptionText text={line.text} ranges={search.ranges.get(index)} selected={selected} />
+          </p></div>
+        </li>
+      })}
     </ol>
     <aside className="bs-room-caption-nav" aria-label="Caption navigation">
+      {playback}
       <div className="bs-room-caption-toolbar">
         <div className="bs-room-position">
           <div role="status"><Signal tone={captions.interrupted ? 'brand' : active && following && !paused ? 'live' : 'off'}>{captionStatus}</Signal></div>
