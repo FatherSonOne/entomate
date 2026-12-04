@@ -214,21 +214,25 @@ function ToLine({ state, editable }: { state: FollowUpState; editable: boolean }
   }
   return (
     <div className="bs-fu-to">
-      {list.map((r) => (
-        <span key={r.email} className="bs-fu-chip" title={r.email}>
-          <span className="bs-fu-chip-name">{recipientLabel(r)}</span>
-          <small>{SOURCE_LABEL[r.source]}</small>
-          {editable && (
-            <button
-              type="button"
-              aria-label={`Remove ${recipientLabel(r)}`}
-              onClick={() => state.save({ recipients: list.filter((x) => x.email !== r.email) })}
-            >
-              ×
-            </button>
-          )}
-        </span>
-      ))}
+      {list.length > 0 && (
+        <div className="bs-fu-chips">
+          {list.map((r) => (
+            <span key={r.email} className="bs-fu-chip" title={r.email}>
+              <span className="bs-fu-chip-name">{recipientLabel(r)}</span>
+              <small>{SOURCE_LABEL[r.source]}</small>
+              {editable && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${recipientLabel(r)}`}
+                  onClick={() => state.save({ recipients: list.filter((x) => x.email !== r.email) })}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {editable && (
         <input
           className="bs-fu-add"
@@ -270,7 +274,7 @@ export function FollowUpLetter({ state }: { state: FollowUpState }): React.React
       {loadStatus}
     <article className="bs-fu-paper" aria-label="Follow-up email">
       <div className="bs-fu-hdr">
-        <span className="bs-lbl">To</span>
+        <span className="bs-lbl bs-fu-to-lbl">To</span>
         <ToLine state={state} editable={editable} />
         <span className="bs-lbl">Subject</span>
         <EditableText label="Subject" value={row.subject} disabled={!editable} onSave={(v) => state.save({ subject: v })} className="bs-fu-subject" />

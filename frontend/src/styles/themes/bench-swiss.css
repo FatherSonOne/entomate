@@ -1458,7 +1458,12 @@ html[data-motion="reduce"] .bs-menu-list { animation: none; }
   border-bottom: 2px solid var(--bs-rule-ink);
   font-size: 13px;
 }
-.bs-fu-to { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+/* To: chips wrap on their own rows; the add field always sits on a full-width
+   line under them, so it never narrows as people are added. The label rides
+   the first row instead of the block's middle. */
+.bs-fu-to { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bs-fu-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.bs-fu-hdr > .bs-fu-to-lbl { align-self: start; line-height: 28px; }
 .bs-fu-chip {
   display: inline-flex;
   align-items: center;
@@ -1482,7 +1487,7 @@ html[data-motion="reduce"] .bs-menu-list { animation: none; }
 .bs-fu-chip button:hover { color: var(--bs-ink); }
 .bs-fu-chip button:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: 1px; }
 .bs-fu-add {
-  flex: 1 1 140px; min-width: 0; height: 28px; padding: 0 10px;
+  width: 100%; min-width: 0; height: 28px; padding: 0 10px;
   border: 0; border-radius: 999px; background: transparent;
   box-shadow: inset 0 0 0 1px var(--bs-rule);
   font: 500 12.5px var(--bs-sans); color: var(--bs-ink);
