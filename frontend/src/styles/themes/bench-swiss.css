@@ -3733,11 +3733,12 @@ html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-pr
 .mtg-head-switching .bs-mtg-mini { view-transition-name: mtg-play; }
 .mtg-head-switching .bs-mtg-detail .bs-mtg-body { view-transition-name: mtg-body; }
 .mtg-head-switching::view-transition-group(*) {
-  animation-duration: 380ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Long enough to read as a slide: a gentle start, a long glide and a soft landing. */
+  animation-duration: 680ms;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.2, 1);
 }
 .mtg-head-switching::view-transition-old(*),
-.mtg-head-switching::view-transition-new(*) { animation-duration: 240ms; animation-timing-function: ease-out; }
+.mtg-head-switching::view-transition-new(*) { animation-duration: 420ms; animation-timing-function: ease-in-out; }
 /* Pieces change shape, so nothing is scaled: each box glides to its new place and size,
    the old content fades out at its own size and the new content fades in after it. */
 .mtg-head-switching::view-transition-old(mtg-title),
@@ -3758,18 +3759,19 @@ html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-pr
 .mtg-head-switching::view-transition-old(mtg-head),
 .mtg-head-switching::view-transition-old(mtg-title),
 .mtg-head-switching::view-transition-old(mtg-play),
-.mtg-head-switching::view-transition-old(mtg-keys) { animation: mtg-head-out 150ms ease-in both; }
+.mtg-head-switching::view-transition-old(mtg-keys) { animation: mtg-head-out 260ms cubic-bezier(0.4, 0, 1, 1) both; }
 .mtg-head-switching::view-transition-new(mtg-head),
 .mtg-head-switching::view-transition-new(mtg-title),
 .mtg-head-switching::view-transition-new(mtg-play),
-.mtg-head-switching::view-transition-new(mtg-keys) { animation: mtg-head-in 230ms cubic-bezier(0.23, 1, 0.32, 1) 130ms both; }
+.mtg-head-switching::view-transition-new(mtg-keys) { animation: mtg-head-in 420ms cubic-bezier(0.23, 1, 0.32, 1) 220ms both; }
 /* The content keeps its pixels and slides with its top edge. */
 .mtg-head-switching::view-transition-old(mtg-body),
 .mtg-head-switching::view-transition-new(mtg-body) { height: 100%; object-fit: none; object-position: top left; }
 .mtg-head-switching::view-transition-old(mtg-body) { animation: none; opacity: 0; }
 .mtg-head-switching::view-transition-new(mtg-body) { animation: none; }
-@keyframes mtg-head-out { to { opacity: 0; } }
-@keyframes mtg-head-in { from { opacity: 0; } }
+/* Old pieces lift away a little as they fade; new ones settle into place. */
+@keyframes mtg-head-out { to { opacity: 0; transform: translateY(-6px); filter: blur(2px); } }
+@keyframes mtg-head-in { from { opacity: 0; transform: translateY(8px); filter: blur(2px); } }
 .bs-mtg-player[hidden] { display: none !important; }
 
 /* Phone: the meeting page stays tight so the transcript gets the screen. */

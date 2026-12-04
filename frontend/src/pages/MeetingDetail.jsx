@@ -41,7 +41,6 @@ import { asList, meetingDate, meetingLengthMs, formatLength } from '../services/
 const TABS_ID = 'meeting'
 
 const COMPACT_HEAD_KEY = 'entomate-meeting-head-compact'
-const COMPACT_HEAD_MS = 380
 
 /**
  * Collapse or expand the meeting header. With the View Transitions API the title, keys and
