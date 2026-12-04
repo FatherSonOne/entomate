@@ -3531,3 +3531,56 @@ html[data-motion="reduce"] .bs-select-chev { transition: none; }
 .bs-bot-record-why ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; color: var(--bs-ink2); }
 .bs-bot-record-why li { padding: 4px 0; border-bottom: 1px solid var(--bs-rule2); }
 .bs-bot-record-n { font-family: var(--bs-mono); font-size: 12px; color: var(--bs-muted); }
+
+/* Progress label (components/bench/ProgressLabel.tsx): a key that runs a job
+   with no measurable progress. Busy: a scan line rides the bottom edge and a
+   small transcription waveform runs. Done: the line fills, a check draws, it settles. */
+.bs-key:has(> .bs-prog-line) { position: relative; overflow: hidden; }
+.bs-key:has(> .bs-prog-line[data-phase="busy"]) { cursor: progress; }
+.bs-key:has(> .bs-prog-line[data-phase="busy"]):disabled { opacity: 1; }
+.bs-prog-label { display: inline-flex; overflow: hidden; white-space: nowrap; letter-spacing: normal; }
+.bs-prog-text { display: inline-flex; align-items: center; gap: 6px; animation: bs-prog-in 220ms var(--m-ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both; }
+.bs-prog-label[data-phase="idle"] > .bs-prog-text { animation-duration: 160ms; }
+.bs-prog-label[data-phase="error"] { color: var(--bs-brand); }
+@keyframes bs-prog-in { from { opacity: 0; transform: translateY(5px); } }
+
+/* Waveform: the transcription loader's bars (.bs-dl-wave), scaled to a key. */
+.bs-prog-wave { display: inline-flex; align-items: center; gap: 2px; height: 12px; margin-left: 1px; }
+.bs-prog-wave i { width: 2px; height: 3px; border-radius: 1px; background: var(--bs-brand); animation: bs-prog-wave 1.1s ease-in-out infinite; }
+.bs-key.pri .bs-prog-wave i { background: var(--bs-on-brand, #fff); }
+.bs-prog-wave i:nth-child(2) { animation-delay: -0.18s; }
+.bs-prog-wave i:nth-child(3) { animation-delay: -0.36s; }
+.bs-prog-wave i:nth-child(4) { animation-delay: -0.54s; }
+.bs-prog-wave i:nth-child(5) { animation-delay: -0.72s; }
+@keyframes bs-prog-wave { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+
+/* Check: strokes in after the line lands. */
+.bs-key .bs-prog-check { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+.bs-prog-check path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: bs-prog-draw 260ms 120ms cubic-bezier(0.23, 1, 0.32, 1) forwards; }
+@keyframes bs-prog-draw { to { stroke-dashoffset: 0; } }
+
+/* Scan line along the key's bottom edge. */
+.bs-prog-line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; }
+.bs-prog-line i { position: absolute; inset: 0; background: var(--bs-brand); }
+.bs-key.pri .bs-prog-line i { background: var(--bs-on-brand, #fff); }
+.bs-prog-line[data-phase="busy"] i { width: 38%; animation: bs-prog-scan 1150ms cubic-bezier(0.77, 0, 0.175, 1) infinite; }
+.bs-prog-line[data-phase="done"] i { background: var(--bs-ink); transform-origin: left; animation: bs-prog-fill 300ms cubic-bezier(0.23, 1, 0.32, 1) both, bs-prog-out 260ms 900ms ease-out forwards; }
+.bs-prog-line[data-phase="error"] i { animation: bs-prog-out 600ms 200ms ease-out forwards; }
+@keyframes bs-prog-scan { from { transform: translateX(-100%); } to { transform: translateX(270%); } }
+@keyframes bs-prog-fill { from { transform: scaleX(0); } }
+@keyframes bs-prog-out { to { opacity: 0; } }
+
+/* Reduced motion: labels swap with a fade, the line holds still and breathes. */
+@media (prefers-reduced-motion: reduce) {
+  .bs-prog-text { animation-name: bs-prog-fade; }
+  .bs-prog-wave i { animation: none; height: 6px; }
+  .bs-prog-check path { animation: none; stroke-dashoffset: 0; }
+  .bs-prog-line[data-phase="busy"] i { width: auto; opacity: 0.6; animation: bs-dl-pulse 1600ms ease-in-out infinite; }
+  .bs-prog-line[data-phase="done"] i { animation: bs-prog-out 260ms 900ms ease-out forwards; }
+}
+html[data-motion="reduce"] .bs-prog-text { animation-name: bs-prog-fade; }
+html[data-motion="reduce"] .bs-prog-wave i { animation: none; height: 6px; }
+html[data-motion="reduce"] .bs-prog-check path { animation: none; stroke-dashoffset: 0; }
+html[data-motion="reduce"] .bs-prog-line[data-phase="busy"] i { width: auto; opacity: 0.6; animation: bs-dl-pulse 1600ms ease-in-out infinite; }
+html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-prog-out 260ms 900ms ease-out forwards; }
+@keyframes bs-prog-fade { from { opacity: 0; } }

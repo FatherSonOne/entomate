@@ -32,7 +32,7 @@ import MeetingIntelligencePanel from '../components/intelligence/MeetingIntellig
 import { BotDebrief, BotMeetingPending } from '../components/bot/BotDebrief'
 import {
   TitleRule, Breadcrumbs, Section, Key, Signal, Display, Tape, Grid, Cell, Tabs, TabPanel, Drawer,
-  TextInput, TextArea, Menu, useMediaQuery, PHONE_QUERY,
+  TextInput, TextArea, Menu, ProgressLabel, useMediaQuery, PHONE_QUERY,
 } from '../components/bench'
 import { smoothScrollBehavior } from '../components/bench/motion'
 import { asList, meetingDate, meetingLengthMs, formatLength } from '../services/meetingView'
@@ -357,22 +357,34 @@ export default function MeetingDetail() {
     }
   }
 
-  const [exportBusy, setExportBusy] = useState(false)
+  // One export at a time. `origin` says which key started it, so only that key animates.
+  const [exportJob, setExportJob] = useState({ origin: null, phase: 'idle' })
+  const exportBusy = exportJob.phase === 'busy'
+  const exportPhase = (origin) => (exportJob.origin === origin ? exportJob.phase : 'idle')
+  const exportSettleRef = useRef(0)
+  useEffect(() => () => window.clearTimeout(exportSettleRef.current), [])
   const exportName = meeting?.title?.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '-').slice(0, 100).replace(/[. ]+$/, '') || 'Meeting'
   const transcriptText = typeof meeting?.transcript === 'string' ? meeting.transcript : ''
   const hasTranscript = Boolean(transcriptSegments || transcriptText.trim())
-  const handleExport = async (kind, format) => {
+  const handleExport = async (kind, format, origin = 'header') => {
     const documentName = kind === 'recap' ? 'Recap' : 'Transcript'
-    setExportBusy(true)
+    window.clearTimeout(exportSettleRef.current)
+    setExportJob({ origin, phase: 'busy' })
+    let phase = 'done'
     try {
       await reportsApi.downloadMeetingDocument(id, kind, format, `${exportName} - ${documentName}.${format}`)
     } catch (err) {
       console.error('Failed to download meeting export:', err)
       toast.error('Error', `The ${kind} could not be downloaded`)
-    } finally {
-      setExportBusy(false)
+      phase = 'error'
     }
+    // Hold the closing beat long enough to read, then settle back to rest.
+    setExportJob({ origin, phase })
+    exportSettleRef.current = window.setTimeout(() => setExportJob({ origin: null, phase: 'idle' }), phase === 'done' ? 1600 : 2400)
   }
+  const exportStatus = exportJob.phase === 'busy' ? 'Preparing the export'
+    : exportJob.phase === 'done' ? 'Export downloaded'
+      : exportJob.phase === 'error' ? 'The export failed' : ''
 
   const handlePostToChat = async () => {
     if (!selectedChannel) {
@@ -666,9 +678,10 @@ export default function MeetingDetail() {
       />
       <Key icon={<ListChecks aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setShowIntel(true)}>Intelligence profile</Key>
       <Key onClick={handleSyncToCRM}>Send to CRM</Key>
+      <span className="bs-sr" role="status">{exportStatus}</span>
       <Menu
         label="Export meeting"
-        trigger={exportBusy ? 'Preparing export' : 'Export'}
+        trigger={<ProgressLabel phase={exportPhase('header')} idle="Export" busy="Preparing" done="Downloaded" error="Export failed" />}
         entries={[
           { key: 'recap-pdf', label: 'Recap PDF', disabled: exportBusy, onSelect: () => handleExport('recap', 'pdf') },
           { key: 'recap-docx', label: 'Recap Word (.docx)', disabled: exportBusy, onSelect: () => handleExport('recap', 'docx') },
@@ -1174,11 +1187,11 @@ export default function MeetingDetail() {
               <Key size="sm" onClick={() => { setShowShareModal(false); chooseTab('followup') }}>
                 Email the people who were there
               </Key>
-              <Key size="sm" onClick={() => handleExport('recap', 'pdf')} disabled={exportBusy}>
-                {exportBusy ? 'Preparing export' : 'Download PDF'}
+              <Key size="sm" onClick={() => handleExport('recap', 'pdf', 'share-pdf')} disabled={exportBusy}>
+                <ProgressLabel phase={exportPhase('share-pdf')} idle="Download PDF" busy="Preparing PDF" done="Downloaded" error="Download failed" />
               </Key>
-              <Key size="sm" onClick={() => handleExport('recap', 'docx')} disabled={exportBusy}>
-                Download Word (.docx)
+              <Key size="sm" onClick={() => handleExport('recap', 'docx', 'share-docx')} disabled={exportBusy}>
+                <ProgressLabel phase={exportPhase('share-docx')} idle="Download Word (.docx)" busy="Preparing Word file" done="Downloaded" error="Download failed" />
               </Key>
             </div>
           </div>
