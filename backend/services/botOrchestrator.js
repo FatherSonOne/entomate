@@ -393,6 +393,9 @@ async function launchBotSession(p) {
     // as generic "A", "B", "C" in the transcript JSON we fetch from
     // transcript_url on bot.done.
     recording_config: {
+      // A small audio-only file beside the video, so the meeting's playback copy
+      // (services/botRecording.js) downloads megabytes instead of a gigabyte of video.
+      audio_mixed_mp3: {},
       transcript: {
         provider: {
           deepgram_streaming: {
@@ -454,11 +457,14 @@ async function launchBotSession(p) {
           await new Promise((resolve) => setTimeout(resolve, LAUNCH_RETRY_DELAY_MS));
           continue;
         }
-        if (attempt >= 2 || !/\b400\b/.test(err.message)) throw err;
+        if (attempt >= 3 || !/\b400\b/.test(err.message)) throw err;
         const deepgram = recallPayload.recording_config.transcript.provider.deepgram_streaming;
         if (deepgram.language !== 'en' && /language|multi/i.test(err.message)) {
           log.warn('Recall refused the transcript language; launching in English', { sessionId, language: deepgram.language, error: err.message });
           deepgram.language = 'en';
+        } else if (recallPayload.recording_config.audio_mixed_mp3 && /audio_mixed/i.test(err.message)) {
+          log.warn('Recall refused the audio-only file; launching with video only', { sessionId, error: err.message });
+          delete recallPayload.recording_config.audio_mixed_mp3;
         } else if (recallPayload.recording_config.realtime_endpoints) {
           log.warn('Recall refused realtime captions; launching without them', { sessionId, error: err.message });
           delete recallPayload.recording_config.realtime_endpoints;
@@ -1158,6 +1164,65 @@ async function handleRecallWebhook(payload) {
   return { ok: true, sessionId };
 }
 
+const FORGOTTEN_IN_CALL_MS = 4 * 60 * 60 * 1000; // no word from Recall for 4 h while "in call"
+const FORGOTTEN_JOINING_MS = 2 * 60 * 60 * 1000; // still "joining" 2 h after it should have arrived
+const GIVE_UP_MS = 12 * 60 * 60 * 1000; // Recall unreachable: close it after 12 h
+
+/** The newest time we heard anything about a session (events, captions, launch). */
+function lastWordAt(session) {
+  const events = Array.isArray(session.events) ? session.events : [];
+  const times = [
+    ...events.map((e) => Date.parse(e?.receivedAt || e?.at)),
+    Date.parse(session.live_state?.heard?.lastAt),
+    Date.parse(session.started_at),
+    Date.parse(session.join_at)
+  ].filter(Number.isFinite);
+  return times.length ? Math.max(...times) : 0;
+}
+
+/**
+ * Runs that still say "in call" or "joining" long after Recall last told us
+ * anything (a missed final webhook). Ask Recall where the bot really is: a
+ * finished bot is replayed through the webhook path (status, ingest, audio);
+ * one Recall still has in a call is left alone. When Recall cannot be asked,
+ * the run is closed as stopped after 12 h so it cannot sit on the live panel.
+ */
+async function closeForgottenRuns(now = new Date()) {
+  const nowMs = now.getTime();
+  const { data, error } = await db()
+    .from('bot_sessions')
+    .select('id, status, recall_bot_id, started_at, join_at, events, live_state')
+    .in('status', ['in_call', 'joining', 'launching']);
+  if (error) throw error;
+  const out = { checked: 0, replayed: 0, closed: 0 };
+  for (const s of data || []) {
+    const quiet = nowMs - lastWordAt(s);
+    const limit = s.status === 'in_call' ? FORGOTTEN_IN_CALL_MS : FORGOTTEN_JOINING_MS;
+    if (quiet < limit) continue;
+    out.checked += 1;
+    let code = null;
+    if (process.env.RECALL_API_KEY && s.recall_bot_id) {
+      try { code = latestRecallStatusCode(await recallFetch(`/bot/${s.recall_bot_id}`)); } catch (err) {
+        log.warn('Forgotten run: Recall lookup failed', { sessionId: s.id, error: err.message });
+      }
+    }
+    const mapped = code ? mapRecallStatus(code) : null;
+    if (mapped && FINAL_STATUSES.includes(mapped)) {
+      await logBotEvent(s.id, { event: 'recovered', recallStatus: code });
+      await handleRecallWebhook({ event: `bot.${code}`, data: { bot: { id: s.recall_bot_id, metadata: { session_id: s.id } }, data: { code } } });
+      out.replayed += 1;
+      continue;
+    }
+    if (mapped || quiet < GIVE_UP_MS) continue; // Recall says it is still there, or we may yet hear
+    await db().from('bot_sessions')
+      .update({ status: 'stopped', ended_at: now.toISOString(), failure_reason: 'no_word_from_recall' })
+      .eq('id', s.id).in('status', ['in_call', 'joining', 'launching']);
+    await logBotEvent(s.id, { event: 'stopped', reason: 'no_word_from_recall' });
+    out.closed += 1;
+  }
+  return out;
+}
+
 /** Once the meeting exists, keep its audio for playback (services/botRecording.js). */
 function afterIngest(sessionId, result) {
   if (result?.meetingId && ['ingested', 'already_ingested'].includes(result.status)) {
@@ -1211,6 +1276,7 @@ async function ingestSessionTranscript(sessionId) {
 
 module.exports = {
   saveLiveState,
+  closeForgottenRuns,
   launchBotSession,
   rescheduleBotSession,
   stopBotSession,

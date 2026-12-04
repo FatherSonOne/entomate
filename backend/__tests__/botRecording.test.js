@@ -65,3 +65,32 @@ test('leaves a meeting whose audio was removed alone', async () => {
   await expect(copyBotRecording('s1')).resolves.toEqual({ status: 'skipped', reason: 'already_done' });
   expect(mockState.updates).toHaveLength(0);
 });
+
+describe('needsAudioCopy', () => {
+  const { needsAudioCopy } = require('../services/botRecording');
+  const NOW = Date.parse('2026-12-04T18:00:00Z');
+  const job = { source: 'bot', botSessionId: 's1', status: 'done' };
+  test('a bot meeting with no copy and no attempt is due', () => {
+    expect(needsAudioCopy(job, NOW)).toBe(true);
+  });
+  test('a copy cut off by a restart is retried after 45 minutes', () => {
+    expect(needsAudioCopy({ ...job, audioCopy: { state: 'copying', startedAt: '2026-12-04T17:30:00Z', attempts: 1 } }, NOW)).toBe(false);
+    expect(needsAudioCopy({ ...job, audioCopy: { state: 'copying', startedAt: '2026-12-04T17:01:00Z', attempts: 1 } }, NOW)).toBe(true);
+  });
+  test('failures wait 20 minutes and stop after 4 tries', () => {
+    expect(needsAudioCopy({ ...job, audioCopy: { state: 'failed', at: '2026-12-04T17:50:00Z', attempts: 1 } }, NOW)).toBe(false);
+    expect(needsAudioCopy({ ...job, audioCopy: { state: 'failed', at: '2026-12-04T17:00:00Z', attempts: 1 } }, NOW)).toBe(true);
+    expect(needsAudioCopy({ ...job, audioCopy: { state: 'failed', at: '2026-12-04T17:00:00Z', attempts: 4 } }, NOW)).toBe(false);
+  });
+  test('saved, removed or non-bot recordings are left alone', () => {
+    expect(needsAudioCopy({ ...job, playbackFile: 'x' }, NOW)).toBe(false);
+    expect(needsAudioCopy({ ...job, audioRemovedAt: 'x' }, NOW)).toBe(false);
+    expect(needsAudioCopy({ ...job, source: 'browser' }, NOW)).toBe(false);
+  });
+});
+
+test('marks the copy as started, then saved, with an attempt count', async () => {
+  await copyBotRecording('s1');
+  expect(mockState.updates[0].recording_job.audioCopy).toMatchObject({ state: 'copying', attempts: 1 });
+  expect(mockState.updates.at(-1).recording_job.audioCopy).toMatchObject({ state: 'saved', attempts: 1 });
+});

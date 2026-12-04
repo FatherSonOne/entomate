@@ -71,6 +71,7 @@ const STEP_WORDS = {
   in_waiting_room: 'In the lobby',
   in_call_not_recording: 'Admitted',
   in_call_recording: 'Recording',
+  recovered: 'Checked with Recall',
   recording_permission_denied: 'Host refused recording',
   call_ended: 'Left the call',
   stopped: 'Stopped'
@@ -120,7 +121,11 @@ function pipeline(session, meeting, actionItems) {
     : job.audioRemovedAt
       ? { state: 'done', value: 'Removed' }
       : job.source === 'bot'
-        ? { state: 'done', value: 'Linked' }
+        ? job.audioCopy?.state === 'copying'
+          ? { state: 'working', value: 'Saving' }
+          : (Number(job.audioCopy?.attempts) || 0) >= 4
+            ? { state: 'done', value: 'At Recall only' }
+            : { state: 'working', value: 'Not saved yet' }
         : { state: meeting ? 'working' : 'waiting', value: meeting ? 'Saving' : 'Waiting' };
   return [
     { key: 'left', label: 'Left the call', state: ended ? 'done' : 'waiting', value: ended ? 'Done' : 'In call' },
@@ -199,7 +204,13 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
       decisions,
       actionItems: actionItems.length,
       invitees: { total: attendees.length, told, optedOut },
-      audioSaved: Boolean(meeting?.recording_job?.playbackFile)
+      audioSaved: Boolean(meeting?.recording_job?.playbackFile),
+      // Saved, copying, waiting for a retry, or given up (playback then streams Recall's own file).
+      audioState: meeting?.recording_job?.playbackFile ? 'saved'
+        : meeting?.recording_job?.audioRemovedAt ? 'removed'
+          : meeting?.recording_job?.audioCopy?.state === 'copying' ? 'copying'
+            : (Number(meeting?.recording_job?.audioCopy?.attempts) || 0) >= 4 ? 'recall_only'
+              : meeting?.recording_job?.source === 'bot' ? 'pending' : null
     }
   };
 }

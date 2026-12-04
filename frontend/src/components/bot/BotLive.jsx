@@ -18,7 +18,7 @@ const POLL_MS = 2000
 
 const EMPTY_CAPTIONS = {
   lines: [], seq: 0, paused: false, pausedByYou: false, lastLineAt: null, watchingSince: null,
-  captionsOn: null, heard: null, optOutsHidden: false, available: false, interrupted: false, missedLines: false,
+  captionsOn: null, heard: null, rejectedAt: null, optOutsHidden: false, available: false, interrupted: false, missedLines: false,
 }
 
 /** Poll serially. Full-page rooms retain all captions received while open. */
@@ -60,6 +60,7 @@ export function useBotCaptions(sessionId, active, history = false) {
             watchingSince: epoch,
             captionsOn: typeof res?.captionsOn === 'boolean' ? res.captionsOn : null,
             heard: res?.heard && typeof res.heard === 'object' ? res.heard : null,
+        rejectedAt: typeof res?.rejectedAt === 'string' ? res.rejectedAt : null,
             optOutsHidden: Boolean(res?.optOutsHidden),
             available: current.available || seq > 0,
             interrupted: false,
@@ -193,9 +194,20 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
     return () => docs.forEach((d) => d.removeEventListener('keydown', onKey))
   }, [live, canControl, mark, pop, paused, busy])
 
+  // The first words of a call: say once that the bot is hearing people (the
+  // reassurance that was missing while captions were silent).
+  const firstSpeaker = captions.lines.find((l) => !l.hidden && l.speaker)?.speaker || null
+  const heardOnce = captions.lines.length > 0 || Boolean(captions.heard)
+  useEffect(() => {
+    if (!live || !heardOnce) return
+    const key = `entomate.bot.heard.${view.sessionId}`
+    try { if (window.sessionStorage.getItem(key)) return; window.sessionStorage.setItem(key, '1') } catch { /* private mode: show it anyway */ }
+    setNote(firstSpeaker ? `The bot is hearing people. First words from ${firstSpeaker}.` : 'The bot is hearing people.')
+  }, [live, heardOnce, firstSpeaker, view.sessionId])
+
   useEffect(() => {
     if (!note) return undefined
-    const t = window.setTimeout(() => setNote(null), 4000)
+    const t = window.setTimeout(() => setNote(null), 6000)
     return () => window.clearTimeout(t)
   }, [note])
 
