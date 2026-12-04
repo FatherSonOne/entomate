@@ -183,6 +183,30 @@ describe('runForUser', () => {
     expect(mockLaunch).toHaveBeenCalledTimes(1);
   });
 
+  test('a series default survives expiry, uses the current passcode and respects occurrence choices', async () => {
+    const address = 'https://us06web.zoom.us/j/123456789';
+    const invite = event({ recurringEventId: 'weekly', description: address + '?pwd=new' });
+    const rooms = { weekly: { address, series: true, start: '2020-01-01' } };
+    const selected = { ...row, calendar_json: { ...row.calendar_json, auto_join: {
+      ...row.calendar_json.auto_join, rooms,
+    } } };
+    mockTables.user_settings = [selected];
+    mockGetEvents.mockResolvedValue([invite]);
+    await aj.runForUser(selected, now);
+    expect(mockLaunch).toHaveBeenCalledTimes(1);
+    expect(mockLaunch).toHaveBeenCalledWith(expect.objectContaining({ meetingUrl: address + '?pwd=new', platform: 'zoom' }));
+    const preview = async () => (await aj.upcoming('u1', {}, selected.calendar_json.auto_join, { now }))[0];
+    rooms.ev1 = { address: invite.hangoutLink, start: inMin(30) };
+    expect(await preview()).toMatchObject({ platform: 'meet', seriesRoom: address });
+    delete rooms.ev1;
+    mockGetEvents.mockResolvedValue([{ ...invite, hangoutLink: null }]);
+    expect(await aj.calendarRoomConflict('u1', address, inMin(30))).toBe(true);
+    mockGetEvents.mockResolvedValue([{ ...invite, description: '' }]);
+    expect(await preview()).toMatchObject({ roomMissing: true, meetingLink: null });
+    await aj.runForUser(selected, now);
+    expect(mockLaunch).toHaveBeenCalledTimes(1);
+  });
+
   test('moves the calendar bot to the selected Zoom room with its passcode', async () => {
     const address = 'https://us06web.zoom.us/j/123456789';
     const invite = event({ description: address + '?pwd=guest' });

@@ -95,9 +95,19 @@ function inviteRooms(event) {
   return links;
 }
 
+function seriesRoom(event, settings) {
+  const parent = event.recurringEventId && settings.rooms?.[event.recurringEventId];
+  return parent?.series === true ? parent.address : null;
+}
+
+function roomChoice(event, settings) {
+  return settings.rooms?.[event.id]?.address || seriesRoom(event, settings);
+}
+
 function botRoom(event, settings) {
-  const choice = settings.rooms?.[event.id];
-  if (choice?.address) return inviteRooms(event).get(choice.address) || null;
+  const address = roomChoice(event, settings);
+  // Resolve the current passcode from the invite. A missing room requires review.
+  if (address) return [...inviteRooms(event).values()].find(room => sameRoom(room.url, address)) || null;
   return meetingLink(event);
 }
 
@@ -108,16 +118,17 @@ function sameRoom(a, b) {
 }
 
 // Older pasted-link bookings have no calendar key. Match either room near this start.
-function matchesInvite(event, meetingUrl, joinAt) {
+function matchesInvite(event, meetingUrl, joinAt, settings) {
   if (!(Math.abs(Date.parse(joinAt) - startOf(event)?.getTime()) <= 15 * 60_000)) return false;
   const addresses = [...inviteRooms(event).keys()];
-  return addresses.length > 1 && addresses.some(address => sameRoom(address, meetingUrl));
+  return (addresses.length > 1 || Boolean(seriesRoom(event, settings))) &&
+    addresses.some(address => sameRoom(address, meetingUrl));
 }
 
-function standaloneBot(event, sessions) {
+function standaloneBot(event, sessions, settings = {}) {
   return sessions.find(s => !s.calendar_event_key &&
     ['pending', 'launching', 'joining', 'in_call'].includes(s.status) &&
-    matchesInvite(event, s.meeting_url, s.join_at));
+    matchesInvite(event, s.meeting_url, s.join_at, settings));
 }
 
 /** The event's meeting link: conference data first, then location, then description. */
@@ -225,7 +236,8 @@ function normalizeSettings(raw, now = new Date()) {
     overrides: normalizeOverrides(s.overrides, now),
     bookings: normalizeBookings(s.bookings, now),
     ...(s.rooms ? { rooms: Object.fromEntries(Object.entries(s.rooms).filter(([id, room]) =>
-      validEventId(id) && typeof room?.address === 'string' && Date.parse(room.start) > now.getTime() - 90 * DAY_MS)) } : {}),
+      validEventId(id) && typeof room?.address === 'string' &&
+      (room.series === true || Date.parse(room.start) > now.getTime() - 90 * DAY_MS))) } : {}),
   };
 }
 
@@ -402,7 +414,8 @@ async function prepareBooking(ctx, args, now = new Date()) {
 // Recheck at submission for stale tabs and bookings beyond Upcoming's display window.
 async function calendarRoomConflict(userId, meetingUrl, joinAt) {
   if (!calendar().isConfigured()) return false;
-  const tokens = (await readCalendarSettings(userId, db()))?.calendar_json?.tokens;
+  const json = (await readCalendarSettings(userId, db()))?.calendar_json;
+  const tokens = json?.tokens;
   if (!tokens) return false;
   const at = Date.parse(joinAt);
   const events = await calendar().getEvents({ ...tokens, _onRefresh: t => persistTokens(userId, t, tokens) }, {
@@ -410,7 +423,8 @@ async function calendarRoomConflict(userId, meetingUrl, joinAt) {
     timeMax: new Date(at + 16 * 60_000).toISOString(),
     maxResults: 250,
   });
-  return events.some(event => chosenMeeting(event) && matchesInvite(event, meetingUrl, joinAt));
+  const settings = normalizeSettings(json.auto_join);
+  return events.some(event => chosenMeeting(event) && matchesInvite(event, meetingUrl, joinAt, settings));
 }
 
 async function saveRoom(userId, orgId, eventKey, address) {
@@ -610,9 +624,11 @@ async function runForUser(row, now = new Date()) {
     if ((!LIVE_STATUSES.includes(s.status) && !(cancel && s.status === 'joining')) || !s.join_at) continue;
     const oldTime = new Date(s.join_at);
     if (oldTime <= now && !cancel) continue;
-    const planned = wanted.get(s.calendar_event_key) || (explicit || settings.rooms?.[id] ? plannedById.get(id) : null);
+    const byId = plannedById.get(id);
+    const selectedRoom = byId && roomChoice(byId.event, settings);
+    const planned = wanted.get(s.calendar_event_key) || (explicit || selectedRoom ? byId : null);
     const moved = planned && (planned.key !== s.calendar_event_key || (s.meeting_url && planned.link.url !== s.meeting_url));
-    if (moved && settings.rooms?.[id] && (!canSchedule(oldTime) || !canSchedule(planned.joinAt))) {
+    if (moved && selectedRoom && (!canSchedule(oldTime) || !canSchedule(planned.joinAt))) {
       have.add(planned.key);
       continue;
     }
@@ -643,7 +659,7 @@ async function runForUser(row, now = new Date()) {
 
   const me = await userIdentity(userId);
   for (const [key, { event, link, joinAt, lead, oneOff }] of wanted) {
-    if (have.has(key) || standaloneBot(event, existing || [])) continue;
+    if (have.has(key) || standaloneBot(event, existing || [], settings)) continue;
     // A selected bot must not launch ad hoc before its confirmed arrival.
     if ((oneOff || lead) && joinAt > now && !canSchedule(joinAt)) continue;
     try {
@@ -829,13 +845,14 @@ async function preview(userId, tokens, settings, now = new Date()) {
     .map((e) => {
       const q = decide(e, { scope: s.scope, now, lookaheadMs: 24 * 60 * 60 * 1000, overrides: s.overrides });
       const key = eventKey(e);
+      const room = botRoom(e, s);
       return {
         id: e.id,
         title: e.summary || 'Untitled event',
         start: startOf(e).toISOString(),
-        platform: botRoom(e, s)?.platform || null,
-        join: q.join,
-        reason: q.join ? null : q.reason,
+        platform: room?.platform || null,
+        join: q.join && Boolean(room),
+        reason: q.join && !room ? 'no_link' : q.reason || null,
         botStatus: byKey.get(key) || null,
       };
     });
@@ -882,7 +899,7 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
       const link = e.start?.dateTime ? chosenMeeting(e) : null;
       const scheduledAt = link ? targetArrival(e, { lead_minutes: booking?.leadMinutes ?? s.lead_minutes }) : null;
       const session = key ? byKey.get(key) : null;
-      const manual = key ? standaloneBot(e, scoped) : null;
+      const manual = key ? standaloneBot(e, scoped, s) : null;
       const room = botRoom(e, s);
       const organizer = e.organizer?.self ? 'you' : (e.organizer?.displayName || e.organizer?.email || null);
       return {
@@ -893,10 +910,11 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         end: allDay ? (e.end?.date || null) : (e.end?.dateTime || null),
         allDay,
         platform: manual?.platform || room?.platform || null,
-        roomPending: Boolean(s.rooms?.[e.id] && session?.meeting_url && room && session.meeting_url !== room.url),
+        seriesRoom: seriesRoom(e, s),
+        roomPending: Boolean(roomChoice(e, s) && session?.meeting_url && room && session.meeting_url !== room.url),
         bookedPlatform: session?.platform || null,
         standaloneMeetingId: manual?.meeting_id || null,
-        roomMissing: Boolean(s.rooms?.[e.id] && !room),
+        roomMissing: Boolean(roomChoice(e, s) && !room),
         join: d.join,
         reason: d.join ? null : d.reason,
         override: d.override,

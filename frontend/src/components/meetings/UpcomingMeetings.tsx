@@ -306,7 +306,7 @@ function BotRoomChoice({ event, workspaceId, refresh }: { event: UpcomingEvent; 
     A separate {event.platform && PLATFORM_LABEL[event.platform]} bot is already booked.
     {' '}<Link to={`/meetings/${event.standaloneMeetingId}`}>Manage booked bot</Link>
   </p>
-  if (rooms.length < 2 && !event.roomMissing && !event.roomPending) return null
+  if (rooms.length < 2 && !event.seriesRoom && !event.roomMissing && !event.roomPending) return null
   const change = async (address: string) => {
     setSaving(true)
     setError('')
@@ -321,6 +321,7 @@ function BotRoomChoice({ event, workspaceId, refresh }: { event: UpcomingEvent; 
   }
   return <section className="bs-up-prep-sec">
     <Section title="Bot room" level={3} />
+    {event.seriesRoom && <p>Series default · {event.seriesRoom.includes('meet.google.com/') ? 'Google Meet' : 'Zoom'} · {event.seriesRoom.split('/').pop()}</p>}
     <div role="group" aria-label="Bot room" className="bs-bot-field">
       {rooms.map(address => {
         const selected = address === event.meetingLink?.split('?')[0]

@@ -33,6 +33,7 @@ export interface UpcomingEvent {
   htmlLink: string | null
   meetingLink?: string | null
   roomLinks?: string[]
+  seriesRoom?: string | null
   roomPending?: boolean
   roomMissing?: boolean
   bookedPlatform?: string | null
@@ -85,6 +86,7 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     joinAt: str(r.joinAt),
     roomPending: r.roomPending === true,
     roomMissing: r.roomMissing === true,
+    seriesRoom: str(r.seriesRoom),
     bookedPlatform: str(r.bookedPlatform),
     standaloneMeetingId: str(r.standaloneMeetingId),
     roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],

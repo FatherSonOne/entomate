@@ -66,7 +66,7 @@ export function useBotArrival(link, enabled) {
   const date = match ? new Date(match.start) : new Date(`${day}T${pad(hour24)}:${minute}`)
   const valid = Boolean(day && hour && period && date.getTime() > Date.now() + 10 * 60_000
     && dayKey(date) === day && date.getHours() === hour24 && date.getMinutes() === Number(minute))
-  const calendarRoom = matches.find(event => event.roomLinks.length > 1 &&
+  const calendarRoom = matches.find(event => (event.roomLinks.length > 1 || event.seriesRoom) &&
     (event === match || (valid && Math.abs(Date.parse(event.start) - date.getTime()) <= 15 * 60_000)))
   return {
     fields, match, matches, date, valid, lookup, calendar, calendarRoom,
@@ -136,7 +136,7 @@ export default function BotArrival({ arrival, disabled }) {
         value={match ? String(matches.indexOf(match)) : ''} onChange={arrival.choose}
         options={matches.map((event, i) => ({ value: String(i), label: displayTime(new Date(event.start)) + ' · ' + event.title }))} />}
       {arrival.calendarRoom ? <div className="bs-bot-field">
-        <span className="bs-bot-hint">This invitation has multiple rooms. Manage one bot for this occurrence in Upcoming.</span>
+        <span className="bs-bot-hint">Manage one bot for this calendar occurrence in Upcoming.</span>
         <a className="bs-key" href={`/meetings/upcoming?event=${encodeURIComponent(arrival.calendarRoom.id)}`}>Choose bot room</a>
       </div> : planned && <span className="bs-bot-hint" role="status">Your calendar already plans a bot for {planned.title} on {planned.platform}. Scheduling here adds another bot. Review it in <a href="/meetings/upcoming">Upcoming</a>.</span>}
       <DayPicker day={fields.day} onChange={value => edit('day', value)} disabled={disabled} />
