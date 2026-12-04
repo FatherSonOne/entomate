@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 import PageSkeleton from '../components/PageSkeleton'
 import { useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
-import { ListChecks, Loader2, Plus, Send, X } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { ChevronsDown, ChevronsUp, ListChecks, Loader2, Pause, Play, Plus, Send, X } from 'lucide-react'
 import { meetingsApi, integrationsApi, calendarApi, reportsApi } from '../services/api'
 import ActionItemsList from '../components/ActionItemsList'
 import ChatChannelSelector from '../components/ChatChannelSelector'
@@ -34,10 +35,36 @@ import {
   TitleRule, Breadcrumbs, Section, Key, Signal, Display, Tape, Grid, Cell, Tabs, TabPanel, Drawer,
   TextInput, TextArea, Menu, ProgressLabel, useMediaQuery, PHONE_QUERY,
 } from '../components/bench'
-import { smoothScrollBehavior } from '../components/bench/motion'
+import { prefersReducedMotion, smoothScrollBehavior } from '../components/bench/motion'
 import { asList, meetingDate, meetingLengthMs, formatLength } from '../services/meetingView'
 
 const TABS_ID = 'meeting'
+
+const COMPACT_HEAD_KEY = 'entomate-meeting-head-compact'
+const COMPACT_HEAD_MS = 380
+
+/**
+ * Collapse or expand the meeting header. With the View Transitions API the title, keys and
+ * playback morph between the two layouts while the content below slides up or down; the
+ * transcript list is re-fitted inside the same update so it is measured in its new place.
+ * Without the API, or with reduced motion, it switches at once.
+ */
+function switchHead(setCompact, next) {
+  try { localStorage.setItem(COMPACT_HEAD_KEY, next ? '1' : '0') } catch { /* The choice still applies to this visit. */ }
+  const apply = () => {
+    flushSync(() => setCompact(next))
+    window.dispatchEvent(new Event('bs:refit'))
+  }
+  if (prefersReducedMotion() || typeof document === 'undefined' || !document.startViewTransition) {
+    apply()
+    return
+  }
+  const root = document.documentElement
+  root.classList.add('mtg-head-switching')
+  const transition = document.startViewTransition(apply)
+  const done = () => root.classList.remove('mtg-head-switching')
+  transition.finished.then(done, done)
+}
 
 export default function MeetingDetail() {
   const { id } = useParams()
@@ -93,6 +120,11 @@ export default function MeetingDetail() {
   // A pressed playback timecode or recording marker loads the audio and plays from there.
   const playerRef = useRef(null)
   const [playingAtMs, setPlayingAtMs] = useState(null)
+  const [audioPlaying, setAudioPlaying] = useState(false)
+  // Compact header: title, playback and keys fold into one row so the content below gets the room.
+  const [compactHead, setCompactHead] = useState(() => {
+    try { return localStorage.getItem(COMPACT_HEAD_KEY) === '1' } catch { return false }
+  })
   const keptRecording = canPlay(meeting?.recording_job)
   const uploadedAudioUrl = keptRecording ? undefined : meeting?.audio_file_url || undefined
   const playable = keptRecording || Boolean(uploadedAudioUrl)
@@ -531,6 +563,46 @@ export default function MeetingDetail() {
   const showTape = !playable && Boolean(transcriptSegments && lengthMs > 0)
   const canRepairTranscript = currentMeeting && keptRecording && recordingJob.roomCapture === 'daily'
     && recordingJob.status === 'done' && Boolean(timedSegments?.length)
+
+  const headToggle = (
+    <Key
+      iconOnly
+      className="bs-mtg-head-toggle"
+      aria-label={compactHead ? 'Expand header' : 'Compact header'}
+      aria-pressed={compactHead}
+      title={compactHead ? 'Expand header' : 'Compact header'}
+      onClick={() => switchHead(setCompactHead, !compactHead)}
+    >
+      {compactHead ? <ChevronsDown aria-hidden="true" /> : <ChevronsUp aria-hidden="true" />}
+    </Key>
+  )
+  // The compact header's playback: play/pause (with audio), the clock, the tape and moment steps.
+  const miniAt = playable ? (playingAtMs ?? focusAtMs ?? 0) : (focusAtMs ?? 0)
+  const miniTransport = (playable || showTape) && lengthMs > 0 && (
+    <Display className="bs-mtg-mini" role="group" aria-label="Playback">
+      {playable && (
+        <Key size="sm" iconOnly onDisplay aria-label={audioPlaying ? 'Pause' : 'Play'} title={audioPlaying ? 'Pause' : 'Play'}
+          onClick={() => playerRef.current?.toggle()}>
+          {audioPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        </Key>
+      )}
+      <span className="bs-transport-clock bs-mtg-mini-clock" aria-live="off">
+        <b>{formatClock(miniAt)}</b> / {formatClock(lengthMs)}
+      </span>
+      <Tape
+        className="bs-mtg-mini-tape"
+        durationMs={lengthMs}
+        decisions={decisionMarks}
+        actions={actionMarks}
+        progress={Math.min(1, miniAt / lengthMs)}
+        playhead
+        onSeek={playable ? playMoment : jumpToTranscript}
+        label={`Meeting tape: ${decisionMarks.length} decisions and ${actionMarks.length} action items. Choose one to jump there.`}
+      />
+      <Key size="sm" iconOnly onDisplay onClick={() => stepMoment(-1)} disabled={!moments.length} aria-label="Previous moment" title="Previous moment">◀◀</Key>
+      <Key size="sm" iconOnly onDisplay onClick={() => stepMoment(1)} disabled={!moments.length} aria-label="Next moment" title="Next moment">▶▶</Key>
+    </Display>
+  )
   const repairSaved = (updated) => {
     setMeeting(prev => prev?.id === id ? { ...prev, ...updated } : prev)
     setRecapRepairVersion(value => value + 1)
@@ -834,10 +906,19 @@ export default function MeetingDetail() {
   return (
     <div className="bs-mtg bs-mtg-detail bs-meeting-workspace">
       <MeetingNavigation back={back} />
-      <TitleRule title={title} crumbs={<Breadcrumbs current={meeting.title || 'Untitled meeting'} />} meta={meta} actions={actions} />
+      {compactHead ? (
+        // One row: title, a slim transport, then the keys. The full header is a key press away.
+        <header className="bs-mtg-compact" data-testid="meeting-compact-head">
+          <h1 className="bs-mtg-compact-title" title={meeting.title || 'Untitled meeting'}>{title}</h1>
+          {miniTransport}
+          <div className="bs-title-acts bs-mtg-compact-acts">{headToggle}{actions}</div>
+        </header>
+      ) : (
+        <TitleRule title={title} crumbs={<Breadcrumbs current={meeting.title || 'Untitled meeting'} />} meta={meta} actions={<>{headToggle}{actions}</>} />
+      )}
 
       {/* While the minutes are written, RecordingStatus shows the loader with real stages for both engines. */}
-      {toRecordingJob(meeting.recording_job)?.status !== 'transcribing' && (searchParams.get('debrief') || meeting.recording_job?.source === 'bot') && (
+      {!compactHead && toRecordingJob(meeting.recording_job)?.status !== 'transcribing' && (searchParams.get('debrief') || meeting.recording_job?.source === 'bot') && (
         <BotDebrief meetingId={meeting.id} forced={Boolean(searchParams.get('debrief'))} onOpenTab={openTab} onMinutesReady={refreshMeeting} onJump={playMoment} plays={playable} />
       )}
 
@@ -872,8 +953,9 @@ export default function MeetingDetail() {
       {sharedClipId && (!keptRecording || recordingJob?.roomCapture !== 'daily') && (
         <p className="bs-mut" role="status">This clip is unavailable.</p>
       )}
+      {/* The player stays mounted while the header is compact, so playback carries on; the row drives it. */}
       {playable && (
-        <div className="bs-cell">
+        <div className="bs-cell bs-mtg-player" hidden={compactHead}>
           <RecordingPlayer
             key={meeting.id}
             ref={playerRef}
@@ -895,6 +977,7 @@ export default function MeetingDetail() {
               return atMs == null ? [] : [{ ...line, atMs, endMs: line.endMs == null ? undefined : Math.min(roomRecordingDuration, line.endMs - roomOffsetMs) }]
             }) : transcriptSegments}
             onTime={atMs => setPlayingAtMs(atMs == null ? null : atMs + roomOffsetMs)}
+            onPlayingChange={setAudioPlaying}
             decisions={roomRecording ? decisionMarks.flatMap(mark => {
               const atMs = audioTime(mark.atMs)
               return atMs == null ? [] : [{ ...mark, atMs }]
@@ -914,8 +997,8 @@ export default function MeetingDetail() {
         <LiveMeetingInsights key={`live-insights:${meeting.id}:${recapActionVersion}`} roomId={meeting.id}
           onSource={line => jumpToTranscript(line.atMs, false, line.id)} onTask={refreshMeeting} />
       )}
-      {showTape && (
-        <div className="bs-cell">
+      {showTape && !compactHead && (
+        <div className="bs-cell bs-mtg-tape">
           <Display className="bs-transport">
             <span className="bs-transport-reel bs-dt" aria-hidden="true" />
             <div className="bs-transport-main">
@@ -947,7 +1030,7 @@ export default function MeetingDetail() {
         </div>
       )}
 
-      <Grid>
+      <Grid className="bs-mtg-body">
         <Cell span={activeTab === 'room' ? 12 : 8}>
           <Tabs label="Meeting sections" idBase={TABS_ID} items={tabs} value={activeTab} onChange={chooseTab} />
 

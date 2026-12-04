@@ -902,6 +902,21 @@ describe('a pressed timecode plays the recording', () => {
     expect(screen.queryByLabelText('Question')).toBeNull()
   })
 
+  test('the collapse key folds the header into one compact row and remembers it', async () => {
+    localStorage.removeItem('entomate-meeting-head-compact')
+    renderPage({ status: 'done', audioKept: true, durationMs: 60_000 })
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact header' }))
+    const row = screen.getByTestId('meeting-compact-head')
+    expect(within(row).getByRole('button', { name: 'Expand header' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(row).getByRole('group', { name: 'Playback' })).toBeInTheDocument()
+    expect(localStorage.getItem('entomate-meeting-head-compact')).toBe('1')
+    // The player stays mounted (hidden) so audio keeps playing.
+    expect(screen.getByTestId('player-stub')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: 'Expand header' }))
+    expect(screen.queryByTestId('meeting-compact-head')).toBeNull()
+    expect(localStorage.getItem('entomate-meeting-head-compact')).toBe('0')
+  })
+
   test('routes legacy uploaded audio through Slate even without a timed transcript', async () => {
     const audioUrl = 'https://signed.test/uploaded'
     renderPage(undefined, { audio_file_url: audioUrl, transcript_segments: null })

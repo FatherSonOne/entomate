@@ -254,6 +254,9 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
       frame = requestAnimationFrame(fit)
     }
     window.addEventListener('resize', refit)
+    // A layout change that must be measured in the same frame (the meeting header collapsing
+    // inside a view transition) asks for a refit at once.
+    window.addEventListener('bs:refit', fit)
     // Anything above the list that grows or shrinks (a banner, the answer) moves its top.
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(refit) : null
     const page = listRef.current?.closest('main') ?? document.body
@@ -261,6 +264,7 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', refit)
+      window.removeEventListener('bs:refit', fit)
       observer?.disconnect()
     }
   }, [fill, fit])

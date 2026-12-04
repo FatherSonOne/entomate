@@ -22,6 +22,8 @@ export interface RecordingPlayerHandle {
   playFrom: (atMs: number, endMs?: number) => void
   cueAt: (atMs: number) => void
   getBleedEdits: () => MicBleedEdit[] | undefined
+  /** Play or pause, as the player's own Play key does (the compact meeting header uses it). */
+  toggle: () => void
 }
 
 export interface RecordingPlayerProps {
@@ -46,6 +48,8 @@ export interface RecordingPlayerProps {
   onStepMoment?: (direction: number) => void
   /** The position in whole seconds, as ms, for the active transcript line. */
   onTime?: (atMs: number | null) => void
+  /** Told when playback starts or stops. */
+  onPlayingChange?: (playing: boolean) => void
   onAudioRemoved?: () => void
 }
 
@@ -77,7 +81,7 @@ function rulerMarks(durationMs: number): number[] {
 }
 
 export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayerProps>(function RecordingPlayer(
-  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onReviewBleed, onStepMoment, onTime, onAudioRemoved },
+  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onReviewBleed, onStepMoment, onTime, onPlayingChange, onAudioRemoved },
   ref,
 ) {
   const [clipsOpen, setClipsOpen] = useState(Boolean(sharedClipId))
@@ -105,6 +109,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
   const [position, setPosition] = useState(0)
   const [hoverPosition, setHoverPosition] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
+  useEffect(() => { onPlayingChange?.(playing) }, [playing]) // eslint-disable-line react-hooks/exhaustive-deps
   const [speed, setSpeed] = useState(1)
   const [muted, setMuted] = useState(false)
   const [mutedParticipants, setMutedParticipants] = useState<Set<RoomParticipantTrack>>(() => new Set())
@@ -388,6 +393,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
     playFrom: (atMs, endMs) => seek(atMs, true, endMs),
     getBleedEdits: () => mixer.loaded ? mixer.bleedEdits : undefined,
     cueAt,
+    toggle: () => togglePlay(),
   }))
 
   const applyMetadata = (audio: HTMLAudioElement): void => {

@@ -3658,3 +3658,114 @@ html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-pr
   .bs-fu-who-ed > .bs-fu-x { grid-column: 2; grid-row: 1; }
   .bs-fu-next-ed { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Meeting page: compact header (the collapse key folds title, playback and keys into one row). */
+.bs-mtg-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--bs-rule-ink);
+}
+.bs-mtg-compact-title {
+  flex: 0 1 auto;
+  max-width: 34%;
+  min-width: 0;
+  margin: 0;
+  font: 600 22px/1.15 var(--bs-sans);
+  letter-spacing: -0.025em;
+  color: var(--bs-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bs-mtg-compact-title .bs-title-input { font-size: 22px; }
+.bs-mtg .bs-mtg-compact-acts { flex: none; width: auto; flex-wrap: nowrap; }
+.bs-mtg-compact-acts .bs-key { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.bs-mtg-compact-acts .bs-key svg { width: 14px; height: 14px; }
+.bs-mtg-head-toggle svg { transition: transform var(--m-press, 140ms) var(--m-ease-out, ease-out); }
+.bs-mtg-head-toggle:hover svg { transform: translateY(-1px); }
+.bs-mtg-head-toggle[aria-pressed="true"]:hover svg { transform: translateY(1px); }
+.bs-disp.bs-mtg-mini {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-radius: 9px;
+}
+.bs-mtg-mini .bs-mtg-mini-clock { flex: none; font-size: 11.5px; }
+.bs-mtg-mini .bs-tape { flex: 1 1 auto; min-width: 60px; height: 16px; background: #0a0a0b; box-shadow: inset 0 1px 3px #000; }
+.bs-mtg-mini .bs-tape-head { background: var(--bs-d-brand); box-shadow: 0 0 6px var(--bs-d-brand); }
+.bs-mtg-mini .bs-tape-mk { top: 0; bottom: 0; }
+.bs-mtg-mini .bs-tape-mk.a { top: 55%; }
+.bs-mtg-mini button.bs-tape-mk { width: 10px; transform: translateX(-5px); padding: 0 4px; }
+.bs-mtg-mini .bs-key { height: 26px; min-width: 26px; padding: 0 7px; font-size: 10px; }
+.bs-mtg-mini .bs-key svg { width: 13px; height: 13px; }
+/* One row from 1100px; narrower, the transport takes its own line under the title and keys. */
+@media (min-width: 1100px) { .bs-mtg-compact { flex-wrap: nowrap; } }
+@media (max-width: 1099.98px) {
+  .bs-mtg-compact-title { flex: 1 1 0; max-width: none; }
+  .bs-disp.bs-mtg-mini { order: 3; flex: 1 1 100%; }
+}
+@media (max-width: 767.98px) {
+  .bs-mtg-compact { gap: 8px 10px; }
+  .bs-mtg-compact-title { font-size: 19px; }
+  /* Phone: title + collapse key on the first line, the slim transport under it; the other keys wait for Expand. */
+  .bs-mtg-compact-acts > :not(.bs-mtg-head-toggle) { display: none; }
+  .bs-mtg-compact-acts { order: 2; }
+  .bs-disp.bs-mtg-mini { order: 3; flex: 1 1 100%; }
+}
+
+/* The collapse morph (View Transitions; switchHead in MeetingDetail adds .mtg-head-switching).
+   Names exist only during the switch so they never touch other transitions. */
+.mtg-head-switching .bs-mtg-detail .bs-title h1,
+.mtg-head-switching .bs-mtg-compact-title { view-transition-name: mtg-title; }
+.mtg-head-switching .bs-mtg-detail .bs-title-acts { view-transition-name: mtg-keys; }
+.mtg-head-switching .bs-mtg-detail .bs-title,
+.mtg-head-switching .bs-mtg-compact { view-transition-name: mtg-head; }
+.mtg-head-switching .bs-mtg-detail .bs-mtg-tape,
+.mtg-head-switching .bs-mtg-detail .bs-mtg-player,
+.mtg-head-switching .bs-mtg-mini { view-transition-name: mtg-play; }
+.mtg-head-switching .bs-mtg-detail .bs-mtg-body { view-transition-name: mtg-body; }
+.mtg-head-switching::view-transition-group(*) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+.mtg-head-switching::view-transition-old(*),
+.mtg-head-switching::view-transition-new(*) { animation-duration: 240ms; animation-timing-function: ease-out; }
+/* Pieces change shape, so nothing is scaled: each box glides to its new place and size,
+   the old content fades out at its own size and the new content fades in after it. */
+.mtg-head-switching::view-transition-old(mtg-title),
+.mtg-head-switching::view-transition-new(mtg-title),
+.mtg-head-switching::view-transition-old(mtg-play),
+.mtg-head-switching::view-transition-new(mtg-play),
+.mtg-head-switching::view-transition-old(mtg-head),
+.mtg-head-switching::view-transition-new(mtg-head) { height: 100%; width: 100%; object-fit: none; object-position: left top; }
+/* The title rule's ink line rides the bottom of the header box as it shrinks or grows. */
+.mtg-head-switching::view-transition-group(mtg-head) { box-shadow: inset 0 -2px 0 var(--bs-rule-ink); }
+.mtg-head-switching::view-transition-old(mtg-keys),
+.mtg-head-switching::view-transition-new(mtg-keys) { height: 100%; width: 100%; object-fit: none; object-position: right center; }
+.mtg-head-switching::view-transition-image-pair(mtg-head),
+.mtg-head-switching::view-transition-image-pair(mtg-title),
+.mtg-head-switching::view-transition-image-pair(mtg-play),
+.mtg-head-switching::view-transition-image-pair(mtg-keys),
+.mtg-head-switching::view-transition-image-pair(mtg-body) { overflow: clip; }
+.mtg-head-switching::view-transition-old(mtg-head),
+.mtg-head-switching::view-transition-old(mtg-title),
+.mtg-head-switching::view-transition-old(mtg-play),
+.mtg-head-switching::view-transition-old(mtg-keys) { animation: mtg-head-out 150ms ease-in both; }
+.mtg-head-switching::view-transition-new(mtg-head),
+.mtg-head-switching::view-transition-new(mtg-title),
+.mtg-head-switching::view-transition-new(mtg-play),
+.mtg-head-switching::view-transition-new(mtg-keys) { animation: mtg-head-in 230ms cubic-bezier(0.23, 1, 0.32, 1) 130ms both; }
+/* The content keeps its pixels and slides with its top edge. */
+.mtg-head-switching::view-transition-old(mtg-body),
+.mtg-head-switching::view-transition-new(mtg-body) { height: 100%; object-fit: none; object-position: top left; }
+.mtg-head-switching::view-transition-old(mtg-body) { animation: none; opacity: 0; }
+.mtg-head-switching::view-transition-new(mtg-body) { animation: none; }
+@keyframes mtg-head-out { to { opacity: 0; } }
+@keyframes mtg-head-in { from { opacity: 0; } }
+.bs-mtg-player[hidden] { display: none !important; }
