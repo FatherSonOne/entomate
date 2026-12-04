@@ -84,6 +84,7 @@ function Row({ event: e, autoJoinOn, selected, busy, carry, onOpen, onDecide }: 
       <span className="bs-up-tm">{timeOf(e)}<span>{durationLabel(durationMin(e))}</span></span>
       <span className="bs-up-main">
         <span className="bs-up-tt">{e.title}</span>
+        {e.sharedCalendar && <span className="bs-up-pp">{e.sharedCalendar}</span>}
         {(e.roomLinks?.length ?? 0) > 1 && !e.standaloneMeetingId && <span className="bs-up-pp">Choose bot room</span>}
         <span className="bs-up-pp">{peopleLine(e) || (e.allDay ? 'All day' : 'No guests')}</span>
         {carry && <span className="bs-up-cf"><i aria-hidden="true" />Open from last time: {carry}</span>}
@@ -417,7 +418,8 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAs
       <p className="bs-up-prep-m">
         {WD[d.getDay()]} {d.getDate()} {MO[d.getMonth()]} · {timeOf(event)}{durationMin(event) ? ` · ${durationLabel(durationMin(event))}` : ''}{event.platform ? ` · ${PLATFORM_LABEL[event.platform]}` : ''}
       </p>
-      {openAssistant && <BriefControls key={event.id} event={event}
+      {event.sharedCalendar && <p>Shared calendar · {event.sharedCalendar}</p>}
+      {!event.sharedCalendar && openAssistant && <BriefControls key={event.id} event={event}
         onBrief={() => { requestMeetingBrief(event.id, event.title); openAssistant() }}
         onOpenThread={(threadId) => { requestThread(threadId); openAssistant() }}
       />}
@@ -430,13 +432,13 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAs
         </div>
         <BotKey event={event} autoJoinOn={autoJoinOn} busy={busy} onDecide={onDecide} />
       </div>
-      {workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && event.meetingLink && !event.allDay
+      {!event.sharedCalendar && workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && event.meetingLink && !event.allDay
         && event.reason !== 'declined' && d.getTime() > Date.now() && (
         <UpcomingProfile key={`${workspace.org.id}:${event.key}`} workspaceId={workspace.org.id} eventKey={event.key} />
       )}
       {workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && !event.allDay &&
         <BotRoomChoice key={event.key} event={event} workspaceId={workspace.org.id} refresh={onBooked} />}
-      {!event.standaloneMeetingId && !event.roomMissing &&
+      {!event.sharedCalendar && !event.standaloneMeetingId && !event.roomMissing &&
         <BookingControls key={event.key ?? event.id} event={event} defaultLead={defaultLead} onBooked={onBooked} />}
       <CarryForward data={carry} title="Open from last time" limit={5} />
       {event.attendees.length > 0 && (
@@ -529,7 +531,7 @@ export default function UpcomingMeetings(): React.ReactElement {
     setBusyKey(e.key)
     setData((d) => (d ? { ...d, events: d.events.map((x) => (x.id === e.id && x.start === e.start ? withOverride(x, decision) : x)) } : d))
     try {
-      await calendarApi.setAutoJoinOverride(e.key, decision)
+      await calendarApi.setAutoJoinOverride(e.key, decision, e.copyKeys)
       load()
     } catch {
       setData(before)

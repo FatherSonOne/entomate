@@ -118,8 +118,14 @@ class CalendarService {
    */
   async listCalendars(tokens) {
     const calendar = this.getCalendar(tokens);
-    const response = await calendar.calendarList.list();
-    return response.data.items || [];
+    const items = [];
+    let pageToken;
+    do {
+      const { data } = await calendar.calendarList.list({ pageToken, showHidden: true });
+      items.push(...(data.items || []));
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+    return items;
   }
 
   /**

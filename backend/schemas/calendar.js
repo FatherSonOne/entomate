@@ -75,6 +75,7 @@ const autoJoin = z.object({
   body: z.object({
     enabled: z.boolean(),
     scope: z.enum(['organized', 'all']).optional(),
+    calendarIds: z.array(z.string().min(1).max(1024)).max(100).optional(),
     leadMinutes: z.number().int().min(0).max(MAX_LEAD_MINUTES).optional(),
     orgId: z.string().uuid().optional(),
     consentAcknowledged: z.boolean().optional()
@@ -86,6 +87,7 @@ const autoJoin = z.object({
 const autoJoinOverride = z.object({
   body: z.object({
     eventKey: z.string().min(3).max(300),
+    copyKeys: z.array(z.string().regex(/^shared_[0-9a-f]{64}@/).max(300)).max(300).optional(),
     decision: z.enum(['skip', 'join']).nullable()
   }),
   query: z.object({}).passthrough(),

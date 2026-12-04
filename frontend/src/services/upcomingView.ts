@@ -34,6 +34,9 @@ export interface UpcomingEvent {
   meetingLink?: string | null
   roomLinks?: string[]
   seriesRoom?: string | null
+  sharedCalendar?: string | null
+  sharedZoom?: boolean
+  copyKeys?: string[]
   roomPending?: boolean
   roomMissing?: boolean
   bookedPlatform?: string | null
@@ -87,6 +90,9 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     roomPending: r.roomPending === true,
     roomMissing: r.roomMissing === true,
     seriesRoom: str(r.seriesRoom),
+    sharedCalendar: str(r.sharedCalendar),
+    sharedZoom: r.sharedZoom === true,
+    copyKeys: Array.isArray(r.copyKeys) ? r.copyKeys.filter((key): key is string => typeof key === 'string') : [],
     bookedPlatform: str(r.bookedPlatform),
     standaloneMeetingId: str(r.standaloneMeetingId),
     roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],

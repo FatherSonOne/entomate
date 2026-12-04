@@ -56,6 +56,39 @@ function rowSignal(e, enabled) {
   return enabled ? { tone: 'ai', text: 'Bot will join' } : { tone: 'off', text: 'Would join' }
 }
 
+function SharedCalendars({ selected, disabled, save }) {
+  const [available, setAvailable] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const [changes, setChanges] = useState({})
+  useEffect(() => {
+    let active = true
+    calendarApi.getCalendars().then(result => {
+      if (active) setAvailable((result.calendars || []).filter(c =>
+        !c.primary && ['reader', 'writer', 'owner'].includes(c.accessRole)))
+    }).catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [])
+  const saved = new Set(selected.map(c => c.id))
+  const choices = new Map(selected.map(c => [c.id, c.name]))
+  for (const c of available || []) choices.set(c.id, c.summary || c.id)
+  const checked = id => changes[id] ?? saved.has(id)
+  const ids = [...choices.keys()]
+  const dirty = ids.some(id => checked(id) !== saved.has(id))
+  return <section className="bs-aj-next" aria-labelledby="shared-zoom">
+    <h3 className="bs-h3" id="shared-zoom">Shared calendars for Zoom</h3>
+    <p className="bs-agents-note">Your primary calendar is always included. Selected calendars add Zoom meetings under your join rules, including meetings you may not be invited to. Matching copies share one bot.</p>
+    {failed ? <p role="alert">Could not list calendars. Reopen settings to retry.</p>
+      : !available ? <p role="status">Loading calendars…</p>
+      : !ids.length && <p className="bs-agents-note">No additional calendars with access to event details.</p>}
+    {ids.map(id => <label className="bs-aj-consent" key={id}>
+      <input type="checkbox" checked={checked(id)} disabled={disabled}
+        onChange={e => setChanges({ ...changes, [id]: e.target.checked })} />
+      <span title={id}>{choices.get(id)}{available && !available.some(c => c.id === id) && ' · Unavailable'}</span>
+    </label>)}
+    {dirty && <Key disabled={disabled} onClick={() => save({ calendarIds: ids.filter(checked) })}>Save calendars</Key>}
+  </section>
+}
+
 export default function CalendarAutoJoinSettings({ onManageCalendar }) {
   const { org, myRole } = useOrg()
   const canSend = myRole === 'owner' || myRole === 'admin'
@@ -87,6 +120,7 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
         enabled: patch.enabled ?? settings.enabled,
         scope: patch.scope ?? settings.scope,
         orgId: org?.id,
+        ...(patch.calendarIds ? { calendarIds: patch.calendarIds } : {}),
         ...(patch.leadMinutes !== undefined ? { leadMinutes: patch.leadMinutes } : {}),
         ...(patch.enabled && !settings.consent_at ? { consentAcknowledged: consent } : {}),
       }
@@ -197,6 +231,9 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
           />
         </li>
       </ul>
+
+      {connected && <SharedCalendars key={JSON.stringify(settings.sharedCalendars || [])}
+        selected={settings.sharedCalendars || []} disabled={saving || !canSend} save={save} />}
 
       {error && <p className="bs-agents-note bs-agents-err" role="alert">{error}</p>}
       {notice && <p className="bs-agents-note" role="status">{notice}</p>}

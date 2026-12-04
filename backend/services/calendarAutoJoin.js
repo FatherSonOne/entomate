@@ -79,7 +79,7 @@ function findLink(text) {
 // A calendar can attach Meet even when the host puts a Zoom room in the invite.
 // Expose room addresses for time matching without copying passcodes or invite text.
 function inviteRooms(event) {
-  const sources = [event.hangoutLink, event.location, event.description,
+  const sources = [event.hangoutLink, event.location, event.description, event.sharedZoom?.url,
     ...(event.conferenceData?.entryPoints || []).filter(e => e.entryPointType === 'video').map(e => e.uri)];
   const links = new Map();
   for (const { platform, re } of LINK_PATTERNS) {
@@ -111,17 +111,20 @@ function botRoom(event, settings) {
   return meetingLink(event);
 }
 
-function sameRoom(a, b) {
-  const key = url => url.split(/[?#]/)[0].replace(/\/$/, '').toLowerCase()
+function roomKey(url) {
+  return url.split(/[?#]/)[0].replace(/\/$/, '').toLowerCase()
     .replace(/^https:\/\/[\w-]+\.zoom\.us\//, 'https://zoom.us/');
-  return Boolean(a && b && key(a) === key(b));
+}
+
+function sameRoom(a, b) {
+  return Boolean(a && b && roomKey(a) === roomKey(b));
 }
 
 // Older pasted-link bookings have no calendar key. Match either room near this start.
 function matchesInvite(event, meetingUrl, joinAt, settings) {
   if (!(Math.abs(Date.parse(joinAt) - startOf(event)?.getTime()) <= 15 * 60_000)) return false;
-  const addresses = [...inviteRooms(event).keys()];
-  return (addresses.length > 1 || Boolean(seriesRoom(event, settings))) &&
+  const addresses = event.sharedCalendar ? [event.sharedZoom.url] : [...inviteRooms(event).keys()];
+  return (addresses.length > 1 || Boolean(seriesRoom(event, settings)) || (event.sharedZoom && settings.enabled)) &&
     addresses.some(address => sameRoom(address, meetingUrl));
 }
 
@@ -133,6 +136,7 @@ function standaloneBot(event, sessions, settings = {}) {
 
 /** The event's meeting link: conference data first, then location, then description. */
 function meetingLink(event) {
+  if (event.sharedZoom) return event.sharedZoom;
   const entries = event?.conferenceData?.entryPoints || [];
   const video = entries.find((e) => e.entryPointType === 'video' && e.uri);
   return findLink(video?.uri) || findLink(event?.hangoutLink) || findLink(event?.location) || findLink(event?.description);
@@ -235,6 +239,10 @@ function normalizeSettings(raw, now = new Date()) {
     consent_at: typeof s.consent_at === 'string' ? s.consent_at : null,
     overrides: normalizeOverrides(s.overrides, now),
     bookings: normalizeBookings(s.bookings, now),
+    ...(Array.isArray(s.sharedCalendars) ? {
+      sharedCalendars: s.sharedCalendars.filter(c => typeof c?.id === 'string' && c.id !== 'primary'),
+      primaryEmail: s.primaryEmail,
+    } : {}),
     ...(s.rooms ? { rooms: Object.fromEntries(Object.entries(s.rooms).filter(([id, room]) =>
       validEventId(id) && typeof room?.address === 'string' &&
       (room.series === true || Date.parse(room.start) > now.getTime() - 90 * DAY_MS))) } : {}),
@@ -267,7 +275,7 @@ function normalizeOverrides(raw, now = new Date()) {
  */
 function decide(event, { scope = 'organized', now = new Date(), lookaheadMs = LOOKAHEAD_MS, overrides = {} } = {}) {
   const q = qualifies(event, { scope, now, lookaheadMs });
-  const override = overrides[eventKey(event)] || null;
+  const override = overrides[eventKey(event)] || event.copyKeys?.map(k => overrides[k]).find(Boolean) || null;
   if (q.join) {
     if (override === 'skip') return { join: false, reason: 'skipped', link: q.link, override, canJoin: true };
     return { ...q, override: null, canJoin: true };
@@ -286,6 +294,65 @@ function calendar() {
   return service;
 }
 function orchestrator() { return require('./botOrchestrator'); }
+
+// Keep the primary event's identity, RSVP and bot settings when a shared copy exists.
+// iCalUID is shared by every week of a series, so always include the occurrence.
+function occurrenceKeys(event) {
+  const start = startOf(event)?.getTime();
+  if (!Number.isFinite(start)) return [];
+  const original = Date.parse(event.originalStartTime?.dateTime);
+  const keys = event.iCalUID ? [`uid:${event.iCalUID}@${Number.isFinite(original) ? original : start}`] : [];
+  if (event.id) keys.push(`event:${event.id}@${start}`);
+  for (const room of inviteRooms(event).values()) {
+    if (room.platform === 'zoom') keys.push(`room:${roomKey(room.url)}@${start}`);
+  }
+  return keys;
+}
+
+async function calendarEvents(tokens, settings, options) {
+  const sources = settings.sharedCalendars || [];
+  const service = calendar();
+  if (!sources.length) return service.getEvents(tokens, options);
+  const range = { ...options, allPages: true };
+  const events = (await service.getEvents(tokens, range)).map(event => ({ ...event }));
+  const byOccurrence = new Map();
+  for (const event of events) {
+    for (const key of occurrenceKeys(event)) byOccurrence.set(key, event);
+  }
+  const viewer = settings.primaryEmail?.toLowerCase();
+  // Google's self flag refers to the calendar being read, not necessarily the connected user.
+  const person = p => p && ({ ...p, self: Boolean(viewer && p.email?.toLowerCase() === viewer) });
+  for (const source of sources) {
+    // An incomplete read must never be reconciled as deleted invitations.
+    const copies = await service.getEvents(tokens, { ...range, calendarId: source.id }).catch(() => {
+      throw new SettingsError(503, 'shared_calendar_unavailable',
+        `Could not check ${source.name}. Auto-join will retry. If access was removed, deselect this calendar in Auto-join settings.`);
+    });
+    for (const copy of copies) {
+      const zoom = [...inviteRooms(copy).values()].find(room => room.platform === 'zoom');
+      if (!zoom || copy.status === 'cancelled' || !Number.isFinite(startOf(copy)?.getTime())) continue;
+      const keys = occurrenceKeys(copy);
+      const id = 'shared_' + require('crypto').createHash('sha256')
+        .update(JSON.stringify([source.id, copy.id])).digest('hex');
+      let event = keys.map(key => byOccurrence.get(key)).find(Boolean);
+      if (event) {
+        const primaryZoom = [...inviteRooms(event).values()].find(room => room.platform === 'zoom');
+        const preferCopy = primaryZoom && sameRoom(primaryZoom.url, zoom.url) &&
+          !primaryZoom.url.includes('?') && zoom.url.includes('?');
+        event.sharedZoom ||= preferCopy ? zoom : primaryZoom || zoom;
+        event.copyKeys ||= [];
+        event.copyKeys.push(eventKey({ id, start: copy.start }));
+      } else {
+        event = { ...copy, id, sharedCalendar: source.name, sharedZoom: zoom,
+          organizer: person(copy.organizer), creator: person(copy.creator),
+          attendees: (copy.attendees || []).map(person) };
+        events.push(event);
+      }
+      for (const key of keys) byOccurrence.set(key, event);
+    }
+  }
+  return events.sort((a, b) => Date.parse(a.start?.dateTime || a.start?.date) - Date.parse(b.start?.dateTime || b.start?.date));
+}
 
 // A refresh should never reconnect a disconnected calendar or replace a new connection.
 async function persistTokens(userId, tokens, original, client = db()) {
@@ -318,9 +385,20 @@ async function orgRole(userId, orgId) {
   return data?.role;
 }
 
-async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadMinutes, consentAcknowledged }) {
+async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadMinutes, consentAcknowledged, calendarIds }) {
   const prev = normalizeSettings(json.auto_join);
   const next = { ...prev, enabled, scope: scope ?? prev.scope, lead_minutes: leadMinutes ?? prev.lead_minutes };
+  if (calendarIds !== undefined) {
+    if (!json.tokens) throw new SettingsError(400, 'calendar_not_connected', 'Connect Google Calendar first.');
+    const list = calendarIds.length ? await calendar().listCalendars(json.tokens) : [];
+    next.primaryEmail = list.find(c => c.primary)?.id || null;
+    next.sharedCalendars = [...new Set(calendarIds)].sort().map(id => {
+      const item = list.find(c => c.id === id && !c.primary && !c.deleted &&
+        ['reader', 'writer', 'owner'].includes(c.accessRole));
+      if (!item) throw new SettingsError(400, 'calendar_unavailable', 'Select calendars with permission to read meeting details.');
+      return { id, name: item.summaryOverride || item.summary || id };
+    });
+  }
   if (!enabled) return next;
   if (!json.tokens) throw new SettingsError(400, 'calendar_not_connected', 'Connect Google Calendar in Settings first.');
   const target = orgId || prev.org_id || orgIds[0];
@@ -373,7 +451,8 @@ async function prepareBooking(ctx, args, now = new Date()) {
     throw new SettingsError(409, 'booking_workspace', 'Use the workspace selected for this calendar in Recording settings.');
   }
   const tokens = json.tokens;
-  const event = await calendar().getEvent({ ...tokens, _onRefresh: (t) => persistTokens(ctx.userId, t, tokens, ctx.db) }, id)
+  const live = { ...tokens, _onRefresh: (t) => persistTokens(ctx.userId, t, tokens, ctx.db) };
+  let event = await calendar().getEvent(live, id)
     .catch((err) => {
       if (eventMissing(err)) return null;
       throw err;
@@ -382,6 +461,14 @@ async function prepareBooking(ctx, args, now = new Date()) {
   if (!start || !Number.isFinite(start.getTime()) || event.status === 'cancelled' || event.recurrence?.length ||
     args.eventKey !== eventKey(event) || (args.revision !== undefined && args.revision !== (event.etag || null))) {
     throw new SettingsError(409, 'event_changed', 'This meeting has changed in Google Calendar. Refresh it and review the new details.');
+  }
+  if (settings.sharedCalendars?.length) {
+    const copies = await calendarEvents(live, settings, {
+      timeMin: new Date(start.getTime() - 1000).toISOString(),
+      timeMax: new Date(start.getTime() + 1000).toISOString(),
+    });
+    const merged = copies.find(e => eventKey(e) === args.eventKey);
+    if (merged?.sharedZoom) event = { ...event, sharedZoom: merged.sharedZoom };
   }
   const existing = settings.bookings[id];
   const leadMinutes = args.leadMinutes ?? existing?.leadMinutes ?? settings.lead_minutes;
@@ -418,12 +505,12 @@ async function calendarRoomConflict(userId, meetingUrl, joinAt) {
   const tokens = json?.tokens;
   if (!tokens) return false;
   const at = Date.parse(joinAt);
-  const events = await calendar().getEvents({ ...tokens, _onRefresh: t => persistTokens(userId, t, tokens) }, {
+  const settings = normalizeSettings(json.auto_join);
+  const events = await calendarEvents({ ...tokens, _onRefresh: t => persistTokens(userId, t, tokens) }, settings, {
     timeMin: new Date(at - 16 * 60_000).toISOString(),
     timeMax: new Date(at + 16 * 60_000).toISOString(),
     maxResults: 250,
   });
-  const settings = normalizeSettings(json.auto_join);
   return events.some(event => chosenMeeting(event) && matchesInvite(event, meetingUrl, joinAt, settings));
 }
 
@@ -539,7 +626,7 @@ async function runForUser(row, now = new Date()) {
       isDeepStrictEqual(normalizeSettings(current.auto_join, now), settings));
   };
   const live = { ...tokens, _onRefresh: (t) => persistTokens(userId, t, tokens) };
-  const events = await calendar().getEvents(live, {
+  const events = await calendarEvents(live, settings, {
     timeMin: new Date(now.getTime() - MISSED_WINDOW_MS).toISOString(),
     timeMax: new Date(now.getTime() + LOOKAHEAD_MS).toISOString(),
     maxResults: 250,
@@ -599,14 +686,22 @@ async function runForUser(row, now = new Date()) {
   // Keep an imminent bot at its booked time. Recall may already be dispatching it.
   const canSchedule = (at) => at.getTime() > now.getTime() + RECALL_SCHEDULE_NOTICE_MS;
   const byKey = new Map(events.map((e) => [eventKey(e), e]));
+  for (const event of events) {
+    for (const key of event.copyKeys || []) byKey.set(key, event);
+  }
   for (const s of existing || []) {
     if (!s.calendar_event_key) continue;
     const id = eventIdOf(s.calendar_event_key);
+    const canonical = byKey.get(s.calendar_event_key);
+    const target = canonical && wanted.get(eventKey(canonical));
+    // A primary copy can arrive after a shared bot was reserved. Reuse that bot,
+    // even if dispatch has started or the provider declines a change of key.
+    if (target) have.add(target.key);
     const explicit = Object.hasOwn(settings.bookings, id) ? settings.bookings[id] : null;
     // The meeting was cancelled, deleted or declined: pull the bot even if it is already
     // on its way or waiting in the lobby (never once it is in the call).
     // A deleted event drops out of the listing (no showDeleted); one that moved keeps its id.
-    const deleted = s.status === 'joining' && events.length > 0 && !events.some((e) => e.id === id);
+    const deleted = !canonical && s.status === 'joining' && events.length > 0 && !events.some((e) => e.id === id);
     const dropped = deleted ? 'calendar_event_cancelled' : droppedReason(byKey.get(s.calendar_event_key), removed.has(id));
     if (dropped && ['pending', 'launching', 'joining'].includes(s.status)) {
       try {
@@ -626,9 +721,9 @@ async function runForUser(row, now = new Date()) {
     if (oldTime <= now && !cancel) continue;
     const byId = plannedById.get(id);
     const selectedRoom = byId && roomChoice(byId.event, settings);
-    const planned = wanted.get(s.calendar_event_key) || (explicit || selectedRoom ? byId : null);
+    const planned = target || (explicit || selectedRoom ? byId : null);
     const moved = planned && (planned.key !== s.calendar_event_key || (s.meeting_url && planned.link.url !== s.meeting_url));
-    if (moved && selectedRoom && (!canSchedule(oldTime) || !canSchedule(planned.joinAt))) {
+    if (moved && (selectedRoom || planned.event.sharedZoom) && (!canSchedule(oldTime) || !canSchedule(planned.joinAt))) {
       have.add(planned.key);
       continue;
     }
@@ -709,7 +804,7 @@ async function runForUser(row, now = new Date()) {
   }
   if (settings.enabled) {
     const recurringEvents = events.filter((e) => !Object.hasOwn(settings.bookings, e.id));
-    await recordHealth(userId, missedEvents(recurringEvents, existing || [], settings.scope, now, settings.overrides), now, me)
+    await recordHealth(userId, missedEvents(recurringEvents, existing || [], settings.scope, now, settings.overrides, settings), now, me)
       .catch((err) => log.warn('[AutoJoin] could not save the run', { userId, error: err.message }));
   }
   return out;
@@ -719,7 +814,7 @@ async function runForUser(row, now = new Date()) {
  * Qualifying events that started 3 to 60 minutes ago with no bot, or whose bot failed.
  * Pure: `sessions` are this user's auto-join bot_sessions rows.
  */
-function missedEvents(events, sessions, scope, now = new Date(), overrides = {}) {
+function missedEvents(events, sessions, scope, now = new Date(), overrides = {}, settings = {}) {
   const byKey = new Map(sessions.map((s) => [s.calendar_event_key, s]));
   const out = [];
   for (const event of events || []) {
@@ -727,11 +822,11 @@ function missedEvents(events, sessions, scope, now = new Date(), overrides = {})
     if (!start) continue;
     const ago = now.getTime() - start.getTime();
     if (ago < MISSED_AFTER_MS || ago > MISSED_WINDOW_MS) continue;
-    if (standaloneBot(event, sessions)) continue;
+    if (standaloneBot(event, sessions, settings)) continue;
     // Would auto-join have taken it, judged at its own start time?
     if (!decide(event, { scope, now: start, overrides }).join) continue;
     const key = eventKey(event);
-    const session = byKey.get(key);
+    const session = byKey.get(key) || event.copyKeys?.map(k => byKey.get(k)).find(Boolean);
     if (session && !FAILED_STATUSES.includes(session.status)) continue;
     out.push({ key, title: event.summary || 'Untitled event', start: start.toISOString(), reason: session ? 'failed' : 'no_bot', sessionId: session?.id || null });
   }
@@ -827,7 +922,7 @@ async function withdrawScheduled(userId, now = new Date(), { keepBookings = fals
  */
 async function preview(userId, tokens, settings, now = new Date()) {
   const s = normalizeSettings(settings, now);
-  const events = await calendar().getEvents(tokens, {
+  const events = await calendarEvents(tokens, s, {
     timeMin: new Date(now.getTime() - GRACE_MS).toISOString(),
     timeMax: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
     maxResults: 25,
@@ -874,7 +969,7 @@ function dayOf(event) {
 async function upcoming(userId, tokens, settings, { days = 60, now = new Date() } = {}) {
   const s = normalizeSettings(settings, now);
   const span = Math.min(Math.max(Number(days) || 60, 1), UPCOMING_MAX_DAYS);
-  const events = await calendar().getEvents(tokens, {
+  const events = await calendarEvents(tokens, s, {
     timeMin: new Date(now.getTime() - GRACE_MS).toISOString(),
     timeMax: new Date(now.getTime() + span * 24 * 60 * 60 * 1000).toISOString(),
     maxResults: 250,
@@ -898,7 +993,7 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
       const booking = Object.hasOwn(s.bookings, e.id) ? s.bookings[e.id] : null;
       const link = e.start?.dateTime ? chosenMeeting(e) : null;
       const scheduledAt = link ? targetArrival(e, { lead_minutes: booking?.leadMinutes ?? s.lead_minutes }) : null;
-      const session = key ? byKey.get(key) : null;
+      const session = key ? byKey.get(key) || e.copyKeys?.map(k => byKey.get(k)).find(Boolean) : null;
       const manual = key ? standaloneBot(e, scoped, s) : null;
       const room = botRoom(e, s);
       const organizer = e.organizer?.self ? 'you' : (e.organizer?.displayName || e.organizer?.email || null);
@@ -911,6 +1006,9 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         allDay,
         platform: manual?.platform || room?.platform || null,
         seriesRoom: seriesRoom(e, s),
+        sharedCalendar: e.sharedCalendar || null,
+        sharedZoom: Boolean(e.sharedZoom && s.enabled),
+        copyKeys: e.copyKeys || [],
         roomPending: Boolean(roomChoice(e, s) && session?.meeting_url && room && session.meeting_url !== room.url),
         bookedPlatform: session?.platform || null,
         standaloneMeetingId: manual?.meeting_id || null,
@@ -927,7 +1025,7 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         joinAt: manual?.join_at || session?.join_at || (booking?.decision === 'schedule' ? scheduledAt?.toISOString() || null : (d.join ? targetArrival(e, s).toISOString() : null)),
         htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : null,
         meetingLink: manual?.meeting_url || room?.url || null,
-        roomLinks: [...inviteRooms(e).keys()],
+        roomLinks: e.sharedCalendar ? [e.sharedZoom.url.split('?')[0]] : [...inviteRooms(e).keys()],
       };
     });
 }

@@ -4,7 +4,8 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 
 const getAutoJoin = vi.fn()
 const updateAutoJoin = vi.fn()
-vi.mock('../services/api', () => ({ calendarApi: { getAutoJoin: (...a) => getAutoJoin(...a), updateAutoJoin: (...a) => updateAutoJoin(...a), getAuthUrl: vi.fn() } }))
+const getCalendars = vi.fn(async () => ({ calendars: [] }))
+vi.mock('../services/api', () => ({ calendarApi: { getCalendars: () => getCalendars(), getAutoJoin: (...a) => getAutoJoin(...a), updateAutoJoin: (...a) => updateAutoJoin(...a), getAuthUrl: vi.fn() } }))
 vi.mock('../contexts/OrgContext', () => ({ useOrg: () => ({ org: { id: 'o1' }, myRole: 'owner' }) }))
 
 import CalendarAutoJoinSettings from '../components/settings/CalendarAutoJoinSettings'
@@ -23,6 +24,23 @@ const base = {
 
 describe('Bot auto-join settings', () => {
   beforeEach(() => { getAutoJoin.mockReset(); updateAutoJoin.mockReset() })
+
+  test('saves only explicitly selected readable shared calendars', async () => {
+    getAutoJoin.mockResolvedValue(base)
+    getCalendars.mockResolvedValueOnce({ calendars: [
+      { id: 'me', primary: true, accessRole: 'owner' },
+      { id: 'busy', accessRole: 'freeBusyReader' },
+      { id: 'team', summary: 'Team', accessRole: 'reader' },
+    ] })
+    updateAutoJoin.mockResolvedValue({})
+    render(<CalendarAutoJoinSettings />)
+    const team = await screen.findByRole('checkbox', { name: 'Team' })
+    expect(team.checked).toBe(false)
+    expect(screen.queryByRole('checkbox', { name: 'busy' })).toBeNull()
+    fireEvent.click(team)
+    fireEvent.click(screen.getByRole('button', { name: 'Save calendars' }))
+    expect(updateAutoJoin).toHaveBeenCalledWith(expect.objectContaining({ calendarIds: ['team'], enabled: false }))
+  })
 
   test('shows what the bot would join and why it skips the rest', async () => {
     getAutoJoin.mockResolvedValue(base)

@@ -183,6 +183,48 @@ describe('runForUser', () => {
     expect(mockLaunch).toHaveBeenCalledTimes(1);
   });
 
+  test('merges shared Zoom copies, retains primary skips and keeps distinct occurrences', async () => {
+    const zoom = 'https://us06web.zoom.us/j/123456789?pwd=guest';
+    const primary = event({ iCalUID: 'weekly' });
+    const shared = event({ id: 'copy', iCalUID: 'weekly', description: zoom });
+    const settings = { ...row.calendar_json.auto_join, scope: 'all', primaryEmail: 'me@acme.com',
+      sharedCalendars: [{ id: 'team', name: 'Team' }] };
+    const selected = { ...row, calendar_json: { ...row.calendar_json, auto_join: settings } };
+    mockTables.user_settings = [selected];
+    mockGetEvents.mockImplementation(async (_, { calendarId }) => calendarId === 'team' ? [
+      shared, event({ id: 'different', location: 'https://zoom.us/j/123456789' }),
+      event({ id: 'meet-only' }), { ...shared, id: 'later', start: { dateTime: inMin(180) } },
+    ] : [primary]);
+    const upcoming = await aj.upcoming('u1', {}, settings, { now });
+    expect(upcoming).toHaveLength(2);
+    expect(upcoming[0]).toMatchObject({ id: primary.id, platform: 'zoom', meetingLink: zoom });
+    expect(upcoming[1]).toMatchObject({ sharedCalendar: 'Team', platform: 'zoom' });
+    settings.overrides = { [aj.eventKey(primary)]: 'skip' };
+    await aj.runForUser(selected, now);
+    expect(mockLaunch).toHaveBeenCalledTimes(1);
+    expect(mockLaunch).toHaveBeenCalledWith(expect.objectContaining({ joinAt: inMin(180), meetingUrl: zoom }));
+  });
+
+  test('reuses the shared reservation when a primary copy arrives and protects it on read failure', async () => {
+    const shared = event({ id: 'copy', location: 'https://zoom.us/j/123456789' });
+    const settings = { ...row.calendar_json.auto_join, scope: 'all', sharedCalendars: [{ id: 'team', name: 'Team' }] };
+    const selected = { ...row, calendar_json: { ...row.calendar_json, auto_join: settings } };
+    mockTables.user_settings = [selected];
+    let primary = [];
+    mockGetEvents.mockImplementation(async (_, { calendarId }) => calendarId ? [shared] : primary);
+    const [original] = await aj.upcoming('u1', {}, settings, { now });
+    mockTables.bot_sessions = [{ id: 'reserved', org_id: 'o1', consent_acknowledged_by: 'u1',
+      calendar_event_key: original.key, recall_bot_id: 'r', status: 'launching',
+      join_at: inMin(30), meeting_url: shared.location }];
+    primary = [event({ location: shared.location })];
+    await aj.runForUser(selected, now);
+    expect(mockReschedule).toHaveBeenCalledTimes(1);
+    mockGetEvents.mockResolvedValueOnce(primary).mockRejectedValueOnce(new Error('unavailable'));
+    await expect(aj.runForUser(selected, now)).rejects.toThrow(/Team/);
+    expect(mockLaunch).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
+  });
+
   test('a series default survives expiry, uses the current passcode and respects occurrence choices', async () => {
     const address = 'https://us06web.zoom.us/j/123456789';
     const invite = event({ recurringEventId: 'weekly', description: address + '?pwd=new' });

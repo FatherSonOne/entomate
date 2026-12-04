@@ -242,7 +242,7 @@ router.get('/calendars', authenticate, requireCalendar, async (req, res) => {
     res.json({
       calendars: calendars.map(cal => ({
         id: cal.id,
-        summary: cal.summary,
+        summary: cal.summaryOverride || cal.summary,
         primary: cal.primary || false,
         backgroundColor: cal.backgroundColor,
         accessRole: cal.accessRole
@@ -590,7 +590,7 @@ router.get('/auto-join', authenticate, async (req, res) => {
       try {
         upcoming = await autoJoin.preview(req.user.id, tokens, settings);
       } catch (err) {
-        previewError = 'Could not read your calendar. Try connecting it again.';
+        previewError = err.code === 'shared_calendar_unavailable' ? err.message : 'Could not read your calendar. Try connecting it again.';
         log.warn('Auto-join preview failed:', err.message);
       }
     }
@@ -729,7 +729,7 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
       base.events = await autoJoin.upcoming(req.user.id, tokens, settings, { days: req.query.days });
     } catch (err) {
       log.warn('Upcoming meetings failed:', err.message);
-      base.error = 'Could not read your calendar. Try connecting it again.';
+      base.error = err.code === 'shared_calendar_unavailable' ? err.message : 'Could not read your calendar. Try connecting it again.';
     }
     res.set('Cache-Control', 'no-store');
     res.json(base);
@@ -805,8 +805,10 @@ router.put('/auto-join/override', authenticate, validate(schemas.autoJoinOverrid
     const nextJson = await updateCalendarSettings(req.user.id, (json) => {
       if (!json.tokens) return null;
       const overrides = { ...autoJoin.normalizeSettings(json.auto_join).overrides };
-      if (decision) overrides[eventKey] = decision;
-      else delete overrides[eventKey];
+      for (const key of [eventKey, ...(req.body.copyKeys || [])]) {
+        if (decision) overrides[key] = decision;
+        else delete overrides[key];
+      }
       return { ...json, auto_join: { ...json.auto_join, overrides: autoJoin.normalizeOverrides(overrides) } };
     });
     if (!nextJson) {
