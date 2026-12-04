@@ -14,7 +14,27 @@ import { botsApi } from '../../services/api'
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
 const day = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
 
-export default function BotReceipt({ sessionId, onClose }) {
+export function ArchiveAction({ run, onChanged }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!['completed', 'failed', 'timeout', 'stopped'].includes(run?.status)) return null
+  const change = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await botsApi.setArchived(run.sessionId, !run.archivedAt)
+      onChanged(run)
+    } catch {
+      setError('Could not update the archive. Try again.')
+    } finally { setBusy(false) }
+  }
+  return <span>
+    <Key size="sm" disabled={busy} onClick={change}>{busy ? 'Saving…' : run.archivedAt ? 'Restore run' : 'Archive run'}</Key>
+    {error && <span role="alert">{error}</span>}
+  </span>
+}
+
+export default function BotReceipt({ sessionId, onClose, run, onChanged }) {
   const [receipt, setReceipt] = useState(null)
   const [error, setError] = useState(null)
   const [copied, setCopied] = useState(false)
@@ -43,9 +63,12 @@ export default function BotReceipt({ sessionId, onClose }) {
       open={Boolean(sessionId)}
       onClose={onClose}
       label="Bot receipt"
-      footer={receipt && (
+      footer={<>
+        {receipt && (
         <Key onClick={copy}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{copied ? 'Copied' : 'Copy receipt'}</Key>
-      )}
+        )}
+        {run && <ArchiveAction key={run.sessionId} run={run} onChanged={onChanged} />}
+      </>}
     >
       {error && <p className="bs-bot-note bs-bot-err" role="alert">{error}</p>}
       {!receipt && !error && <SkeletonRows label="Loading the receipt" count={5} />}

@@ -1168,10 +1168,15 @@ export const botsApi = {
 
   // The workspace's last bot runs with phase + debrief (services/botView.js).
   // Polled, so never served from the GET cache.
-  recent: (workspaceId, limit) => {
+  recent: (workspaceId, limit, hideArchived = false) => {
     cache.invalidate('/admin/bots/recent')
-    return api.get('/admin/bots/recent', { params: { workspaceId, limit } })
+    return api.get('/admin/bots/recent', { params: { workspaceId, limit, hideArchived } })
   },
+  archive: (workspaceId, page, all) => {
+    cache.invalidate('/admin/bots/archive')
+    return api.get('/admin/bots/archive', { params: { workspaceId, page, all } })
+  },
+  setArchived: (id, archived) => api.put(`/admin/bots/${id}/archive`, { archived }),
 
   // Live captions since `after` (a line seq): { lines, seq, paused, optOutsHidden }.
   captions: (sessionId, after) => {

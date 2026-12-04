@@ -23,6 +23,7 @@ const Search = React.lazy(() => import('./pages/Search'))
 const Settings = React.lazy(() => import('./pages/Settings'))
 const Bot = React.lazy(() => import('./pages/Bot'))
 const ScheduledBots = React.lazy(() => import('./pages/ScheduledBots'))
+const BotArchive = React.lazy(() => import('./pages/BotArchive'))
 const WorkflowBuilder = React.lazy(() => import('./pages/WorkflowBuilder'))
 const UsersGuide = React.lazy(() => import('./components/UsersGuide/UsersGuide'))
 const EntoAiHistoryPage = React.lazy(() => import('./components/EntoAssistant/history/EntoAiHistoryPage'))
@@ -110,6 +111,7 @@ export default function App() {
           <Route path="settings" element={<Settings />} />
           <Route path="bot" element={<Bot />} />
           <Route path="bot/schedule" element={<ScheduledBots />} />
+          <Route path="bot/archive" element={<BotArchive />} />
           <Route path="bot-launcher" element={<Navigate to="/bot" replace />} />
           <Route path="guide" element={<UsersGuide />} />
           {/* Ask Entomate: every saved conversation, the rail's "View all" (EAI-02c slice 4). */}

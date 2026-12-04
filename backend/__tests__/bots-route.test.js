@@ -70,6 +70,25 @@ jest.mock('../services/botOrchestrator', () => ({
 const express = require('express');
 const request = require('supertest');
 
+test('archive and restore only change the workspace run timestamp and require terminal status', async () => {
+  const db = require('../config/supabase').supabaseAdmin;
+  const app = makeApp();
+  const q = {};
+  for (const method of ['update', 'eq', 'in', 'select']) q[method] = jest.fn(() => q);
+  q.maybeSingle = jest.fn().mockResolvedValueOnce({ data: null }).mockResolvedValue({ data: { id: 'run' } });
+  const change = archived => request(app).put('/api/admin/bots/run/archive').send({ archived });
+  expect((await change('true')).status).toBe(400);
+  db.from.mockReturnValueOnce(q).mockReturnValueOnce(q).mockReturnValueOnce(q);
+  expect((await change(true)).status).toBe(409);
+  expect((await change(true)).status).toBe(200);
+  expect(q.eq).toHaveBeenCalledWith('org_id', 'test-workspace-id');
+  expect(q.eq).toHaveBeenCalledWith('id', 'run');
+  expect(q.in).toHaveBeenCalledWith('status', ['completed', 'stopped', 'failed', 'timeout']);
+  expect(q.update).toHaveBeenLastCalledWith({ archived_at: expect.any(String) });
+  expect((await change(false)).status).toBe(200);
+  expect(q.update).toHaveBeenLastCalledWith({ archived_at: null });
+});
+
 test('edits only an owned manual reservation and rejects duplicate destinations', async () => {
   const app = makeApp();
   const bots = require('../services/botOrchestrator');

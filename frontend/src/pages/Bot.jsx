@@ -11,7 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { SkeletonRows } from '../components/PageSkeleton'
-import BotReceipt from '../components/bot/BotReceipt'
+import BotReceipt, { ArchiveAction } from '../components/bot/BotReceipt'
 import { Link, useNavigate } from 'react-router-dom'
 import { useOrgSafe } from '../contexts/OrgContext'
 import { botsApi } from '../services/api'
@@ -51,7 +51,7 @@ export default function Bot() {
   const load = useCallback(async () => {
     if (!orgId || !canSend) return
     try {
-      const res = await botsApi.recent(orgId, 8)
+      const res = await botsApi.recent(orgId, 8, true)
       setSessions(Array.isArray(res?.sessions) ? res.sessions : [])
       setError(null)
     } catch {
@@ -104,11 +104,17 @@ export default function Bot() {
     <Key onClick={() => navigate('/settings', { state: { section: 'auto-join' } })}>Auto-join</Key>
   )
   const past = (sessions || []).filter((s) => s.sessionId !== live?.sessionId)
+  const archived = run => {
+    setReceiptFor(null)
+    setSessions(rows => rows?.filter(s => s.sessionId !== run.sessionId))
+    load()
+  }
 
   return (
     <div className="bs-bot">
       <TitleRule title="Bot" meta={meta} actions={actions} />
-      {canSend && <p><Link className="bs-key" to="/bot/schedule">Scheduled bots</Link></p>}
+      {canSend && <p><Link className="bs-key" to="/bot/schedule">Scheduled bots</Link>{' '}
+        <Link className="bs-key" to="/bot/archive">Run archive</Link></p>}
       {!canSend ? (
         <div className="bs-cell">
           <p className="bs-h3">Only owners and admins can send the bot.</p>
@@ -160,6 +166,7 @@ export default function Bot() {
                             {s.phase === 'failed' || s.phase === 'stopped' ? 'What happened? See the receipt' : 'Receipt'}
                           </button>
                         )}
+                        <ArchiveAction run={s} onChanged={archived} />
                       </span>
                     </li>
                   )
@@ -169,7 +176,8 @@ export default function Bot() {
           </Cell>
         </Grid>
       )}
-      <BotReceipt sessionId={receiptFor} onClose={() => setReceiptFor(null)} />
+      <BotReceipt sessionId={receiptFor} onClose={() => setReceiptFor(null)}
+        run={past.find(s => s.sessionId === receiptFor)} onChanged={archived} />
     </div>
   )
 }

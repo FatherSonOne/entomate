@@ -92,17 +92,63 @@ async function viewsFor(sessions) {
 router.get('/recent', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async (req, res) => {
   try {
     const limit = Math.min(Math.max(Number(req.query.limit) || 8, 1), 25);
-    const { data, error } = await supabaseAdmin
+    let query = supabaseAdmin
       .from('bot_sessions')
       .select('*')
-      .eq('org_id', req.orgId)
-      .order('created_at', { ascending: false })
-      .limit(limit);
+      .eq('org_id', req.orgId);
+    if (req.query.hideArchived === 'true') query = query.is('archived_at', null);
+    const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
     if (error) throw error;
     res.json({ sessions: await viewsFor(data || []) });
   } catch (err) {
     log.error('Bot recent list failed', { error: err.message });
     res.status(500).json({ error: 'Bot list failed', message: err.message });
+  }
+});
+
+const FINISHED = ['completed', 'stopped', 'failed', 'timeout'];
+
+router.get('/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async (req, res) => {
+  const page = Number(req.query.page ?? 0);
+  if (!Number.isSafeInteger(page * 25) || !Number.isInteger(page) || page < 0) return res.sendStatus(400);
+  try {
+    let query = supabaseAdmin.from('bot_sessions')
+      .select('id, meeting_id, title, platform, status, created_at, started_at, ended_at, archived_at')
+      .eq('org_id', req.orgId).in('status', FINISHED);
+    if (req.query.all !== 'true') query = query.not('archived_at', 'is', null);
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false })
+      .range(page * 25, page * 25 + 25);
+    if (error) throw error;
+    const rows = data.slice(0, 25);
+    const ids = rows.map(s => s.meeting_id).filter(Boolean);
+    const meetings = ids.length ? await supabaseAdmin.from('meetings').select('id, title')
+      .eq('org_id', req.orgId).in('id', ids) : { data: [] };
+    if (meetings.error) throw meetings.error;
+    const titles = new Map(meetings.data.map(m => [m.id, m.title]));
+    res.set('Cache-Control', 'no-store');
+    res.json({ more: data.length > 25, sessions: rows.map(s => ({
+      sessionId: s.id, meetingId: titles.has(s.meeting_id) ? s.meeting_id : null,
+      title: titles.get(s.meeting_id) || s.title, platform: s.platform, status: s.status,
+      createdAt: s.created_at, startedAt: s.started_at, endedAt: s.ended_at, archivedAt: s.archived_at,
+    })) });
+  } catch {
+    res.status(503).json({ message: 'Could not read the run archive.' });
+  }
+});
+
+router.put('/:sessionId/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromSession), async (req, res) => {
+  const archived = req.body?.archived;
+  if (typeof archived !== 'boolean') return res.sendStatus(400);
+  try {
+    const { data, error } = await supabaseAdmin.from('bot_sessions')
+      .update({ archived_at: archived ? new Date().toISOString() : null })
+      .eq('org_id', req.orgId).eq('id', req.params.sessionId).in('status', FINISHED)
+      .select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(409).json({ message: 'Only finished bot runs can be archived or restored.' });
+    res.json({ archived });
+  } catch {
+    res.status(503).json({ message: 'Could not update the run archive.' });
   }
 });
 
