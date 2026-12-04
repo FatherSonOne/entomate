@@ -14,10 +14,12 @@ import { botsApi } from '../../services/api'
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
 const day = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
 
-export function ArchiveAction({ run, onChanged }) {
+export const finishedRun = run => ['completed', 'failed', 'timeout', 'stopped'].includes(run?.status)
+
+export function ArchiveAction({ run, onChanged, disabled = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  if (!['completed', 'failed', 'timeout', 'stopped'].includes(run?.status)) return null
+  if (!finishedRun(run)) return null
   const change = async () => {
     setBusy(true)
     setError('')
@@ -29,7 +31,7 @@ export function ArchiveAction({ run, onChanged }) {
     } finally { setBusy(false) }
   }
   return <span>
-    <Key size="sm" disabled={busy} onClick={change}>{busy ? 'Saving…' : run.archivedAt ? 'Restore run' : 'Archive run'}</Key>
+    <Key size="sm" disabled={busy || disabled} onClick={change}>{busy ? 'Saving…' : run.archivedAt ? 'Restore run' : 'Archive run'}</Key>
     {error && <span role="alert">{error}</span>}
   </span>
 }

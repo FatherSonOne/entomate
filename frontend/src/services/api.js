@@ -1177,6 +1177,7 @@ export const botsApi = {
     return api.get('/admin/bots/archive', { params: { workspaceId, page, all } })
   },
   setArchived: (id, archived) => api.put(`/admin/bots/${id}/archive`, { archived }),
+  archiveMany: (workspaceId, sessionIds) => api.put('/admin/bots/archive', { workspaceId, sessionIds }),
 
   // Live captions since `after` (a line seq): { lines, seq, paused, optOutsHidden }.
   captions: (sessionId, after) => {

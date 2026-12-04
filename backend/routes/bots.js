@@ -108,6 +108,23 @@ router.get('/recent', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery),
 
 const FINISHED = ['completed', 'stopped', 'failed', 'timeout'];
 
+router.put('/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody), async (req, res) => {
+  const ids = req.body?.sessionIds;
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 25 ||
+      ids.some(id => typeof id !== 'string' || !uuid.test(id))) return res.sendStatus(400);
+  try {
+    const { data, error } = await supabaseAdmin.from('bot_sessions')
+      .update({ archived_at: new Date().toISOString() })
+      .eq('org_id', req.orgId).in('id', [...new Set(ids)]).in('status', FINISHED)
+      .is('archived_at', null).select('id');
+    if (error) throw error;
+    res.json({ archivedIds: data.map(row => row.id) });
+  } catch {
+    res.status(503).json({ message: 'Could not update the run archive.' });
+  }
+});
+
 router.get('/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async (req, res) => {
   const page = Number(req.query.page ?? 0);
   if (!Number.isSafeInteger(page * 25) || !Number.isInteger(page) || page < 0) return res.sendStatus(400);

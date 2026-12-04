@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { SkeletonRows } from '../components/PageSkeleton'
 import BotReceipt, { ArchiveAction } from '../components/bot/BotReceipt'
+import useArchiveSelection from '../components/bot/useArchiveSelection'
 import { Link, useNavigate } from 'react-router-dom'
 import { useOrgSafe } from '../contexts/OrgContext'
 import { botsApi } from '../services/api'
@@ -104,11 +105,13 @@ export default function Bot() {
     <Key onClick={() => navigate('/settings', { state: { section: 'auto-join' } })}>Auto-join</Key>
   )
   const past = (sessions || []).filter((s) => s.sessionId !== live?.sessionId)
-  const archived = run => {
+  const hideArchived = ids => {
     setReceiptFor(null)
-    setSessions(rows => rows?.filter(s => s.sessionId !== run.sessionId))
+    setSessions(rows => rows?.filter(s => !ids.includes(s.sessionId)))
     load()
   }
+  const archived = run => hideArchived([run.sessionId])
+  const selection = useArchiveSelection(orgId, past, hideArchived)
 
   return (
     <div className="bs-bot">
@@ -144,6 +147,7 @@ export default function Bot() {
               </>
             ) : null}
             <Section title="Last runs" level={3} />
+            {selection.controls}
             {error && <p className="bs-bot-note bs-bot-err">{error}</p>}
             {sessions == null ? (
               <SkeletonRows label="Loading bot runs" shape="calendar" count={3} />
@@ -153,20 +157,23 @@ export default function Bot() {
               <ul className="bs-bot-runs">
                 {past.map((s) => {
                   const ps = phaseSignal(s.phase, Boolean(s.lobbySince))
+                  const outcome = s.status === 'timeout' ? 'Timed out' : s.status === 'stopped' ? 'Stopped'
+                    : s.status === 'completed' && s.phase === 'stopped' ? 'Completed · No minutes'
+                    : isDebriefDelayed(s) ? 'Minutes delayed' : ps.word
                   const open = s.phase === 'ready' || s.phase === 'processing' || isActive(s.phase)
                   return (
                     <li key={s.sessionId}>
-                      <span className="bs-bot-run-when">{when(s.endedAt || s.joinAt || s.startedAt)}</span>
+                      <span className="bs-bot-run-when">{selection.checkbox(s)}{when(s.endedAt || s.joinAt || s.startedAt)}</span>
                       <span className="bs-bot-run-main">
                         {open ? <Link to={`/meetings/${s.meetingId}`}>{runTitle(s)}</Link> : <span>{runTitle(s)}</span>}
-                        <Signal tone={ps.tone}>{isDebriefDelayed(s) ? 'Minutes delayed' : ps.word}</Signal>
+                        <Signal tone={ps.tone}>{outcome}</Signal>
                         {s.phase === 'failed' && s.failure && <span className="bs-bot-run-why">{s.failure}</span>}
                         {s.phase !== 'scheduled' && (
                           <button type="button" className="bs-bot-run-receipt" onClick={() => setReceiptFor(s.sessionId)}>
                             {s.phase === 'failed' || s.phase === 'stopped' ? 'What happened? See the receipt' : 'Receipt'}
                           </button>
                         )}
-                        <ArchiveAction run={s} onChanged={archived} />
+                        <ArchiveAction run={s} onChanged={archived} disabled={selection.busy} />
                       </span>
                     </li>
                   )

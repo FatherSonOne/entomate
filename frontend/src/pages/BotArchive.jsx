@@ -5,6 +5,7 @@ import { botsApi } from '../services/api'
 import { PLATFORM_LABEL, runTitle } from '../services/botView'
 import { Key, Signal, Switch, TitleRule } from '../components/bench'
 import BotReceipt, { ArchiveAction } from '../components/bot/BotReceipt'
+import useArchiveSelection from '../components/bot/useArchiveSelection'
 
 const status = { completed: 'Completed', failed: 'Failed', timeout: 'Timed out', stopped: 'Stopped' }
 const stamp = iso => new Date(iso).toLocaleString(undefined, {
@@ -25,6 +26,7 @@ function History({ orgId }) {
   const [run, open] = useState(null)
   const [error, setError] = useState(false)
   const refresh = () => { open(null); reload(n => n + 1) }
+  const selection = useArchiveSelection(orgId, filter === 'all' ? result?.sessions || [] : [], refresh)
   useEffect(() => {
     let active = true
     setResult(null)
@@ -41,18 +43,19 @@ function History({ orgId }) {
     <p className="bs-bot-note">Workspace runs, newest request first. Archiving hides a run from Last runs for everyone. Restoring makes it eligible to appear there again.</p>
     <Switch label="Show runs" value={filter} onChange={v => { setPage(0); setFilter(v) }}
       options={[{ value: 'archived', label: 'Archived' }, { value: 'all', label: 'All finished runs' }]} />
+    {filter === 'all' && selection.controls}
     {error ? <p role="alert">Could not load runs. <Key size="sm" onClick={refresh}>Retry</Key></p>
       : !result ? <p role="status">Loading runs…</p>
       : !result.sessions.length ? <p>{filter === 'all' ? 'No finished runs yet.' : 'No archived runs yet. Choose Archive run in Last runs or All finished runs.'}</p>
       : result.sessions.map(s => {
         const at = s.startedAt || s.endedAt || s.createdAt
         return <article className="bs-archive-row" key={s.sessionId}>
-          <div><strong>{s.meetingId ? <Link to={'/meetings/' + s.meetingId}>{runTitle(s)}</Link> : runTitle(s)}</strong>
+          <div>{selection.checkbox(s)}<strong>{s.meetingId ? <Link to={'/meetings/' + s.meetingId}>{runTitle(s)}</Link> : runTitle(s)}</strong>
             <small>{PLATFORM_LABEL[s.platform]} · {s.startedAt ? 'Started' : s.endedAt ? 'Ended' : 'Requested'} <time dateTime={at}>{stamp(at)}</time></small>
             {s.archivedAt && <small>Archived <time dateTime={s.archivedAt}>{stamp(s.archivedAt)}</time></small>}
           </div>
           <Signal tone={s.status === 'completed' ? 'mint' : s.status === 'stopped' ? 'off' : 'brand'}>{status[s.status]}</Signal>
-          <div><Key size="sm" onClick={() => open(s)}>Receipt</Key>{' '}<ArchiveAction run={s} onChanged={refresh} /></div>
+          <div><Key size="sm" onClick={() => open(s)}>Receipt</Key>{' '}<ArchiveAction run={s} onChanged={refresh} disabled={selection.busy} /></div>
         </article>
       })}
     {result && (page > 0 || result.more) && <p>

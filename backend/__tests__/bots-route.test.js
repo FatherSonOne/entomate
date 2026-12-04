@@ -70,6 +70,25 @@ jest.mock('../services/botOrchestrator', () => ({
 const express = require('express');
 const request = require('supertest');
 
+test('bulk archive is scoped to selected, unarchived, finished workspace runs', async () => {
+  const db = require('../config/supabase').supabaseAdmin;
+  const app = makeApp();
+  const q = {};
+  for (const method of ['update', 'eq', 'in', 'is']) q[method] = jest.fn(() => q);
+  const id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const other = 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee';
+  q.select = jest.fn().mockResolvedValue({ data: [{ id }] });
+  const send = sessionIds => request(app).put('/api/admin/bots/archive').send({ sessionIds, workspaceId: 'org' });
+  for (const invalid of [[], ['invalid'], Array(26).fill(id)]) expect((await send(invalid)).status).toBe(400);
+  db.from.mockReturnValueOnce(q);
+  expect((await send([id, other, id])).body.archivedIds).toEqual([id]);
+  expect(q.eq).toHaveBeenCalledWith('org_id', 'org');
+  expect(q.in).toHaveBeenCalledWith('id', [id, other]);
+  expect(q.in).toHaveBeenCalledWith('status', ['completed', 'stopped', 'failed', 'timeout']);
+  expect(q.is).toHaveBeenCalledWith('archived_at', null);
+  expect(q.update).toHaveBeenCalledTimes(1);
+});
+
 test('archive and restore only change the workspace run timestamp and require terminal status', async () => {
   const db = require('../config/supabase').supabaseAdmin;
   const app = makeApp();
