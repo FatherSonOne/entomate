@@ -12,6 +12,7 @@ function useNow(active) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!active) return undefined
+    setNow(Date.now())
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [active])
@@ -19,6 +20,14 @@ function useNow(active) {
 }
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+function countdown(ms) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  const days = Math.floor(seconds / 86400)
+  if (!days) return formatElapsed(seconds * 1000)
+  const hours = String(Math.floor(seconds / 3600) % 24).padStart(2, '0')
+  return `${days}d ${hours}:${formatElapsed((seconds % 3600) * 1000)}`
+}
 
 /**
  * REC + timer and live captions while live; "Joining" or "Joins at 15:00"
@@ -28,7 +37,11 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digi
 export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null, captions = null, paused = false, compact = false, footer = null }) {
   const live = view.phase === 'live'
   const inLobby = view.phase === 'joining' && Boolean(view.lobbySince)
-  const now = useNow(live)
+  const joinAt = Date.parse(view.joinAt)
+  // The server can report "joining" in the minute before the scheduled arrival.
+  const timed = Number.isFinite(joinAt) && !inLobby && (view.phase === 'scheduled' || view.phase === 'joining')
+  const now = useNow(live || timed)
+  const countingDown = timed && (view.phase === 'scheduled' || joinAt > now)
   // Paused by you, or in the call without recording (e.g. a Zoom host has not allowed it):
   // never REC unless Recall says it is recording.
   const byYou = Boolean(captions?.pausedByYou)
@@ -41,7 +54,9 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
       : inLobby
         ? <><Led tone="brand" /> Waiting to be admitted</>
         : <><Led tone="ai" /> Joining</>
-  const elapsed = live ? elapsedMs(view, now) : 0
+  const timer = countingDown ? countdown(joinAt - now) : formatElapsed(live ? elapsedMs(view, now) : 0)
+  const timerLabel = countingDown ? `Time until scheduled join: ${timer}`
+    : live ? `In the call for ${timer}` : 'Not recording yet'
   const quiet = live && captions
     ? quietWarning({ startedAt: view.startedAt, lastLineAt: captions.lastLineAt ?? null, watchingSince: captions.watchingSince ?? null, captionsOn: captions.captionsOn ?? view.captionsOn ?? null, paused }, now)
     : null
@@ -51,8 +66,9 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
         <span className={`bs-lbl bs-bot-disp-state${live && !paused ? ' is-rec' : paused ? ' is-ai' : ''}`}>{head}{!compact && <> · {runTitle(view)}</>}</span>
         <span className="bs-lbl">{compact ? runTitle(view) : PLATFORM_LABEL[view.platform]}</span>
       </div>
-      <div className={`bs-bot-clock${live && !paused ? '' : ' is-idle'}`} role="timer" aria-label={live ? `In the call for ${formatElapsed(elapsed)}` : 'Not recording yet'}>
-        {formatElapsed(elapsed)}
+      {countingDown && <div className="bs-lbl bs-bot-countdown-label">Time until scheduled join</div>}
+      <div className={`bs-bot-clock${countingDown ? ' is-countdown' : live && !paused ? '' : ' is-idle'}`} role="timer" aria-label={timerLabel}>
+        {countingDown ? <span>{timer}</span> : timer}
       </div>
       {inLobby && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">

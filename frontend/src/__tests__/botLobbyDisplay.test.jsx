@@ -1,6 +1,6 @@
 import React from 'react'
-import { describe, expect, test } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, expect, test, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
 import { BotLiveDisplay } from '../components/bot/BotDisplays'
 
 const view = {
@@ -8,6 +8,29 @@ const view = {
   phase: 'joining', joinAt: null, startedAt: null, endedAt: null, launchedBy: null, autoJoin: false,
   failure: null, meetingReady: false, marks: [], debrief: null,
 }
+
+test('counts down to the current reservation through joining, then shows elapsed call time', () => {
+  vi.useFakeTimers()
+  try {
+    const at = ms => new Date(Date.now() + ms).toISOString()
+    const display = props => <BotLiveDisplay view={{ ...view, ...props }} />
+    const { rerender } = render(display({ phase: 'scheduled', joinAt: at(86401000) }))
+    const timer = () => screen.getByRole('timer').textContent
+    expect(timer()).toBe('1d 00:00:01')
+    const joinAt = at(1500)
+    rerender(display({ phase: 'joining', joinAt }))
+    expect(timer()).toBe('00:02')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(timer()).toBe('00:01')
+    act(() => vi.advanceTimersByTime(2000))
+    expect(timer()).toBe('00:00')
+    rerender(display({ phase: 'live', joinAt, startedAt: at(0) }))
+    act(() => vi.advanceTimersByTime(3000))
+    expect(timer()).toBe('00:03')
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 describe('BotLiveDisplay lobby state', () => {
   test('a bot in the lobby says so and names who to admit', () => {

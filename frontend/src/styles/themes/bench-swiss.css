@@ -2746,6 +2746,9 @@ a.bs-proj-pt:focus-visible { outline: 2px solid var(--bs-brand); outline-offset:
 @media (prefers-reduced-motion: reduce) { .bs-bot-rec { animation: none; } }
 .bs-bot-clock { margin-top: 14px; font: 500 72px/1 var(--bs-mono); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--bs-d-live); }
 .bs-bot-clock.is-idle { color: var(--bs-d-mut); }
+.bs-bot-countdown-label { margin-top: 16px; color: var(--bs-d-mut); }
+.bs-bot-clock.is-countdown { container-type: inline-size; width: 100%; margin-top: 6px; color: var(--bs-d-ink); }
+.bs-bot-clock.is-countdown span { display: block; font-size: min(1em, 20cqi); }
 .bs-bot-disp-note { margin: 14px 0 0; font-size: 13px; line-height: 1.55; color: var(--bs-d-ink); max-width: 60ch; }
 .bs-bot-keys { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--bs-d-rule); }
 .bs-bot-stop { color: var(--bs-d-brand); }
