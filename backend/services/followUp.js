@@ -5,7 +5,7 @@
  * When a meeting's minutes land, Entomate drafts one email to the people who
  * were in it: an opening line, what was decided, who is on what (open action
  * items with owner and due date) and the next meeting with the same people.
- * The draft is sent on its own 20 minutes after the meeting ends unless someone
+ * The draft is sent on its own 2 hours after the meeting ends unless someone
  * edits it (it then waits for Send now), stops it, or its owner has turned
  * auto-send off. Replies go to the owner (Reply-To); private notes are never
  * included.
@@ -23,7 +23,8 @@
 const mailer = require('./mailer');
 const log = require('../utils/log');
 
-const HOLD_MS = 20 * 60 * 1000; // after the meeting ends
+// 2 hours (was 20 min until 2026-12-04: a follow-up went out before Frankie could read it).
+const HOLD_MS = 2 * 60 * 60 * 1000; // after the meeting ends
 const MIN_REVIEW_MS = 15 * 60 * 1000; // always at least this long to stop it
 const FRESH_MS = 6 * 60 * 60 * 1000; // only meetings this recent are drafted by the job
 const MAX_RECIPIENTS = 20;
@@ -73,7 +74,7 @@ function meetingEnd(meeting) {
   return new Date(start.getTime() + mins * 60 * 1000);
 }
 
-/** 20 minutes after the meeting ends, and never sooner than 15 minutes from now. */
+/** 2 hours after the meeting ends, and never sooner than 15 minutes from now. */
 function sendAtFor(meeting, now = new Date()) {
   return new Date(Math.max(meetingEnd(meeting).getTime() + HOLD_MS, now.getTime() + MIN_REVIEW_MS));
 }

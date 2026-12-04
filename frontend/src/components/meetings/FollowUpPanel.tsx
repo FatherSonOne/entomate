@@ -16,7 +16,7 @@ import {
  * field (the notetaker gets names and words wrong) and holds the auto-send
  * while you type; Save keeps the edited words as what gets sent. Editing one
  * that already went out makes a corrected version, sent only on request; the
- * sent one is kept. It goes out on its own 20 minutes after the meeting unless
+ * sent one is kept. It goes out on its own 2 hours after the meeting unless
  * someone edits or stops it; the Sending block says when. Data: GET/PUT /api/meetings/:id/follow-up,
  * POST .../send, .../stop and .../discard, PUT /api/meetings/follow-up/auto-send.
  */
@@ -543,7 +543,7 @@ export function FollowUpOptions({ state }: { state: FollowUpState }): React.Reac
             onChange={state.setAutoSend}
           />
           <span className="bs-sub">
-            {data.autoSend ? 'On: new follow-ups go 20 minutes after the meeting.' : 'Off: every follow-up waits for Send now.'}
+            {data.autoSend ? 'On: new follow-ups go 2 hours after the meeting.' : 'Off: every follow-up waits for Send now.'}
           </span>
         </div>
       </div>

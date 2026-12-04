@@ -195,7 +195,7 @@ export function sendingView(data: FollowUpData, timeZone?: string): SendingView 
     case 'scheduled':
       return {
         tone: 'ai', word: 'Agent will send', time: clock(row.sendAt, timeZone),
-        sub: 'Sends on its own 20 minutes after the meeting ends, unless you edit it or stop it.',
+        sub: 'Sends on its own 2 hours after the meeting ends, unless you edit it or stop it.',
         canStop: true, tabWord: `Sends ${clock(row.sendAt, timeZone)}`,
       }
     case 'sending':

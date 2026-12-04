@@ -34,14 +34,14 @@ describe('cleanRecipients', () => {
 });
 
 describe('timing', () => {
-  it('sends 20 minutes after the meeting ends', () => {
+  it('sends 2 hours after the meeting ends', () => {
     const now = new Date('2026-11-23T14:46:00Z');
-    expect(fu.sendAtFor(meeting, now).toISOString()).toBe('2026-11-23T15:05:00.000Z');
+    expect(fu.sendAtFor(meeting, now).toISOString()).toBe('2026-11-23T16:45:00.000Z');
   });
 
   it('always leaves at least 15 minutes to review', () => {
-    const now = new Date('2026-11-23T16:00:00Z');
-    expect(fu.sendAtFor(meeting, now).toISOString()).toBe('2026-11-23T16:15:00.000Z');
+    const now = new Date('2026-11-23T17:00:00Z');
+    expect(fu.sendAtFor(meeting, now).toISOString()).toBe('2026-11-23T17:15:00.000Z');
   });
 
   it('falls back to start + duration when there is no end time', () => {

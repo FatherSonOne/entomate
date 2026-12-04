@@ -1473,7 +1473,7 @@ function formatRecapFallback(meeting, actionItems) {
 }
 
 // ── Follow-up email (Slate pick C "Letter", 2026-11-23) ──
-// One drafted email per meeting, sent on its own 20 minutes after the meeting
+// One drafted email per meeting, sent on its own 2 hours after the meeting
 // unless someone edits or stops it. See services/followUp.js.
 
 const followUp = require('../services/followUp');

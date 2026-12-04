@@ -329,7 +329,7 @@ One meeting: its minutes, transcript, notes and action items, with the recording
 1. Open the Follow-up tab. When the minutes are ready, Entomate drafts an email to the people who were there: an opening line, what was decided, who is on what, and the next meeting with the same people.
 2. People come from the calendar invite, the bot’s invitees and the owners of action items. Remove anyone with ×, or type an email to add one.
 3. Click the subject, the opening or the sign-off to change them. The amber line marks the opening Entomate wrote.
-4. Sending: the agent sends it 20 minutes after the meeting ends. Editing it holds it for you; press Stop to keep it from going out. Send now sends it at once.
+4. Sending: the agent sends it 2 hours after the meeting ends. Press Edit to fix any word, name or date first; editing holds it for you. A follow-up that already went out can be edited and sent again as a corrected version; press Stop to keep it from going out. Send now sends it at once.
 5. Replies go to you, and Send me a copy puts a copy in your inbox. Private notes are never included.
 6. To stop follow-ups going out on their own, turn off Send on their own in the Follow-up tab.
 
