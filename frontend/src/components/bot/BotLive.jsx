@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom'
 import { botsApi } from '../../services/api'
 import { Key, Led, useMediaQuery, PHONE_QUERY } from '../bench'
 import { BotLiveDisplay } from './BotDisplays'
-import LiveRoomTranscript from './LiveRoomTranscript'
+import BotRoomCaptions from './BotRoomCaptions'
 import { formatElapsed, runTitle } from '../../services/botView'
 
 const POLL_MS = 2000
@@ -251,7 +251,7 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
           </Key>
         </div>}
         {note && <p className="bs-bot-note" role="status">{note}</p>}
-        <LiveRoomTranscript captions={captions} phase={view.phase} paused={paused} />
+        <BotRoomCaptions view={view} captions={captions} paused={paused} />
       </> : <BotLiveDisplay
         view={view}
         canControl={canControl}

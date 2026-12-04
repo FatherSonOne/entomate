@@ -3,17 +3,17 @@ import { ArrowDown } from 'lucide-react'
 import { Key, Signal } from '../bench'
 import { formatElapsed, isActive } from '../../services/botView'
 
-const pageEnd = () => Math.max(0, document.scrollingElement.scrollHeight - window.innerHeight)
+const pageEnd = () => Math.max(0, (document.scrollingElement || document.documentElement).scrollHeight - window.innerHeight)
 
-export default function LiveRoomTranscript({ captions, phase, paused }) {
+export default function LiveRoomTranscript({ captions, phase, paused, saved = false }) {
   const feed = useRef(null)
   const browse = useRef(null)
-  const follow = useRef(true)
+  const follow = useRef(!saved)
   const previousY = useRef(0)
   const seekY = useRef(null)
-  const [following, setFollowing] = useState(true)
+  const [following, setFollowing] = useState(!saved)
   const [browseOpen, setBrowseOpen] = useState(null)
-  const [seen, setSeen] = useState(0)
+  const [seen, setSeen] = useState(saved ? captions.lines.length : 0)
   const [position, setPosition] = useState(null)
   const [target, setTarget] = useState(null)
   const lines = captions.lines
@@ -106,7 +106,8 @@ export default function LiveRoomTranscript({ captions, phase, paused }) {
   const open = browseOpen ?? !following
   const selectedTime = following ? last : target?.time ?? position ?? first
   const newCount = Math.max(0, lines.length - seen)
-  const captionStatus = captions.interrupted ? 'Caption connection interrupted'
+  const captionStatus = saved ? 'Saved transcript'
+    : captions.interrupted ? 'Caption connection interrupted'
     : paused && active ? 'Paused'
     : !active ? 'Call ended'
     : !lines.length ? 'Waiting for captions'
@@ -120,7 +121,7 @@ export default function LiveRoomTranscript({ captions, phase, paused }) {
 
   return <section aria-labelledby="live-captions-title">
     <div className="bs-room-caption-head">
-      <h2 id="live-captions-title" className="bs-h3">Captions</h2>
+      <h2 id="live-captions-title" className="bs-h3">{saved ? 'Transcript' : 'Captions'}</h2>
       <span className="bs-lbl">Meeting time</span>
     </div>
     {captions.missedLines && <p className="bs-bot-note">Some earlier captions are outside the live buffer or were missed during reconnection.</p>}
@@ -144,7 +145,7 @@ export default function LiveRoomTranscript({ captions, phase, paused }) {
           <Key ref={browse} size="sm" disabled={times.length < 2} aria-expanded={open} aria-controls="caption-time-controls"
             onClick={() => setBrowseOpen(!open)}>{open ? 'Hide scrubber' : 'Browse captions'}</Key>
           {!following && <Key size="sm" variant="primary" icon={<ArrowDown size={14} aria-hidden="true" />} onClick={jump}>
-            Jump to latest{newCount > 0 ? ` · ${newCount} new` : ''}
+            {active ? 'Jump to latest' : 'Jump to end'}{active && newCount > 0 ? ` · ${newCount} new` : ''}
           </Key>}
         </div>
       </div>

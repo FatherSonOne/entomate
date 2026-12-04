@@ -181,11 +181,12 @@ export default function Bot() {
                         {open ? <Link to={`/meetings/${s.meetingId}`}>{runTitle(s)}</Link> : <span>{runTitle(s)}</span>}
                         <Signal tone={ps.tone}>{outcome}</Signal>
                         {s.phase === 'failed' && s.failure && <span className="bs-bot-run-why">{s.failure}</span>}
-                        {s.phase !== 'scheduled' && (
+                        {s.phase !== 'scheduled' && <>
+                          <Link to={`/bot/live/${s.sessionId}`}>Open room</Link>
                           <button type="button" className="bs-bot-run-receipt" onClick={() => setReceiptFor(s.sessionId)}>
                             {s.phase === 'failed' || s.phase === 'stopped' ? 'What happened? See the receipt' : 'Receipt'}
                           </button>
-                        )}
+                        </>}
                         <ArchiveAction run={s} onChanged={archived} disabled={selection.busy} />
                       </span>
                     </li>

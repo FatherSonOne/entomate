@@ -57,7 +57,8 @@ function History({ orgId }) {
             {s.archivedAt && <small>Archived <time dateTime={s.archivedAt}>{stamp(s.archivedAt)}</time></small>}
           </div>
           <Signal tone={s.status === 'completed' ? 'mint' : s.status === 'stopped' ? 'off' : 'brand'}>{status[s.status]}</Signal>
-          <div><Key size="sm" onClick={() => open(s)}>Receipt</Key>{' '}<ArchiveAction run={s} onChanged={refresh} disabled={selection.busy} /></div>
+          <div><Link className="bs-key sm" to={`/bot/live/${s.sessionId}`}>Open room</Link>{' '}
+            <Key size="sm" onClick={() => open(s)}>Receipt</Key>{' '}<ArchiveAction run={s} onChanged={refresh} disabled={selection.busy} /></div>
         </article>
       })}
     {result && (page > 0 || result.more) && <p>

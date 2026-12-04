@@ -104,7 +104,7 @@
 }
 .bs-room-caption-lines time { color: var(--bs-muted); font-size: 12px; padding-top: 2px; }
 .bs-room-caption-lines strong { display: block; font-size: 13px; }
-.bs-room-caption-lines p { margin: 2px 0 0; font-size: 16px; line-height: 1.55; max-width: 70ch; overflow-wrap: anywhere; }
+.bs-room-caption-lines p { margin: 2px 0 0; font-size: 16px; line-height: 1.55; max-width: 70ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bs-room-clock { font-weight: 600; }
 
 .bs-room-caption-nav {
