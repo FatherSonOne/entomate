@@ -331,6 +331,7 @@ async function launchBotSession(p) {
     event: 'sent',
     receivedAt: new Date().toISOString(),
     by: calendarEventKey ? 'calendar' : 'manual',
+    ...(typeof botName === 'string' && botName ? { botName } : {}),
     ...(joinAt ? { joinAt } : {})
   }];
 

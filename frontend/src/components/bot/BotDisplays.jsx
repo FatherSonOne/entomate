@@ -122,7 +122,7 @@ function CaptionList({ captions, paused, byYou = true, compact }) {
               : 'Live captions start with the next bot you send.'}
         </p>
       ) : lines.map((l) => (
-        <p key={l.seq} className={`bs-bot-cap${l.hidden ? ' is-hidden' : ''}`}>
+        <p key={l.key || l.seq} className={`bs-bot-cap${l.hidden ? ' is-hidden' : ''}`}>
           <span className="bs-bot-cap-t">{l.atMs != null ? formatElapsed(l.atMs) : ''}</span>
           <span>{l.speaker && <b>{l.speaker}</b>} {l.text}</span>
         </p>

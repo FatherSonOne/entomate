@@ -22,6 +22,8 @@ const Insights = React.lazy(() => import('./pages/Insights'))
 const Search = React.lazy(() => import('./pages/Search'))
 const Settings = React.lazy(() => import('./pages/Settings'))
 const Bot = React.lazy(() => import('./pages/Bot'))
+const LiveBots = React.lazy(() => import('./pages/LiveBots'))
+const LiveBotRoom = React.lazy(() => import('./pages/LiveBotRoom'))
 const ScheduledBots = React.lazy(() => import('./pages/ScheduledBots'))
 const BotArchive = React.lazy(() => import('./pages/BotArchive'))
 const WorkflowBuilder = React.lazy(() => import('./pages/WorkflowBuilder'))
@@ -109,7 +111,9 @@ export default function App() {
           <Route path="calendar" element={<CalendarMoved />} />
           <Route path="search" element={<Search />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="bot" element={<Bot />} />
+          <Route path="bot" element={<LiveBots />} />
+          <Route path="bot/send" element={<Bot />} />
+          <Route path="bot/live/:sessionId" element={<LiveBotRoom />} />
           <Route path="bot/schedule" element={<ScheduledBots />} />
           <Route path="bot/archive" element={<BotArchive />} />
           <Route path="bot-launcher" element={<Navigate to="/bot" replace />} />

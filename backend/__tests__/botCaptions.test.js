@@ -47,6 +47,10 @@ describe('botCaptions', () => {
     for (let i = 0; i < captions._internal.MAX_LINES + 10; i += 1) captions.addTranscriptEvent('s2', event(`x ${i}`));
     expect(captions._internal.calls.get('s2').lines.length).toBe(captions._internal.MAX_LINES);
     expect(captions.linesAfter('s2', 0).lines.length).toBe(60);
+    const { lines } = captions.linesAfter('s2', 0, { history: true });
+    expect(lines).toHaveLength(captions._internal.MAX_LINES);
+    expect(lines[0].seq).toBe(11);
+    expect(captions.linesAfter('s2', lines.at(-1).seq, { history: true }).lines).toEqual([]);
   });
 
   test('pause flag follows setPaused', () => {

@@ -19,7 +19,7 @@ const orchestrator = require('../services/botOrchestrator');
 const { buildBotView } = require('../services/botView');
 const { buildBotReceipt } = require('../services/botReceipt');
 const captions = require('../services/botCaptions');
-const { validateProfileChoice } = require('../services/meetingIntelligenceProfile');
+const { calendarEventId, getCalendarProfile, validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 const log = require('../utils/log');
 
 const router = express.Router();
@@ -107,6 +107,64 @@ router.get('/recent', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery),
 });
 
 const FINISHED = ['completed', 'stopped', 'failed', 'timeout'];
+
+router.get('/live', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromQuery), async (req, res) => {
+  try {
+    const due = new Date(Date.now() + 60_000).toISOString();
+    const { data, error } = await supabaseAdmin.from('bot_sessions')
+      .select('id, meeting_id, title, platform, status, join_at, started_at, live_state, calendar_event_key')
+      .eq('org_id', req.orgId).in('status', ['pending', 'launching', 'joining', 'in_call'])
+      .or(`status.eq.in_call,join_at.is.null,join_at.lte.${due}`)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store');
+    res.json({ sessions: (data || []).map(session => buildBotView({ session }))
+      .filter(s => s.phase === 'live' || s.phase === 'joining') });
+  } catch (err) {
+    log.warn('Live bots could not be listed', { error: err.message });
+    res.status(503).json({ message: 'Could not load live bots.' });
+  }
+});
+
+async function roomProfile(session, userId) {
+  try {
+    const eventId = calendarEventId(session.calendar_event_key);
+    const profileId = eventId ? await getCalendarProfile(session.org_id, eventId) : session.intelligence_profile_id;
+    if (!profileId) return { name: 'General', focusAreas: [] };
+    const { data, error } = await supabaseAdmin.from('intelligence_profiles')
+      .select('name, focus_areas, is_active, is_builtin, created_by').eq('id', profileId).maybeSingle();
+    if (error || !data?.is_active) return { name: 'Profile unavailable', focusAreas: [] };
+    // Respect profile ownership when reading with the service client.
+    if (!data.is_builtin && data.created_by !== userId) return { name: 'Custom profile', focusAreas: [] };
+    const focusAreas = Array.isArray(data.focus_areas)
+      ? data.focus_areas.map(area => area?.label).filter(label => typeof label === 'string')
+      : [];
+    return { name: data.name, focusAreas };
+  } catch {
+    return { name: 'Profile unavailable', focusAreas: [] };
+  }
+}
+
+router.get('/:sessionId/room', authenticate, authorizeOrgRole(MEMBER_ROLES, orgFromSession), async (req, res) => {
+  if (req.query.workspaceId !== req.orgId) return res.status(404).json({ message: 'Bot room not found in this workspace.' });
+  try {
+    const { data: session, error } = await supabaseAdmin.from('bot_sessions')
+      .select('id, meeting_id, org_id, title, platform, status, join_at, started_at, ended_at, live_state, calendar_event_key, consent_acknowledged_by, intelligence_profile_id, failure_reason, events, marks')
+      .eq('id', req.params.sessionId).eq('org_id', req.orgId).maybeSingle();
+    if (error) throw error;
+    if (!session) return res.status(404).json({ message: 'Bot room not found.' });
+    const [views, profile] = await Promise.all([viewsFor([session]), roomProfile(session, req.user.id)]);
+    const sent = (Array.isArray(session.events) ? session.events : []).find(e => e?.event === 'sent');
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      session: views[0], profile, botName: sent?.botName || 'Meet Mate',
+      sentAt: sent?.receivedAt || null, canControl: ADMIN_ROLES.includes(req.orgRole),
+    });
+  } catch (err) {
+    log.warn('Bot room could not be read', { error: err.message });
+    res.status(503).json({ message: 'Could not load the bot room.' });
+  }
+});
 
 router.put('/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody), async (req, res) => {
   const ids = req.body?.sessionIds;
@@ -233,12 +291,15 @@ router.get('/:sessionId/captions', authenticate, authorizeOrgRole(MEMBER_ROLES, 
   try {
     const after = Math.max(0, Number(req.query.after) || 0);
     const optedOut = await optedOutFor(req.params.sessionId);
-    const out = captions.linesAfter(req.params.sessionId, after, { optOutsHidden: optedOut.size > 0 });
+    const out = captions.linesAfter(req.params.sessionId, after, {
+      optOutsHidden: optedOut.size > 0, history: req.query.history === 'true',
+    });
     // Recording state survives a restart on the session row (bots.live_state); captions do not.
     const { data: session } = supabaseAdmin
       ? await supabaseAdmin.from('bot_sessions').select('live_state').eq('id', req.params.sessionId).maybeSingle()
       : { data: null };
     const ls = session?.live_state || {};
+    res.set('Cache-Control', 'no-store');
     res.json({
       ...out,
       paused: out.paused || ls.recording === false,

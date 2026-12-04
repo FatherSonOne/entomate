@@ -15,10 +15,13 @@ export default function SendBotKey({ size, onDisplay, variant, children = 'Send 
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Key size={size} variant={variant} onDisplay={onDisplay} onClick={() => (isPhone ? setOpen(true) : navigate('/bot'))}>{children}</Key>
+      <Key size={size} variant={variant} onDisplay={onDisplay} onClick={() => (isPhone ? setOpen(true) : navigate('/bot/send'))}>{children}</Key>
       {isPhone && (
         <Drawer open={open} onClose={() => setOpen(false)} label="Send or schedule bot" hideEscHint>
-          <SendBotForm onLaunched={({ meetingId }) => { setOpen(false); navigate(`/meetings/${meetingId}`) }} />
+          <SendBotForm onLaunched={({ sessionId, meetingId, scheduled }) => {
+            setOpen(false)
+            navigate(sessionId && !scheduled ? `/bot/live/${sessionId}` : `/meetings/${meetingId}`)
+          }} />
         </Drawer>
       )}
     </>

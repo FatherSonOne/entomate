@@ -47,7 +47,7 @@ export function MissedBotAlert({ enabled = true }: { enabled?: boolean }): React
         {first.reason === 'failed' ? 'It was sent but could not get in.' : 'No bot was sent.'} Nothing is recording that call.
       </p>
       <div className="bs-missed-bot-keys">
-        <Key variant="primary" size="sm" onClick={() => navigate('/bot')}>Send the bot now</Key>
+        <Key variant="primary" size="sm" onClick={() => navigate('/bot/send')}>Send the bot now</Key>
         <Key size="sm" onClick={() => void dismiss()}>Dismiss</Key>
       </div>
     </div>

@@ -11,39 +11,70 @@ import { createPortal } from 'react-dom'
 import { botsApi } from '../../services/api'
 import { Key, Led, useMediaQuery, PHONE_QUERY } from '../bench'
 import { BotLiveDisplay } from './BotDisplays'
+import LiveRoomTranscript from './LiveRoomTranscript'
 import { formatElapsed, runTitle } from '../../services/botView'
 
 const POLL_MS = 2000
 
-/** Caption lines for a live session, polled every 2 s while `active`. */
-export function useBotCaptions(sessionId, active) {
-  const [state, setState] = useState({ lines: [], seq: 0, paused: false, pausedByYou: false, lastLineAt: null, watchingSince: null, captionsOn: null, optOutsHidden: false, available: false })
-  const seqRef = useRef(0)
-  useEffect(() => { seqRef.current = 0; setState((s) => ({ ...s, lines: [], seq: 0 })) }, [sessionId])
-  const poll = useCallback(async () => {
-    try {
-      const res = await botsApi.captions(sessionId, seqRef.current)
-      const fresh = Array.isArray(res?.lines) ? res.lines : []
-      seqRef.current = Math.max(seqRef.current, Number(res?.seq) || 0)
-      setState((s) => ({
-        lines: [...s.lines, ...fresh.filter((l) => l.seq > (s.lines[s.lines.length - 1]?.seq || 0))].slice(-200),
-        seq: seqRef.current,
-        paused: Boolean(res?.paused),
-        pausedByYou: Boolean(res?.pausedByYou),
-        lastLineAt: typeof res?.lastLineAt === 'string' ? res.lastLineAt : null,
-        watchingSince: typeof res?.watchingSince === 'string' ? res.watchingSince : null,
-        captionsOn: typeof res?.captionsOn === 'boolean' ? res.captionsOn : null,
-        optOutsHidden: Boolean(res?.optOutsHidden),
-        available: s.available || seqRef.current > 0 || fresh.length > 0,
-      }))
-    } catch { /* keep the last lines; the next poll retries */ }
-  }, [sessionId])
+const EMPTY_CAPTIONS = {
+  lines: [], seq: 0, paused: false, pausedByYou: false, lastLineAt: null, watchingSince: null,
+  captionsOn: null, optOutsHidden: false, available: false, interrupted: false, missedLines: false,
+}
+
+/** Poll serially. Full-page rooms retain all captions received while open. */
+export function useBotCaptions(sessionId, active, history = false) {
+  const [state, setState] = useState(EMPTY_CAPTIONS)
+  const cursor = useRef({ seq: 0, epoch: null })
+  useEffect(() => { cursor.current = { seq: 0, epoch: null }; setState(EMPTY_CAPTIONS) }, [sessionId, history])
   useEffect(() => {
-    if (!active) return undefined
-    poll()
-    const t = window.setInterval(poll, POLL_MS)
-    return () => window.clearInterval(t)
-  }, [active, poll])
+    if (!active && !history) return undefined
+    let subscribed = true
+    let timer
+    const poll = async () => {
+      try {
+        const previous = cursor.current
+        let res = await botsApi.captions(sessionId, previous.seq, history || undefined)
+        if (!subscribed) return
+        let epoch = res?.watchingSince ?? null
+        const restarted = previous.epoch !== null && previous.epoch !== epoch
+        if (restarted && previous.seq) {
+          res = await botsApi.captions(sessionId, 0, history || undefined)
+          if (!subscribed) return
+          epoch = res?.watchingSince ?? null
+        }
+        const after = restarted ? 0 : previous.seq
+        const fresh = (Array.isArray(res?.lines) ? res.lines : [])
+          .filter(line => line.seq > after)
+          .map(line => ({ ...line, key: `${epoch}:${line.seq}` }))
+        const seq = Math.max(after, Number(res?.seq) || 0)
+        cursor.current = { seq, epoch }
+        setState(current => {
+          const previousLines = restarted && !history ? [] : current.lines
+          const lines = fresh.length ? [...previousLines, ...fresh] : previousLines
+          return {
+            lines: !history && lines.length > 200 ? lines.slice(-200) : lines,
+            seq,
+            paused: Boolean(res?.paused),
+            pausedByYou: Boolean(res?.pausedByYou),
+            lastLineAt: typeof res?.lastLineAt === 'string' ? res.lastLineAt : null,
+            watchingSince: epoch,
+            captionsOn: typeof res?.captionsOn === 'boolean' ? res.captionsOn : null,
+            optOutsHidden: Boolean(res?.optOutsHidden),
+            available: current.available || seq > 0,
+            interrupted: false,
+            missedLines: current.missedLines || Boolean(restarted && previous.seq) ||
+              (fresh.length > 0 && fresh[0].seq > after + 1),
+          }
+        })
+      } catch {
+        if (subscribed) setState(current => ({ ...current, interrupted: true }))
+      } finally {
+        if (subscribed && active) timer = window.setTimeout(poll, POLL_MS)
+      }
+    }
+    void poll()
+    return () => { subscribed = false; window.clearTimeout(timer) }
+  }, [sessionId, active, history])
   return [state, setState]
 }
 
@@ -108,10 +139,10 @@ function showDebriefReady(win) {
   doc.body.appendChild(box)
 }
 
-export default function BotLive({ view, canControl, onStop, stopping }) {
+export default function BotLive({ view, canControl, onStop, stopping, room = false }) {
   const isPhone = useMediaQuery(PHONE_QUERY)
   const live = view.phase === 'live'
-  const [captions, setCaptions] = useBotCaptions(view.sessionId, live)
+  const [captions, setCaptions] = useBotCaptions(view.sessionId, live || (room && view.phase === 'joining'), room)
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
   const [pop, setPop] = useState(null) // { win, root }
@@ -154,12 +185,12 @@ export default function BotLive({ view, canControl, onStop, stopping }) {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
       e.preventDefault()
-      mark()
+      if (!paused && !busy) mark()
     }
     const docs = [document, pop?.win?.document].filter(Boolean)
     docs.forEach((d) => d.addEventListener('keydown', onKey))
     return () => docs.forEach((d) => d.removeEventListener('keydown', onKey))
-  }, [live, canControl, mark, pop])
+  }, [live, canControl, mark, pop, paused, busy])
 
   useEffect(() => {
     if (!note) return undefined
@@ -200,16 +231,27 @@ export default function BotLive({ view, canControl, onStop, stopping }) {
 
   const keys = (
     <>
-      <Key size="sm" onDisplay onClick={mark} disabled={busy === 'mark' || paused} kbd="M">Mark</Key>
-      <Key size="sm" onDisplay onClick={togglePause} disabled={busy === 'pause'}>{paused ? 'Resume' : 'Pause'}</Key>
-      {!isPhone && <Key size="sm" onDisplay onClick={openPop} aria-pressed={Boolean(pop)}>{pop ? 'Popped out' : 'Pop out ↗'}</Key>}
+      <Key size={room ? 'md' : 'sm'} onDisplay={!room} onClick={mark} disabled={Boolean(busy) || paused} kbd="M">{room ? 'Mark moment' : 'Mark'}</Key>
+      <Key size={room ? 'md' : 'sm'} onDisplay={!room} onClick={togglePause} disabled={Boolean(busy)}>
+        {paused ? (room ? 'Resume recording' : 'Resume') : (room ? 'Pause recording' : 'Pause')}
+      </Key>
+      {!isPhone && <Key size={room ? 'md' : 'sm'} onDisplay={!room} onClick={openPop} aria-pressed={Boolean(pop)}>{pop ? 'Popped out' : 'Pop out ↗'}</Key>}
     </>
   )
   const status = note && <p className="bs-bot-disp-note bs-bot-live-note" role="status">{note}</p>
 
   return (
     <>
-      <BotLiveDisplay
+      {room ? <>
+        {canControl && (live || view.phase === 'joining') && <div className="bs-live-controls">
+          {live && keys}
+          <Key variant="danger" onClick={onStop} disabled={stopping || Boolean(busy)}>
+            {stopping ? 'Stopping…' : 'Stop bot'}
+          </Key>
+        </div>}
+        {note && <p className="bs-bot-note" role="status">{note}</p>}
+        <LiveRoomTranscript captions={captions} phase={view.phase} paused={paused} />
+      </> : <BotLiveDisplay
         view={view}
         canControl={canControl}
         onStop={onStop}
@@ -218,7 +260,7 @@ export default function BotLive({ view, canControl, onStop, stopping }) {
         captions={captions}
         paused={paused}
         footer={status}
-      />
+      />}
       {pop && createPortal(
         <BotPopPanel
           view={view}

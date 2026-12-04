@@ -21,6 +21,7 @@ import {
 } from '../components/bench'
 import SendBotForm from '../components/bot/SendBotForm'
 import BotLive from '../components/bot/BotLive'
+import BotNavigation from '../components/bot/BotNavigation'
 import {
   BOT_LAUNCHED_EVENT, isActive, isDebriefDelayed, phaseSignal, runTitle,
 } from '../services/botView'
@@ -76,8 +77,9 @@ export default function Bot() {
     return () => window.clearInterval(t)
   }, [hasActive, load])
 
-  const onLaunched = ({ meetingId, scheduled }) => {
-    if (isPhone || scheduled || live) navigate(`/meetings/${meetingId}`)
+  const onLaunched = ({ sessionId, meetingId, scheduled }) => {
+    if (sessionId && !scheduled) navigate(`/bot/live/${sessionId}`)
+    else if (isPhone || scheduled || live) navigate(`/meetings/${meetingId}`)
     else load()
   }
 
@@ -116,8 +118,7 @@ export default function Bot() {
   return (
     <div className="bs-bot">
       <TitleRule title="Bot" meta={meta} actions={actions} />
-      {canSend && <p><Link className="bs-key" to="/bot/schedule">Scheduled bots</Link>{' '}
-        <Link className="bs-key" to="/bot/archive">Run archive</Link></p>}
+      <BotNavigation canManage={canSend} />
       {!canSend ? (
         <div className="bs-cell">
           <p className="bs-h3">Only owners and admins can send the bot.</p>
@@ -133,6 +134,7 @@ export default function Bot() {
                 <p className="bs-bot-note bs-bot-after">
                   When the minutes are ready, open them from Last runs.{' '}
                   <Link to={`/meetings/${live.meetingId}`}>Open the meeting now</Link>
+                  {isActive(live.phase) && <> · <Link to={`/bot/live/${live.sessionId}`}>Open live room</Link></>}
                 </p>
               </>
             )}

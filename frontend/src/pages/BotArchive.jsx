@@ -6,6 +6,7 @@ import { PLATFORM_LABEL, runTitle } from '../services/botView'
 import { Key, Signal, Switch, TitleRule } from '../components/bench'
 import BotReceipt, { ArchiveAction } from '../components/bot/BotReceipt'
 import useArchiveSelection from '../components/bot/useArchiveSelection'
+import BotNavigation from '../components/bot/BotNavigation'
 
 const status = { completed: 'Completed', failed: 'Failed', timeout: 'Timed out', stopped: 'Stopped' }
 const stamp = iso => new Date(iso).toLocaleString(undefined, {
@@ -39,7 +40,8 @@ function History({ orgId }) {
     return () => { active = false }
   }, [orgId, page, filter, version])
   return <div className="bs-bot">
-    <TitleRule title="Run archive" actions={<Link className="bs-key sm" to="/bot">Back to Bot</Link>} />
+    <TitleRule title="Run archive" />
+    <BotNavigation />
     <p className="bs-bot-note">Workspace runs, newest request first. Archiving hides a run from Last runs for everyone. Restoring makes it eligible to appear there again.</p>
     <Switch label="Show runs" value={filter} onChange={v => { setPage(0); setFilter(v) }}
       options={[{ value: 'archived', label: 'Archived' }, { value: 'all', label: 'All finished runs' }]} />

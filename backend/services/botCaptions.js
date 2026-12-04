@@ -124,11 +124,11 @@ function addTranscriptEvent(sessionId, payload, optedOutEmails = new Set()) {
 }
 
 /** Lines after `after` (exclusive), oldest first, plus the call's flags. */
-function linesAfter(sessionId, after = 0, { optOutsHidden = false } = {}) {
+function linesAfter(sessionId, after = 0, { optOutsHidden = false, history = false } = {}) {
   const call = calls.get(sessionId);
   const lines = call ? call.lines.filter((l) => l.seq > after) : [];
   return {
-    lines: after > 0 ? lines : lines.slice(-60),
+    lines: after > 0 || history ? lines : lines.slice(-60),
     seq: call?.seq || 0,
     paused: Boolean(call?.paused),
     lastLineAt: call?.lastLineAt || null,

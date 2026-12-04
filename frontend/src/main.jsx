@@ -38,6 +38,7 @@ import './styles/themes/folio.css'
 import './styles/themes/bench.css'
 import './styles/themes/minutes.css'
 import './styles/themes/bench-swiss.css'
+import './styles/bot-rooms.css'
 import './styles/design-style-picker.css'
 
 // Settings > Appearance > Reduce motion, remembered from the last visit

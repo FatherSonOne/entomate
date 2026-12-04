@@ -4,6 +4,7 @@ import { useOrgSafe } from '../contexts/OrgContext'
 import { botsApi, calendarApi } from '../services/api'
 import { botPlan, normalizeUpcoming } from '../services/upcomingView'
 import { Drawer, Key, Section, Signal, TitleRule } from '../components/bench'
+import BotNavigation from '../components/bot/BotNavigation'
 import { BookingStatus, ManualBooking, arrivalLabel, roomLabel } from '../components/bot/Booking'
 
 const platform = p => ({ meet: 'Google Meet', zoom: 'Zoom', teams: 'Teams' })[p] || 'Unknown platform'
@@ -54,7 +55,7 @@ function Schedule({ orgId }) {
   const s = selected?.session
   return <div className="bs-bot">
     <TitleRule title="Scheduled bots" actions={<Key size="sm" onClick={refresh}>Refresh</Key>} />
-    <p><Link className="bs-key sm" to="/bot">Send or schedule bot</Link></p>
+    <BotNavigation />
     <p className="bs-bot-note">Workspace bookings and your next 60 days of calendar plans. Open a booking to check the provider’s reservation.</p>
     {error && <p role="alert">{error}</p>}
     {!rows && !error && <p role="status">Loading scheduled bots…</p>}

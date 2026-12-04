@@ -1180,9 +1180,18 @@ export const botsApi = {
   archiveMany: (workspaceId, sessionIds) => api.put('/admin/bots/archive', { workspaceId, sessionIds }),
 
   // Live captions since `after` (a line seq): { lines, seq, paused, optOutsHidden }.
-  captions: (sessionId, after) => {
+  captions: (sessionId, after, history) => {
     cache.invalidate(`/admin/bots/${sessionId}/captions`)
-    return api.get(`/admin/bots/${sessionId}/captions`, { params: { after } })
+    return api.get(`/admin/bots/${sessionId}/captions`, { params: { after, history } })
+  },
+  live: (workspaceId) => {
+    cache.invalidate('/admin/bots/live')
+    return api.get('/admin/bots/live', { params: { workspaceId } })
+  },
+  room: (sessionId, workspaceId) => {
+    const path = `/admin/bots/${sessionId}/room`
+    cache.invalidate(path)
+    return api.get(path, { params: { workspaceId } })
   },
   pause: (sessionId) => api.post(`/admin/bots/${sessionId}/pause`),
   resume: (sessionId) => api.post(`/admin/bots/${sessionId}/resume`),

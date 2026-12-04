@@ -70,6 +70,44 @@ jest.mock('../services/botOrchestrator', () => ({
 const express = require('express');
 const request = require('supertest');
 
+test('live directory is workspace-scoped and excludes future reservations', async () => {
+  const db = require('../config/supabase').supabaseAdmin;
+  const q = {};
+  for (const method of ['select', 'eq', 'in', 'or']) q[method] = jest.fn(() => q);
+  q.order = jest.fn().mockResolvedValue({ data: [
+    { id: 'live', status: 'in_call', platform: 'zoom' },
+    { id: 'lobby', status: 'joining', platform: 'meet', live_state: { lobbyAt: '2026-12-04T13:59:00Z' } },
+    { id: 'later', status: 'launching', platform: 'zoom', join_at: new Date(Date.now() + 3600000).toISOString() },
+  ] });
+  db.from.mockReturnValueOnce(q);
+  const res = await request(makeApp()).get('/api/admin/bots/live?workspaceId=org');
+  expect(res.status).toBe(200);
+  expect(res.body.sessions.map(s => s.sessionId)).toEqual(['live', 'lobby']);
+  expect(q.eq).toHaveBeenCalledWith('org_id', 'org');
+  expect(q.in).toHaveBeenCalledWith('status', ['pending', 'launching', 'joining', 'in_call']);
+});
+
+test('room reads the selected workspace and hides another creator’s custom profile', async () => {
+  const db = require('../config/supabase').supabaseAdmin;
+  const session = { id: 'room', org_id: 'org', meeting_id: 'meeting', platform: 'zoom', status: 'in_call',
+    intelligence_profile_id: 'private', events: [{ event: 'sent', botName: 'Meet Mate Demo' }] };
+  const q = {};
+  for (const method of ['select', 'eq']) q[method] = jest.fn(() => q);
+  q.maybeSingle = jest.fn().mockResolvedValue({ data: session });
+  const profile = { select: () => profile, eq: () => profile, maybeSingle: async () => ({
+    data: { name: 'Confidential client profile', is_active: true, is_builtin: false, created_by: 'other',
+      focus_areas: [{ label: 'Private' }] },
+  }) };
+  const related = { select: () => related, in: async () => ({ data: [] }) };
+  db.from.mockReturnValueOnce(q).mockReturnValueOnce(related).mockReturnValueOnce(related)
+    .mockReturnValueOnce(related).mockReturnValueOnce(profile);
+  const res = await request(makeApp()).get('/api/admin/bots/room/room?workspaceId=org');
+  expect(res.status).toBe(200);
+  expect(q.eq).toHaveBeenCalledWith('org_id', 'org');
+  expect(res.body).toMatchObject({ botName: 'Meet Mate Demo', profile: { name: 'Custom profile', focusAreas: [] } });
+  expect(JSON.stringify(res.body)).not.toContain('Confidential client');
+});
+
 test('bulk archive is scoped to selected, unarchived, finished workspace runs', async () => {
   const db = require('../config/supabase').supabaseAdmin;
   const app = makeApp();

@@ -189,7 +189,8 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
       <TitleRule title={runTitle(view)} crumbs={<Breadcrumbs current={runTitle(view)} />} meta={meta} />
       <div className="bs-cell">
         {isActive(view.phase) || view.phase === 'scheduled'
-          ? <BotLive view={view} canControl={canControl} onStop={stop} stopping={stopping} />
+          ? <><BotLive view={view} canControl={canControl} onStop={stop} stopping={stopping} />
+            {isActive(view.phase) && <p><Key onClick={() => navigate(`/bot/live/${view.sessionId}`)}>Open live room</Key></p>}</>
           : view.phase === 'processing'
             ? <DebriefLoader view={view} />
             : (
@@ -200,7 +201,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
                     ? 'Nothing was recorded. Send the bot again once the meeting is open.'
                     : 'Nobody spoke while it was in the call, or it was stopped before the meeting began.'}
                 </p>
-                {canControl && <Key variant="primary" onClick={() => navigate('/bot')}>Send the bot again</Key>}
+                {canControl && <Key variant="primary" onClick={() => navigate('/bot/send')}>Send the bot again</Key>}
               </div>
             )}
         {stopError && <p className="bs-bot-note bs-bot-err" role="alert">{stopError}</p>}
