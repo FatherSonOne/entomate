@@ -26,6 +26,8 @@ export interface RecordingPlayerHandle {
 
 export interface RecordingPlayerProps {
   meetingId: string
+  /** Transport only, for playback alongside a room transcript. */
+  compact?: boolean
   /** Direct audio from a legacy meeting upload. Kept recordings use the playback service. */
   audioUrl?: string
   audioTracks?: AudioTracks
@@ -77,7 +79,7 @@ function rulerMarks(durationMs: number): number[] {
 }
 
 export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayerProps>(function RecordingPlayer(
-  { meetingId, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onReviewBleed, onStepMoment, onTime, onAudioRemoved },
+  { meetingId, compact, audioUrl, audioTracks, roomRecording, cloudRoom, sharedClipId, gaps = [], echoRanges = [], durationMs, waveformPeaks, waveformReplacement, transcriptSegments, decisions = [], actions = [], onMoment, onReviewBleed, onStepMoment, onTime, onAudioRemoved },
   ref,
 ) {
   const [clipsOpen, setClipsOpen] = useState(Boolean(sharedClipId))
@@ -193,7 +195,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
   }, [source])
 
   useEffect(() => {
-    if (waveform !== null || audioRemoved) return
+    if (compact || waveform !== null || audioRemoved) return
     const controller = new AbortController()
     setWaveStatus('drawing')
     const readWaveform = audioUrl
@@ -209,7 +211,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
         if (!controller.signal.aborted) setWaveStatus('unavailable')
       })
     return () => controller.abort()
-  }, [audioRemoved, audioUrl, durationMs, meetingId, waveformTrack, trackKey, waveform])
+  }, [compact, audioRemoved, audioUrl, durationMs, meetingId, waveformTrack, trackKey, waveform])
 
   const load = async (playbackTrack: PlayerTrack | undefined, refresh = false): Promise<void> => {
     if (request.current || (source && playbackTrack === track && !refresh)) return
@@ -511,6 +513,41 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
     } finally { setDownloading(false) }
   }
 
+  const media = source && (
+    <audio
+      ref={audioRef}
+      src={source.url}
+      preload="auto"
+      muted={muted || filteredMix}
+      hidden
+      data-testid="recording-player"
+      onLoadedMetadata={e => onMetadata(e.currentTarget)}
+      onDurationChange={e => onDuration(e.currentTarget)}
+      onTimeUpdate={e => updatePosition(e.currentTarget)}
+      onSeeked={e => updatePosition(e.currentTarget)}
+      onPlaying={event => {
+        if (echoPreviewAudio.current && !echoPreviewAudio.current.paused) echoPreviewAudio.current.pause()
+        renewed.current = false
+        setPlaying(true)
+        followPreview(event.currentTarget)
+      }}
+      onPause={() => setPlaying(false)}
+      onEnded={() => { previewEnd.current = undefined; setPlaying(false) }}
+      onError={e => onError(e.currentTarget)}
+    />
+  )
+  const playIcon = playing ? <Pause aria-hidden="true" />
+    : loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />
+
+  if (compact) return (
+    <section className="bs-recording-compact" aria-label="Meeting recording">
+      {media}
+      <Key size="sm" variant="primary" icon={playIcon} disabled={loading} onClick={togglePlay}>{playLabel}</Key>
+      <span className="bs-lbl">{elapsed} / {total}</span>
+      {error && <span className="bs-recording-error" role="alert">{error}</span>}
+    </section>
+  )
+
   return (
     <section className="bs-recording bs-tokens" aria-label="Meeting recording" data-clip-range={highlightClip}
       style={highlightClip ? {
@@ -579,29 +616,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
           setDrawingClip(!drawingClip)
           if (!drawingClip) mainWaveform.current?.scrollIntoView({ block: 'nearest' })
         }} />}
-      {source && (
-        <audio
-          ref={audioRef}
-          src={source.url}
-          preload="auto"
-          muted={muted || filteredMix}
-          hidden
-          data-testid="recording-player"
-          onLoadedMetadata={e => onMetadata(e.currentTarget)}
-          onDurationChange={e => onDuration(e.currentTarget)}
-          onTimeUpdate={e => updatePosition(e.currentTarget)}
-          onSeeked={e => updatePosition(e.currentTarget)}
-          onPlaying={event => {
-            if (echoPreviewAudio.current && !echoPreviewAudio.current.paused) echoPreviewAudio.current.pause()
-            renewed.current = false
-            setPlaying(true)
-            followPreview(event.currentTarget)
-          }}
-          onPause={() => setPlaying(false)}
-          onEnded={() => { previewEnd.current = undefined; setPlaying(false) }}
-          onError={e => onError(e.currentTarget)}
-        />
-      )}
+      {media}
       {source && audibleParticipants.map(name => (
         <RoomAudioStem key={name} meetingId={meetingId} track={name} label={labelOf(name)}
           masterRef={audioRef} muted={muted} volume={volume} />
@@ -797,7 +812,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
         <div className="bs-recording-transport">
           <Key
             variant="primary"
-            icon={playing ? <Pause aria-hidden="true" /> : loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+            icon={playIcon}
             disabled={loading || removing}
             onClick={togglePlay}
           >{playLabel}</Key>
