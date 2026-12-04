@@ -32,10 +32,10 @@ function parts(date) {
   }
 }
 
-export function useBotArrival(link, enabled) {
+export function useBotArrival(link, enabled, initialTime) {
   const room = roomKey(link)
   const [calendar, setCalendar] = useState(null)
-  const [manual, setManual] = useState(null)
+  const [manual, setManual] = useState(() => initialTime ? parts(new Date(initialTime)) : null)
   const [choice, setChoice] = useState(null)
   const lookup = enabled && Boolean(room)
   useEffect(() => {
@@ -63,7 +63,8 @@ export function useBotArrival(link, enabled) {
   const { day, hour, minute, period } = fields
   const hour24 = Number(hour) % 12 + (period === 'PM' ? 12 : 0)
   // Keep the exact calendar instant, including during a repeated daylight-saving hour.
-  const date = match ? new Date(match.start) : new Date(`${day}T${pad(hour24)}:${minute}`)
+  const unchanged = initialTime && JSON.stringify(fields) === JSON.stringify(parts(new Date(initialTime)))
+  const date = unchanged ? new Date(initialTime) : match ? new Date(match.start) : new Date(`${day}T${pad(hour24)}:${minute}`)
   const valid = Boolean(day && hour && period && date.getTime() > Date.now() + 10 * 60_000
     && dayKey(date) === day && date.getHours() === hour24 && date.getMinutes() === Number(minute))
   const calendarRoom = matches.find(event => (event.roomLinks.length > 1 || event.seriesRoom || event.sharedZoom) &&
@@ -138,7 +139,7 @@ export default function BotArrival({ arrival, disabled }) {
       {arrival.calendarRoom ? <div className="bs-bot-field">
         <span className="bs-bot-hint">Manage one bot for this calendar occurrence in Upcoming.</span>
         <a className="bs-key" href={`/meetings/upcoming?event=${encodeURIComponent(arrival.calendarRoom.id)}`}>{arrival.calendarRoom.sharedCalendar ? 'Manage Zoom bot' : 'Choose bot room'}</a>
-      </div> : planned && <span className="bs-bot-hint" role="status">Your calendar already plans a bot for {planned.title} on {planned.platform}. Scheduling here adds another bot. Review it in <a href="/meetings/upcoming">Upcoming</a>.</span>}
+      </div> : planned && <span className="bs-bot-hint" role="status">Your calendar already plans a bot for {planned.title} on {planned.platform}. Review it in <a href="/meetings/upcoming">Upcoming</a>.</span>}
       <DayPicker day={fields.day} onChange={value => edit('day', value)} disabled={disabled} />
       <div className="bs-bot-time">
         <Select label="Hour" placeholder="Hour" options={hours} value={fields.hour} onChange={v => edit('hour', v)} disabled={disabled} />

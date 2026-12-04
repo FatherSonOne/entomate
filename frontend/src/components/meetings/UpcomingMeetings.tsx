@@ -5,6 +5,7 @@ import { Drawer, Key, Section, Select, Signal, Switch, TextInput, useMediaQuery,
 import CarryForward, { type CarryForwardData } from './CarryForward'
 import BriefControls from './BriefControls'
 import MeetingProfileField from '../intelligence/MeetingProfileField'
+import { BookingStatus, ManualBooking, arrivalLabel, roomLabel } from '../bot/Booking'
 import { calendarApi, entoAiApi, meetingsApi } from '../../services/api'
 import { tokensMatch, type EntoProposal } from '../EntoAssistant/ProposalCard'
 import { requestMeetingBrief, requestThread } from '../EntoAssistant/threadSignal'
@@ -303,10 +304,7 @@ function BotRoomChoice({ event, workspaceId, refresh }: { event: UpcomingEvent; 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const rooms = event.roomLinks ?? []
-  if (event.standaloneMeetingId) return <p>
-    A separate {event.platform && PLATFORM_LABEL[event.platform]} bot is already booked.
-    {' '}<Link to={`/meetings/${event.standaloneMeetingId}`}>Manage booked bot</Link>
-  </p>
+  if (event.standaloneMeetingId) return null
   if (rooms.length < 2 && !event.seriesRoom && !event.roomMissing && !event.roomPending) return null
   const change = async (address: string) => {
     setSaving(true)
@@ -432,6 +430,15 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAs
         </div>
         <BotKey event={event} autoJoinOn={autoJoinOn} busy={busy} onDecide={onDecide} />
       </div>
+      {plan.goes && event.joinAt && ['owner', 'admin'].includes(workspace?.myRole ?? '') && <section className="bs-bot-field">
+        <strong>{arrivalLabel(event.joinAt)}</strong>
+        <span style={{ overflowWrap: 'anywhere' }}>{roomLabel(event.meetingLink)}</span>
+        <BookingStatus id={event.sessionId} at={event.joinAt} link={event.meetingLink} />
+        {event.standaloneMeetingId && event.sessionId && <ManualBooking key={event.sessionId}
+          id={event.sessionId} title={event.manualTitle || event.title} link={event.meetingLink}
+          at={event.joinAt} event={event} refresh={onBooked} />}
+        <Link className="bs-key sm" to="/bot/schedule">All scheduled bots</Link>
+      </section>}
       {!event.sharedCalendar && workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && event.meetingLink && !event.allDay
         && event.reason !== 'declined' && d.getTime() > Date.now() && (
         <UpcomingProfile key={`${workspace.org.id}:${event.key}`} workspaceId={workspace.org.id} eventKey={event.key} />

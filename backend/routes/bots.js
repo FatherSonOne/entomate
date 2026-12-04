@@ -251,6 +251,7 @@ router.post(['/launch', '/schedule'], authenticate, authorizeOrgRole(ADMIN_ROLES
     const result = await orchestrator.launchBotSession({
       workspaceId, meetingId, meetingUrl, platform, botName,
       consentAcknowledgedBy: req.user.id,
+      ...(typeof req.body.title === 'string' ? { title: req.body.title.trim().slice(0, 200) } : {}),
       ...(scheduled ? { joinAt, requireScheduled: true } : {}),
       consentAcknowledgedByName: organizerName,
       consentAcknowledgedByEmail: req.user.email || null,
@@ -270,6 +271,27 @@ router.post(['/launch', '/schedule'], authenticate, authorizeOrgRole(ADMIN_ROLES
   }
 });
 
+router.get('/scheduled', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async (req, res) => {
+  try {
+    const sessions = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await supabaseAdmin.from('bot_sessions')
+        .select('id, title, meeting_id, meeting_url, platform, join_at, status, calendar_event_key, consent_acknowledged_by')
+        .eq('org_id', req.orgId).in('status', ['pending', 'launching', 'joining'])
+        .not('join_at', 'is', null).order('join_at').order('id').range(offset, offset + 499);
+      if (error) throw error;
+      sessions.push(...data.map(({ consent_acknowledged_by, ...s }) => ({
+        ...s, mine: consent_acknowledged_by === req.user.id,
+      })));
+      if (data.length < 500) break;
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ sessions });
+  } catch {
+    res.status(503).json({ message: 'Could not load scheduled bots.' });
+  }
+});
+
 /** GET /api/admin/bots?workspaceId=<id> — list active sessions for an org. */
 router.get('/', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async (req, res) => {
   try {
@@ -278,6 +300,37 @@ router.get('/', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async
   } catch (err) {
     log.error('Bot list failed', { error: err.message });
     res.status(500).json({ error: 'Bot list failed', message: err.message });
+  }
+});
+
+// Amend the existing Recall reservation. Never cancel and launch a replacement.
+router.put('/:sessionId/schedule', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromSession), async (req, res) => {
+  const { meetingUrl, joinAt, title, consentAcknowledged } = req.body || {};
+  const aj = require('../services/calendarAutoJoin');
+  const link = typeof meetingUrl === 'string' && meetingUrl.length <= 4096 && aj.findLink(meetingUrl);
+  const at = typeof joinAt === 'string' ? Date.parse(joinAt) : NaN;
+  if (!link || !meetingUrl.startsWith(link.url) || /\s/.test(meetingUrl) ||
+      !(at > Date.now() + 600000) || new Date(at).toISOString() !== joinAt ||
+      typeof title !== 'string' || title.length > 200 || consentAcknowledged !== true) {
+    return res.status(400).json({ message: 'Check the meeting link, consent and arrival time. Allow more than 10 minutes.' });
+  }
+  try {
+    const sessions = await orchestrator.listActiveSessions(req.orgId);
+    const session = sessions.find(s => s.id === req.params.sessionId);
+    if (!session || session.calendar_event_key || !session.recall_bot_id ||
+        !['pending', 'launching'].includes(session.status) || !(Date.parse(session.join_at) > Date.now() + 600000)) {
+      return res.status(409).json({ message: 'Only manual reservations more than 10 minutes away can be edited.' });
+    }
+    if (session.consent_acknowledged_by !== req.user.id) return res.status(403).json({ message: 'Only the person who booked this bot can edit it.' });
+    if (sessions.some(s => s.id !== session.id && aj.sameRoom(s.meeting_url, meetingUrl) &&
+        Math.abs(Date.parse(s.join_at) - at) <= 900000) ||
+        await aj.calendarRoomConflict(req.user.id, meetingUrl, joinAt, session)) {
+      return res.status(409).json({ message: 'Another booking or calendar meeting uses this room and time. Review Upcoming first.' });
+    }
+    await orchestrator.rescheduleBotSession(session, joinAt, { meetingUrl, platform: link.platform, title: title.trim() || null });
+    res.json({ updated: true });
+  } catch {
+    res.status(502).json({ message: 'Could not confirm the change. Refresh and verify the booking before retrying.' });
   }
 });
 
@@ -297,6 +350,7 @@ router.delete('/:sessionId', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFrom
 router.get('/:sessionId/state', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromSession), async (req, res) => {
   try {
     const state = await orchestrator.getRecallBotState(req.params.sessionId);
+    res.set('Cache-Control', 'no-store');
     res.json(state);
   } catch (err) {
     log.error('Bot state failed', { error: err.message });

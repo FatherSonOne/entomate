@@ -733,6 +733,7 @@ async function rescheduleBotSession(session, joinAt, change) {
     throw error;
   }
   const calendar = change ? { meeting_url: change.meetingUrl, platform: change.platform } : {};
+  if (change?.title !== undefined) calendar.title = change.title;
   const { error } = await db().from('bot_sessions').update({ join_at: joinAt, ...calendar }).eq('id', session.id);
   if (error) throw error;
 }

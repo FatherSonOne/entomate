@@ -108,6 +108,7 @@ export default function Bot() {
   return (
     <div className="bs-bot">
       <TitleRule title="Bot" meta={meta} actions={actions} />
+      {canSend && <p><Link className="bs-key" to="/bot/schedule">Scheduled bots</Link></p>}
       {!canSend ? (
         <div className="bs-cell">
           <p className="bs-h3">Only owners and admins can send the bot.</p>

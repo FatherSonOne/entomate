@@ -64,6 +64,7 @@ function launchError(err) {
   const msg = String(err?.response?.data?.message || err?.message || '')
   if (err?.response?.data?.error === 'bot_hours_exhausted') return msg
   if (err?.response?.data?.error === 'bot_already_sent') return msg
+  if (err?.response?.data?.error === 'calendar_room') return msg
   if (err?.response?.data?.error === 'invalid_intelligence_profile') return 'That intelligence profile is unavailable. Choose another or use General.'
   if (/consent/i.test(msg)) return 'Tick the consent line first.'
   if (/403|forbidden|insufficient role/i.test(msg)) return 'Only owners and admins can send the bot.'
@@ -77,6 +78,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
   const canSend = ADMIN_ROLES.includes(orgCtx?.myRole)
 
   const [url, setUrl] = useState('')
+  const [title, setTitle] = useState('')
   const [platform, setPlatform] = useState('meet')
   const [platformPicked, setPlatformPicked] = useState(false)
   const [consent, setConsent] = useState(false)
@@ -130,6 +132,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
         workspaceId: org.id,
         meetingId,
         meetingUrl: url.trim(),
+        ...(scheduled && (title.trim() || arrival.match?.title) ? { title: title.trim() || arrival.match.title } : {}),
         platform,
         consentAcknowledged: true,
         participantEmails: invitees,
@@ -138,6 +141,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
       window.dispatchEvent(new CustomEvent(BOT_LAUNCHED_EVENT))
       onLaunched?.({ sessionId: res?.sessionId, meetingId, scheduled, attendees: res?.attendees || [] })
       arrival.reset()
+      setTitle('')
       setTiming('later')
       setUrl(''); setConsent(false); setEmails(''); setPlatformPicked(false); setProfileId('')
     } catch (err) {
@@ -170,6 +174,10 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
       </label>
 
       {scheduled && <BotArrival arrival={arrival} disabled={sending} />}
+      {scheduled && <label className="bs-bot-field">Meeting name (optional)
+        <TextInput value={title} placeholder={arrival.match?.title || 'Meeting name'} maxLength={200}
+          onChange={e => setTitle(e.target.value)} disabled={sending} />
+      </label>}
 
       {!calendarRoom && <>
         <div className="bs-bot-field">

@@ -236,7 +236,8 @@ export default function Today() {
             <div className="bs-lbl">Starts in</div>
           </div>
           <div className="bs-today-disp-keys">
-            <SendBotKey size="sm" onDisplay />
+            <Key size="sm" onDisplay onClick={() => navigate('/meetings/upcoming?event=' + encodeURIComponent(next.id))}>Manage meeting bot</Key>
+            <Key size="sm" onDisplay onClick={() => navigate('/bot/schedule')}>Scheduled bots</Key>
             <Key size="sm" onDisplay onClick={startRecording}>Record here</Key>
           </div>
         </Display>

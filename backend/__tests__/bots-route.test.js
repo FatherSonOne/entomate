@@ -61,6 +61,7 @@ jest.mock('../services/botOrchestrator', () => ({
     attendees: []
   })),
   stopBotSession: jest.fn(),
+  rescheduleBotSession: jest.fn(),
   listActiveSessions: jest.fn(),
   getRecallBotState: jest.fn(),
   handleRecallWebhook: jest.fn(() => Promise.resolve({ ok: true }))
@@ -68,6 +69,29 @@ jest.mock('../services/botOrchestrator', () => ({
 
 const express = require('express');
 const request = require('supertest');
+
+test('edits only an owned manual reservation and rejects duplicate destinations', async () => {
+  const app = makeApp();
+  const bots = require('../services/botOrchestrator');
+  const conflict = jest.spyOn(require('../services/calendarAutoJoin'), 'calendarRoomConflict').mockResolvedValue(false);
+  const joinAt = new Date(Date.now() + 3600000).toISOString();
+  const meetingUrl = 'https://zoom.us/j/123456789?pwd=example';
+  const session = { id: 'existing', status: 'launching', recall_bot_id: 'reserved',
+    consent_acknowledged_by: 'test-user-id', join_at: joinAt };
+  const edit = () => request(app).put('/api/admin/bots/existing/schedule')
+    .send({ title: 'M2', consentAcknowledged: true, meetingUrl, joinAt });
+  bots.listActiveSessions.mockResolvedValueOnce([{ ...session, consent_acknowledged_by: 'other' }]);
+  expect((await edit()).status).toBe(403);
+  bots.listActiveSessions.mockResolvedValueOnce([{ ...session, calendar_event_key: 'event' }]);
+  expect((await edit()).status).toBe(409);
+  bots.listActiveSessions.mockResolvedValueOnce([session, { ...session, id: 'other', meeting_url: 'https://us06web.zoom.us/j/123456789' }]);
+  expect((await edit()).status).toBe(409);
+  bots.listActiveSessions.mockResolvedValueOnce([session]);
+  expect((await edit()).status).toBe(200);
+  expect(bots.rescheduleBotSession).toHaveBeenCalledTimes(1);
+  expect(bots.rescheduleBotSession).toHaveBeenCalledWith(session, joinAt, { title: 'M2', platform: 'zoom', meetingUrl });
+  conflict.mockRestore();
+});
 
 function makeApp() {
   const app = express();

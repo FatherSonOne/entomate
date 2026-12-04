@@ -41,6 +41,8 @@ export interface UpcomingEvent {
   roomMissing?: boolean
   bookedPlatform?: string | null
   standaloneMeetingId?: string | null
+  sessionId?: string | null
+  manualTitle?: string | null
   joinAt?: string | null
   booking?: 'schedule' | 'cancel' | null
   canSchedule?: boolean
@@ -95,6 +97,8 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     copyKeys: Array.isArray(r.copyKeys) ? r.copyKeys.filter((key): key is string => typeof key === 'string') : [],
     bookedPlatform: str(r.bookedPlatform),
     standaloneMeetingId: str(r.standaloneMeetingId),
+    sessionId: str(r.sessionId),
+    manualTitle: str(r.manualTitle),
     roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],
     booking: r.booking === 'schedule' || r.booking === 'cancel' ? r.booking : null,
     canSchedule: r.canSchedule === true,

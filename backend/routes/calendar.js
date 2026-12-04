@@ -720,6 +720,7 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
       configured: calendarService.isConfigured(),
       connected: Boolean(tokens),
       autoJoin: { enabled: settings.enabled, scope: settings.scope, leadMinutes: settings.lead_minutes },
+      workspaceId: settings.org_id,
       health: autoJoin.healthOf(calendarJson),
       events: [],
       error: null

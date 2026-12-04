@@ -124,14 +124,14 @@ function sameRoom(a, b) {
 function matchesInvite(event, meetingUrl, joinAt, settings) {
   if (!(Math.abs(Date.parse(joinAt) - startOf(event)?.getTime()) <= 15 * 60_000)) return false;
   const addresses = event.sharedCalendar ? [event.sharedZoom.url] : [...inviteRooms(event).keys()];
-  return (addresses.length > 1 || Boolean(seriesRoom(event, settings)) || (event.sharedZoom && settings.enabled)) &&
+  return (addresses.length > 1 || Boolean(seriesRoom(event, settings)) || (event.sharedZoom && settings.enabled) || settings.matchManual) &&
     addresses.some(address => sameRoom(address, meetingUrl));
 }
 
 function standaloneBot(event, sessions, settings = {}) {
   return sessions.find(s => !s.calendar_event_key &&
     ['pending', 'launching', 'joining', 'in_call'].includes(s.status) &&
-    matchesInvite(event, s.meeting_url, s.join_at, settings));
+    matchesInvite(event, s.meeting_url, s.join_at, { ...settings, matchManual: true }));
 }
 
 /** The event's meeting link: conference data first, then location, then description. */
@@ -523,7 +523,7 @@ async function prepareBooking(ctx, args, now = new Date()) {
 }
 
 // Recheck at submission for stale tabs and bookings beyond Upcoming's display window.
-async function calendarRoomConflict(userId, meetingUrl, joinAt) {
+async function calendarRoomConflict(userId, meetingUrl, joinAt, previous) {
   if (!calendar().isConfigured()) return false;
   const json = (await readCalendarSettings(userId, db()))?.calendar_json;
   const tokens = json?.tokens;
@@ -535,7 +535,14 @@ async function calendarRoomConflict(userId, meetingUrl, joinAt) {
     timeMax: new Date(at + 16 * 60_000).toISOString(),
     maxResults: 250,
   });
-  return events.some(event => chosenMeeting(event) && matchesInvite(event, meetingUrl, joinAt, settings));
+  return events.some(event => {
+    if (!chosenMeeting(event)) return false;
+    const matchManual = settings.bookings[event.id]?.decision === 'schedule' ||
+      (settings.enabled && decide(event, { ...settings, now: startOf(event) }).join);
+    const rules = { ...settings, matchManual };
+    return matchesInvite(event, meetingUrl, joinAt, rules) &&
+      !(previous && matchesInvite(event, previous.meeting_url, previous.join_at, rules));
+  });
 }
 
 async function saveRoom(userId, orgId, eventKey, address) {
@@ -954,26 +961,27 @@ async function preview(userId, tokens, settings, now = new Date()) {
   });
   const { data: sessions } = await db()
     .from('bot_sessions')
-    .select('calendar_event_key, status')
+    .select('calendar_event_key, status, org_id, meeting_url, join_at, platform')
     .eq('consent_acknowledged_by', userId)
-    .not('calendar_event_key', 'is', null)
     .neq('status', 'stopped')
     .gte('join_at', new Date(now.getTime() - GRACE_MS - MAX_LEAD_MINUTES * 60 * 1000).toISOString());
-  const byKey = new Map((sessions || []).map((x) => [x.calendar_event_key, x.status]));
+  const scoped = (sessions || []).filter(x => !s.org_id || !x.org_id || x.org_id === s.org_id);
+  const byKey = new Map(scoped.map(x => [x.calendar_event_key, x.status]));
   return events
     .filter((e) => startOf(e))
     .map((e) => {
       const q = decide(e, { scope: s.scope, now, lookaheadMs: 24 * 60 * 60 * 1000, overrides: s.overrides });
       const key = eventKey(e);
       const room = botRoom(e, s);
+      const manual = standaloneBot(e, scoped, s);
       return {
         id: e.id,
         title: e.summary || 'Untitled event',
         start: startOf(e).toISOString(),
-        platform: room?.platform || null,
+        platform: manual?.platform || room?.platform || null,
         join: q.join && Boolean(room),
         reason: q.join && !room ? 'no_link' : q.reason || null,
-        botStatus: byKey.get(key) || null,
+        botStatus: manual?.status || byKey.get(key) || e.copyKeys?.map(k => byKey.get(k)).find(Boolean) || null,
       };
     });
 }
@@ -1001,7 +1009,7 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
   });
   const { data: sessions, error } = await db()
     .from('bot_sessions')
-    .select('id, meeting_id, meeting_url, platform, org_id, calendar_event_key, status, join_at')
+    .select('id, title, meeting_id, meeting_url, platform, org_id, calendar_event_key, status, join_at')
     .eq('consent_acknowledged_by', userId)
     .neq('status', 'stopped')
     .gte('join_at', new Date(now.getTime() - GRACE_MS - MAX_LEAD_MINUTES * 60 * 1000).toISOString());
@@ -1037,6 +1045,8 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         roomPending: Boolean(roomChoice(e, s) && session?.meeting_url && room && session.meeting_url !== room.url),
         bookedPlatform: session?.platform || null,
         standaloneMeetingId: manual?.meeting_id || null,
+        sessionId: manual?.id || session?.id || null,
+        manualTitle: manual?.title || null,
         roomMissing: Boolean(roomChoice(e, s) && !room),
         join: d.join,
         reason: d.join ? null : d.reason,
@@ -1123,6 +1133,7 @@ module.exports = {
   persistTokens,
   SCOPES,
   findLink,
+  sameRoom,
   meetingLink,
   saveRoom,
   calendarRoomConflict,
