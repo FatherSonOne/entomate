@@ -3,7 +3,7 @@ import PageSkeleton from '../components/PageSkeleton'
 import { useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { flushSync } from 'react-dom'
 import { ChevronsDown, ChevronsUp, ListChecks, Loader2, Pause, Play, Plus, Send, X } from 'lucide-react'
-import { meetingsApi, integrationsApi, calendarApi, reportsApi } from '../services/api'
+import { meetingsApi, integrationsApi, calendarApi, reportsApi, recordingsApi } from '../services/api'
 import ActionItemsList from '../components/ActionItemsList'
 import ChatChannelSelector from '../components/ChatChannelSelector'
 import { useToast } from '../components/vc/ToastProvider'
@@ -23,7 +23,7 @@ import { LiveMeetingInsights } from '../components/meetings/LiveMeetingInsights'
 import CrmSendDrawer from '../components/meetings/CrmSendDrawer'
 import { useFollowUp, FollowUpLetter, FollowUpContext, FollowUpSending, FollowUpOptions } from '../components/meetings/FollowUpPanel'
 import { isCorrection, sendBlocker, sendingView } from '../services/followUpView'
-import { canPlay, isRebuildingTranscript, rebuildRecordingTranscript, toRecordingJob, toWaveformPeaks } from '../services/meetingRecorderService'
+import { audioDownloadState, canPlay, isRebuildingTranscript, rebuildRecordingTranscript, toRecordingJob, toWaveformPeaks } from '../services/meetingRecorderService'
 import { recordingRebuildSource } from '../services/recordingProgress'
 import cache from '../services/apiCache'
 import { plainTextPassage, readPassageAnchor } from '../services/meetingSourceLink'
@@ -419,6 +419,30 @@ export default function MeetingDetail() {
     setExportJob({ origin, phase })
     exportSettleRef.current = window.setTimeout(() => setExportJob({ origin: null, phase: 'idle' }), phase === 'done' ? 1600 : 2400)
   }
+  // The saved recording as one file. The server names it after the meeting and its day.
+  const audioDownload = audioDownloadState(meeting?.recording_job, meeting?.audio_file_url)
+  const handleAudioDownload = async (origin = 'header') => {
+    window.clearTimeout(exportSettleRef.current)
+    setExportJob({ origin, phase: 'busy' })
+    let phase = 'done'
+    try {
+      const { name, url } = await recordingsApi.audioDownload(id)
+      if (typeof url !== 'string' || !url) throw new Error('No download link')
+      const link = document.createElement('a')
+      link.href = url
+      link.download = name || `${exportName}.webm`
+      link.rel = 'noopener'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch (err) {
+      console.error('Failed to download meeting audio:', err)
+      toast.error('Error', err?.message && err.message !== 'No download link' ? err.message : 'The audio could not be downloaded')
+      phase = 'error'
+    }
+    setExportJob({ origin, phase })
+    exportSettleRef.current = window.setTimeout(() => setExportJob({ origin: null, phase: 'idle' }), phase === 'done' ? 1600 : 2400)
+  }
   const exportStatus = exportJob.phase === 'busy' ? 'Preparing the export'
     : exportJob.phase === 'done' ? 'Export downloaded'
       : exportJob.phase === 'error' ? 'The export failed' : ''
@@ -730,6 +754,12 @@ export default function MeetingDetail() {
     { key: 'recap-docx', label: 'Recap Word (.docx)', disabled: exportBusy, onSelect: () => handleExport('recap', 'docx') },
     { key: 'transcript-pdf', label: 'Transcript PDF', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'pdf') },
     { key: 'transcript-docx', label: 'Transcript Word (.docx)', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'docx') },
+    ...(audioDownload ? [{
+      key: 'audio', label: 'Audio',
+      hint: audioDownload.ready ? undefined : audioDownload.reason,
+      disabled: exportBusy || !audioDownload.ready,
+      onSelect: () => handleAudioDownload(),
+    }] : []),
   ]
   const moreMenu = (
     <>

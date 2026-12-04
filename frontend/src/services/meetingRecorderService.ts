@@ -146,6 +146,27 @@ export function canPlay(raw: unknown): boolean {
   return r.status === 'done' && r.audioKept === true && !r.retentionDeletedAt && !r.audioRemovedAt
 }
 
+/**
+ * Whether the Export menu can download this meeting's audio as one file.
+ * null: the meeting has no audio at all, so the item is left out.
+ */
+export type AudioDownloadState = { ready: true } | { ready: false; reason: string } | null
+
+export function audioDownloadState(raw: unknown, uploadedAudioUrl?: unknown): AudioDownloadState {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null
+  if (r?.retentionDeletedAt || r?.audioRemovedAt) return { ready: false, reason: 'Audio removed' }
+  if (r?.status === 'done' && typeof r.playbackFile === 'string' && r.playbackFile) return { ready: true }
+  if (r?.status === 'recording') return { ready: false, reason: 'Recording' }
+  if (r?.source === 'bot' && r.botSessionId) {
+    const copy = r.audioCopy as Record<string, unknown> | undefined
+    if (copy?.state === 'failed' && (Number(copy.attempts) || 0) >= 4) return { ready: false, reason: 'Not saved' }
+    return { ready: false, reason: 'Saving audio…' }
+  }
+  if (typeof uploadedAudioUrl === 'string' && uploadedAudioUrl) return { ready: true }
+  if (r && (r.status === 'transcribing' || r.status === 'backup')) return { ready: false, reason: 'Saving audio…' }
+  return null
+}
+
 interface PlaybackResponse {
   mimeType?: unknown
   durationMs?: unknown

@@ -1000,6 +1000,65 @@ async function alignedDownloads(orgId, meetingId, requestedTrack) {
   return (await alignedDownloadSources(orgId, meetingId, requestedTrack)).map(({ name, url }) => ({ name, url }));
 }
 
+/** "Weekly sync - 2026-12-03": the meeting's title and day, safe as a file name. */
+function audioFileBase(meeting) {
+  const title = String(meeting.title || '').trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '-').slice(0, 100).replace(/[. ]+$/, '') || 'Meeting';
+  const day = Date.parse(meeting.start_time || '');
+  return Number.isFinite(day) ? `${title} - ${new Date(day).toISOString().slice(0, 10)}` : title;
+}
+
+/** A path inside this project's storage, from a public object URL; null for anything else. */
+function ownStorageObject(url) {
+  try {
+    const target = new URL(url);
+    const own = new URL(process.env.SUPABASE_URL);
+    if (target.origin !== own.origin) return null;
+    const match = target.pathname.match(/^\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/(.+)$/);
+    return match ? { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A signed link that downloads the meeting's saved audio under the meeting's name.
+ * Kept recordings (browser, room, bot) use their seekable copy; older uploads use their stored file.
+ */
+async function audioDownload(orgId, meetingId) {
+  const { data: meeting, error } = await supabase
+    .from('meetings')
+    .select('id, org_id, title, start_time, recording_job, audio_file_url')
+    .eq('id', meetingId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!meeting || meeting.org_id !== orgId) throw new RecorderError(404, 'There is no saved audio for this meeting.');
+  const job = meeting.recording_job;
+  const removed = Boolean(job?.retentionDeletedAt || job?.audioRemovedAt);
+  if (removed) throw new RecorderError(404, 'The audio for this meeting was removed.');
+  const base = audioFileBase(meeting);
+  const sign = async (bucket, path, ext) => {
+    const name = `${base}.${ext}`;
+    const { data, error: signError } = await supabase.storage.from(bucket)
+      .createSignedUrl(path, PLAYBACK_FILE_TTL_S, { download: name });
+    if (signError || !data?.signedUrl) throw new RecorderError(503, 'The audio download could not be prepared.');
+    return { name, url: data.signedUrl };
+  };
+  const extOf = (path, fallback) => (String(path).match(/\.([a-z0-9]{2,4})$/i)?.[1] || fallback).toLowerCase();
+  if (job?.status === 'done' && typeof job.playbackFile === 'string' && job.playbackFile.startsWith(`${recordingFolder(orgId, meetingId)}/`)) {
+    return sign(BUCKET, job.playbackFile, extOf(job.playbackFile, EXT[baseMime(job.mimeType)] || 'webm'));
+  }
+  if (job?.status === 'recording') throw new RecorderError(409, 'The meeting is still being recorded.');
+  if (job?.source === 'bot' && job.botSessionId) {
+    if (job.audioCopy?.state === 'failed' && (Number(job.audioCopy.attempts) || 0) >= 4) {
+      throw new RecorderError(404, 'The bot audio could not be saved.');
+    }
+    throw new RecorderError(409, 'The audio is still being saved.');
+  }
+  const stored = meeting.audio_file_url ? ownStorageObject(meeting.audio_file_url) : null;
+  if (stored) return sign(stored.bucket, stored.path, extOf(stored.path, 'webm'));
+  throw new RecorderError(404, 'There is no saved audio file for this meeting.');
+}
+
 async function signedPieces(pieces, mimeType, expectedCount) {
   if (!pieces.length || pieces[0].seq !== 0) throw new RecorderError(404, 'There is no recording to play.');
   if (expectedCount && (pieces.length !== expectedCount || pieces.some((piece, index) => piece.seq !== index))) {
@@ -1098,6 +1157,7 @@ module.exports = {
   patchRoomRecording,
   saveRoomPlayback,
   alignedDownloads,
+  audioDownload,
   loadAlignedRecording,
   alignedDownloadSources,
   alignedParticipantTracks,

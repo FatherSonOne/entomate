@@ -104,8 +104,9 @@ function mockBucket(bucket) {
       if (!buf) return { data: null, error: { message: 'not found' } };
       return { data: { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) }, error: null };
     },
-    async createSignedUrl(path, expiresIn) {
-      return { data: { signedUrl: `https://signed.test/${path}?ttl=${expiresIn}` }, error: null };
+    async createSignedUrl(path, expiresIn, options) {
+      const download = options?.download ? `&download=${encodeURIComponent(options.download)}` : '';
+      return { data: { signedUrl: `https://signed.test/${path}?ttl=${expiresIn}${download}` }, error: null };
     },
     async createSignedUrls(paths, expiresIn) {
       return { data: paths.map((p) => ({ path: p, signedUrl: `https://signed.test/${p}?ttl=${expiresIn}`, error: null })), error: null };
@@ -249,6 +250,46 @@ describe('parseTimestampedTranscript', () => {
 });
 
 describe('recorder routes', () => {
+  test('audio download signs the saved copy under the meeting name, and says why when there is none', async () => {
+    const saved = '00000000-0000-4000-8000-000000000061';
+    const saving = '00000000-0000-4000-8000-000000000062';
+    const uploaded = '00000000-0000-4000-8000-000000000063';
+    const removed = '00000000-0000-4000-8000-000000000064';
+    const pasted = '00000000-0000-4000-8000-000000000065';
+    const prevUrl = process.env.SUPABASE_URL;
+    process.env.SUPABASE_URL = 'https://proj.supabase.co';
+    mockDb.meetings.push(
+      { id: saved, org_id: ORG_A, created_by: MEMBER, title: 'Launch: sync?', start_time: '2026-12-03T22:31:00Z',
+        recording_job: { status: 'done', source: 'bot', botSessionId: 'b1', audioKept: true, playbackFile: `${ORG_A}/${saved}/playback.webm` } },
+      { id: saving, org_id: ORG_A, created_by: MEMBER, title: 'Saving',
+        recording_job: { status: 'done', source: 'bot', botSessionId: 'b2', audioKept: true, playbackFile: null, audioCopy: { state: 'copying', attempts: 1 } } },
+      { id: uploaded, org_id: ORG_A, created_by: MEMBER, title: 'Upload', start_time: '2026-11-01T10:00:00Z',
+        audio_file_url: 'https://proj.supabase.co/storage/v1/object/public/recordings/u1/call.mp3' },
+      { id: removed, org_id: ORG_A, created_by: MEMBER, title: 'Gone',
+        recording_job: { status: 'done', audioKept: false, audioRemovedAt: '2026-12-01T00:00:00Z', playbackFile: null } },
+      { id: pasted, org_id: ORG_A, created_by: MEMBER, title: 'Pasted', audio_file_url: 'https://elsewhere.test/a.mp3' },
+    );
+    try {
+      const server = app();
+      const route = (id) => `/api/recordings/${id}/audio-download`;
+      await request(server).get(route(saved)).expect(401);
+      await request(server).get(route(saved)).set(as(OUTSIDER)).expect(404);
+      const ok = await request(server).get(route(saved)).set(as(MEMBER)).expect(200);
+      expect(ok.body.name).toBe('Launch- sync- - 2026-12-03.webm');
+      expect(ok.body.url).toContain(`${ORG_A}/${saved}/playback.webm`);
+      expect(ok.body.url).toContain('download=Launch-%20sync-%20-%202026-12-03.webm');
+      const wait = await request(server).get(route(saving)).set(as(MEMBER)).expect(409);
+      expect(wait.body.error).toMatch(/still being saved/);
+      const legacy = await request(server).get(route(uploaded)).set(as(MEMBER)).expect(200);
+      expect(legacy.body).toMatchObject({ name: 'Upload - 2026-11-01.mp3' });
+      expect(legacy.body.url).toContain("signed.test/u1/call.mp3");
+      await request(server).get(route(removed)).set(as(MEMBER)).expect(404);
+      await request(server).get(route(pasted)).set(as(MEMBER)).expect(404);
+    } finally {
+      process.env.SUPABASE_URL = prevUrl;
+    }
+  });
+
   test('echo preview checks meeting access, the clip range, and source coverage', async () => {
     const id = '00000000-0000-4000-8000-000000000053';
     const source = { pieces: 1, durationMs: 8000, playbackFile: 'playback' };

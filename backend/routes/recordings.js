@@ -177,6 +177,17 @@ router.get('/:id/waveform', authenticate, async (req, res) => {
   }
 });
 
+// The meeting's saved audio as one file, named after the meeting (Export menu).
+router.get('/:id/audio-download', authenticate, async (req, res) => {
+  try {
+    const orgId = await meetingNotes.assertMeetingAccess(req.user?.id, req.params.id);
+    res.set('Cache-Control', 'no-store');
+    res.json(await recorder.audioDownload(orgId, req.params.id));
+  } catch (err) {
+    sendError(res, err, 'audio download');
+  }
+});
+
 router.get('/:id/track-downloads/:track', authenticate, async (req, res) => {
   try {
     const { id, track } = req.params;
