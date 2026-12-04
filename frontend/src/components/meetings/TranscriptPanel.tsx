@@ -394,7 +394,7 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
                 setQuery('')
               }
             }}
-            placeholder={onAsk ? 'Search the transcript, or ask a question' : 'Search transcript'}
+            placeholder={onAsk ? 'Search or ask a question' : 'Search transcript'}
             className={`${INPUT} pl-8`}
             autoComplete="off"
             enterKeyHint={enterAsks ? 'send' : 'search'}
@@ -423,7 +423,7 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
             title={enterAsks ? 'Enter asks this meeting' : 'Ask this meeting'}
           >
             {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
-            {asking ? 'Asking' : 'Ask'}
+            <span className="bs-tx-ask-word">{asking ? 'Asking' : 'Ask'}</span>
           </button>
         )}
       </form>
@@ -493,7 +493,7 @@ export function TranscriptPanel({ meetingId, segments, onRenamed, suggestions, f
               setRenaming(null)
               setError(null)
             }}>
-              <GitMerge className="h-3.5 w-3.5" aria-hidden="true" /> Merge speakers
+              <GitMerge className="h-3.5 w-3.5" aria-hidden="true" /> <span className="bs-tx-merge-word">Merge speakers</span>
             </button>
           )}
         </div>

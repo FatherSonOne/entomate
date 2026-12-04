@@ -564,6 +564,8 @@ export default function MeetingDetail() {
   const canRepairTranscript = currentMeeting && keptRecording && recordingJob.roomCapture === 'daily'
     && recordingJob.status === 'done' && Boolean(timedSegments?.length)
 
+  // Phone always uses the compact header; desktop follows the collapse key.
+  const headCompact = compactHead || isPhone
   const headToggle = (
     <Key
       iconOnly
@@ -723,14 +725,13 @@ export default function MeetingDetail() {
   const followUpEditing = activeTab === 'followup' && followUp.editing
   const followUpBlocker = followUp.data ? sendBlocker(followUp.data) : 'Loading'
 
-  const actions = editingTitle ? (
-    <>
-      <Key onClick={() => setEditingTitle(false)} disabled={saving}>Cancel</Key>
-      <Key variant="primary" onClick={saveTitle} disabled={saving}>
-        {saving && <Loader2 className="animate-spin" aria-hidden="true" />}Save title
-      </Key>
-    </>
-  ) : (
+  const exportEntries = [
+    { key: 'recap-pdf', label: 'Recap PDF', disabled: exportBusy, onSelect: () => handleExport('recap', 'pdf') },
+    { key: 'recap-docx', label: 'Recap Word (.docx)', disabled: exportBusy, onSelect: () => handleExport('recap', 'docx') },
+    { key: 'transcript-pdf', label: 'Transcript PDF', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'pdf') },
+    { key: 'transcript-docx', label: 'Transcript Word (.docx)', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'docx') },
+  ]
+  const moreMenu = (
     <>
       <Menu
         label="More actions"
@@ -751,23 +752,20 @@ export default function MeetingDetail() {
               onSelect: () => handleRewriteSummary(t.id),
             })),
           ] : []),
+          // Phone: the compact header shows only this menu and the primary key, so the other keys live here.
+          ...(isPhone ? [
+            { key: 'crm', label: 'Send to CRM', onSelect: handleSyncToCRM },
+            { kind: 'label', key: 'export', label: 'Export' },
+            ...exportEntries,
+          ] : []),
           { kind: 'label', key: 'more', label: 'Setup' },
           { key: 'intel', label: 'Intelligence profile', onSelect: () => setShowIntel(true) },
         ]}
       />
-      <Key icon={<ListChecks aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setShowIntel(true)}>Intelligence profile</Key>
-      <Key onClick={handleSyncToCRM}>Send to CRM</Key>
-      <span className="bs-sr" role="status">{exportStatus}</span>
-      <Menu
-        label="Export meeting"
-        trigger={<ProgressLabel phase={exportPhase('header')} idle="Export" busy="Preparing" done="Downloaded" error="Export failed" />}
-        entries={[
-          { key: 'recap-pdf', label: 'Recap PDF', disabled: exportBusy, onSelect: () => handleExport('recap', 'pdf') },
-          { key: 'recap-docx', label: 'Recap Word (.docx)', disabled: exportBusy, onSelect: () => handleExport('recap', 'docx') },
-          { key: 'transcript-pdf', label: 'Transcript PDF', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'pdf') },
-          { key: 'transcript-docx', label: 'Transcript Word (.docx)', disabled: exportBusy || !hasTranscript, onSelect: () => handleExport('transcript', 'docx') },
-        ]}
-      />
+    </>
+  )
+  const primaryKeys = (
+    <>
       {followUpEditing ? (
         <Key onClick={openShareModal}>Share recap</Key>
       ) : followUpPrimary ? (
@@ -788,6 +786,28 @@ export default function MeetingDetail() {
           Share recap{meeting.chat_posted && <span className="bs-k">Posted</span>}
         </Key>
       )}
+    </>
+  )
+
+  const actions = editingTitle ? (
+    <>
+      <Key onClick={() => setEditingTitle(false)} disabled={saving}>Cancel</Key>
+      <Key variant="primary" onClick={saveTitle} disabled={saving}>
+        {saving && <Loader2 className="animate-spin" aria-hidden="true" />}Save title
+      </Key>
+    </>
+  ) : (
+    <>
+      {moreMenu}
+      <Key icon={<ListChecks aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setShowIntel(true)}>Intelligence profile</Key>
+      <Key onClick={handleSyncToCRM}>Send to CRM</Key>
+      <span className="bs-sr" role="status">{exportStatus}</span>
+      <Menu
+        label="Export meeting"
+        trigger={<ProgressLabel phase={exportPhase('header')} idle="Export" busy="Preparing" done="Downloaded" error="Export failed" />}
+        entries={exportEntries}
+      />
+      {primaryKeys}
     </>
   )
 
@@ -906,19 +926,22 @@ export default function MeetingDetail() {
   return (
     <div className="bs-mtg bs-mtg-detail bs-meeting-workspace">
       <MeetingNavigation back={back} />
-      {compactHead ? (
+      {headCompact ? (
         // One row: title, a slim transport, then the keys. The full header is a key press away.
         <header className="bs-mtg-compact" data-testid="meeting-compact-head">
           <h1 className="bs-mtg-compact-title" title={meeting.title || 'Untitled meeting'}>{title}</h1>
           {miniTransport}
-          <div className="bs-title-acts bs-mtg-compact-acts">{headToggle}{actions}</div>
+          <div className="bs-title-acts bs-mtg-compact-acts">
+            {/* Phone is always compact: the ⋯ menu (which also holds Send to CRM and Export) and the primary key. */}
+            {isPhone && !editingTitle ? <>{moreMenu}{primaryKeys}</> : <>{!isPhone && headToggle}{actions}</>}
+          </div>
         </header>
       ) : (
         <TitleRule title={title} crumbs={<Breadcrumbs current={meeting.title || 'Untitled meeting'} />} meta={meta} actions={<>{headToggle}{actions}</>} />
       )}
 
       {/* While the minutes are written, RecordingStatus shows the loader with real stages for both engines. */}
-      {!compactHead && toRecordingJob(meeting.recording_job)?.status !== 'transcribing' && (searchParams.get('debrief') || meeting.recording_job?.source === 'bot') && (
+      {!headCompact && toRecordingJob(meeting.recording_job)?.status !== 'transcribing' && (searchParams.get('debrief') || meeting.recording_job?.source === 'bot') && (
         <BotDebrief meetingId={meeting.id} forced={Boolean(searchParams.get('debrief'))} onOpenTab={openTab} onMinutesReady={refreshMeeting} onJump={playMoment} plays={playable} />
       )}
 
@@ -955,7 +978,7 @@ export default function MeetingDetail() {
       )}
       {/* The player stays mounted while the header is compact, so playback carries on; the row drives it. */}
       {playable && (
-        <div className="bs-cell bs-mtg-player" hidden={compactHead}>
+        <div className="bs-cell bs-mtg-player" hidden={headCompact}>
           <RecordingPlayer
             key={meeting.id}
             ref={playerRef}
@@ -997,7 +1020,7 @@ export default function MeetingDetail() {
         <LiveMeetingInsights key={`live-insights:${meeting.id}:${recapActionVersion}`} roomId={meeting.id}
           onSource={line => jumpToTranscript(line.atMs, false, line.id)} onTask={refreshMeeting} />
       )}
-      {showTape && !compactHead && (
+      {showTape && !headCompact && (
         <div className="bs-cell bs-mtg-tape">
           <Display className="bs-transport">
             <span className="bs-transport-reel bs-dt" aria-hidden="true" />

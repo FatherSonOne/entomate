@@ -3715,9 +3715,9 @@ html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-pr
 @media (max-width: 767.98px) {
   .bs-mtg-compact { gap: 8px 10px; }
   .bs-mtg-compact-title { font-size: 19px; }
-  /* Phone: title + collapse key on the first line, the slim transport under it; the other keys wait for Expand. */
-  .bs-mtg-compact-acts > :not(.bs-mtg-head-toggle) { display: none; }
-  .bs-mtg-compact-acts { order: 2; }
+  /* Phone (always compact): title, ⋯ and the primary key on one line, the slim transport under it. */
+  .bs-mtg-compact-acts { order: 2; gap: 6px; }
+  .bs-mtg-compact-acts .bs-key { height: 30px; padding: 0 10px; font-size: 12px; }
   .bs-disp.bs-mtg-mini { order: 3; flex: 1 1 100%; }
 }
 
@@ -3771,3 +3771,27 @@ html[data-motion="reduce"] .bs-prog-line[data-phase="done"] i { animation: bs-pr
 @keyframes mtg-head-out { to { opacity: 0; } }
 @keyframes mtg-head-in { from { opacity: 0; } }
 .bs-mtg-player[hidden] { display: none !important; }
+
+/* Phone: the meeting page stays tight so the transcript gets the screen. */
+@media (max-width: 767.98px) {
+  .bs-mtg-compact { padding-bottom: 8px; }
+  .bs-mtg-compact-title { font-size: 17px; }
+  .bs-disp.bs-mtg-mini { padding: 3px 4px 3px 8px; }
+  .bs-mtg-mini .bs-key { height: 24px; min-width: 24px; }
+  .bs-mtg-body > .bs-cell { padding-top: 10px; }
+  .bs-mtg-detail .bs-tabs [role="tab"] { padding: 8px 2px 8px; font-size: 12.5px; }
+  .bs-mtg-room { padding-top: 8px; }
+  .bs-transcript { padding-top: 6px; }
+  .bs-transcript .bs-tx-bar { margin-bottom: 8px; gap: 6px; }
+  .bs-transcript .bs-tx-bar .bs-tx-ask { padding: 0 10px; }
+  .bs-transcript .bs-tx-ask-word, .bs-tx-hint { display: none; }
+  /* One speaker row that scrolls sideways inside itself; the page never does. */
+  .bs-transcript .bs-tx-speakers { margin-bottom: 6px; }
+  .bs-transcript .bs-tx-speakers > [role="group"] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .bs-transcript .bs-tx-speakers > [role="group"]::-webkit-scrollbar { display: none; }
+  .bs-transcript .bs-tx-speakers > [role="group"] li { flex: none; }
+  .bs-transcript .bs-tx-speakers-label, .bs-transcript .bs-tx-merge-word { display: none; }
+  .bs-transcript .bs-tx-merge { flex: none; margin-left: 0; }
+  .bs-transcript [data-testid="transcript-line"] { grid-template-columns: 2.7rem minmax(0, 1fr); padding: 8px 2px 8px 0; font-size: 13px; line-height: 1.5; column-gap: 8px; }
+  .bs-transcript .bs-meeting-line-actions .bs-key.sm { height: 22px; padding: 0 7px; font-size: 11px; }
+}
