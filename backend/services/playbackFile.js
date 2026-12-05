@@ -20,6 +20,10 @@ const MUXER_FLAGS = { webm: ['-cues_to_front', '1'], m4a: ['-movflags', '+fastst
 const TIMEOUT_MS = 2 * 60 * 1000;
 const WAVEFORM_BARS = 160;
 const WAVEFORM_LIMIT_SECONDS = 9 * 60 * 60;
+const SPEECH_BITRATE = 16_000;
+const MIN_OPUS_BITRATE = 500;
+// Budget for container overhead when storing 60 ms Opus frames.
+const WEBM_OVERHEAD_BITS_PER_SECOND = 1_200;
 
 // Measure a peak every quarter second before combining measurements into the display's bars.
 const PEAK_FILTER = 'aresample=8000:async=1:first_pts=0,asetnsamples=n=2000:p=0,' +
@@ -72,21 +76,37 @@ async function makeSeekable(buffer, ext) {
   }
 }
 
-/**
- * Speech-quality audio from a meeting bot's recording (an MP4 with video), small
- * enough for the recordings bucket: mono Opus at 16 kbps is about 7 MB an hour.
- * Reads and writes files, so a long video never sits in memory.
- * @param {string} inputPath
- * @param {string} outputPath  a .webm path
- * @returns {Promise<number>} duration in ms (0 when ffprobe could not tell)
- */
-async function extractSpeechAudio(inputPath, outputPath) {
+async function encodeSpeechAudio(inputPath, outputPath, bitrate, constantBitrate = false) {
   await run('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath,
-    '-vn', '-ac', '1', '-c:a', 'libopus', '-b:a', '16k', '-application', 'voip',
+    '-vn', '-ac', '1', '-c:a', 'libopus', '-b:a', String(bitrate), '-application', 'voip',
+    ...(constantBitrate ? ['-vbr', 'off', '-frame_duration', '60'] : []),
     ...MUXER_FLAGS.webm, outputPath,
   ], 10 * 60 * 1000);
-  return audioDuration(outputPath).catch(() => 0);
+}
+
+/**
+ * Make seekable speech audio from a bot recording. If the standard copy
+ * exceeds the byte limit, encode the original again at a bitrate sized for
+ * the full audio timeline. The upload only gets a complete file.
+ * @param {string} inputPath
+ * @param {string} outputPath  a .webm path
+ * @param {number} [maxBytes]  storage limit for the resulting file
+ * @returns {Promise<number>} duration in ms (0 when ffprobe could not tell)
+ */
+async function extractSpeechAudio(inputPath, outputPath, maxBytes) {
+  await encodeSpeechAudio(inputPath, outputPath, SPEECH_BITRATE);
+  const durationMs = await audioDuration(outputPath).catch(() => 0);
+  if (maxBytes == null || (await fs.stat(outputPath)).size <= maxBytes) return durationMs;
+
+  const fullDurationMs = durationMs || await audioDuration(inputPath);
+  const budgetBitsPerSecond = maxBytes * 8_000 / fullDurationMs;
+  const bitrate = Math.min(SPEECH_BITRATE, Math.floor(budgetBitsPerSecond * 0.95) - WEBM_OVERHEAD_BITS_PER_SECOND);
+  if (bitrate < MIN_OPUS_BITRATE) throw new Error('Recording cannot fit the storage limit at a supported audio bitrate.');
+
+  await encodeSpeechAudio(inputPath, outputPath, bitrate, true);
+  if ((await fs.stat(outputPath)).size > maxBytes) throw new Error('Compressed recording exceeds the storage limit.');
+  return audioDuration(outputPath).catch(() => fullDurationMs);
 }
 
 async function audioDuration(file) {

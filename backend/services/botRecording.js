@@ -4,10 +4,9 @@
  * Recall keeps the bot's recording (an MP4 with video) behind a pre-signed
  * link that expires, and keeps the file itself only for its retention period,
  * so the meeting page could not play bot meetings. After the transcript has
- * become a meeting, this downloads the recording, keeps speech-quality audio
- * only (services/playbackFile.extractSpeechAudio, ~7 MB an hour) and saves it
- * as the meeting's playback file in the private meeting-recordings bucket,
- * where the recorder's files live. The meeting's recording_job then reads
+ * become a meeting, this downloads the recording and makes a speech-quality
+ * playback copy sized for the private meeting-recordings bucket.
+ * The meeting's recording_job then reads
  * { status: 'done', source: 'bot', audioKept: true, playbackFile }, so the
  * existing playback, "remove audio" and retention paths all apply.
  *
@@ -29,6 +28,7 @@ const log = require('../utils/log');
 const playbackFile = require('./playbackFile');
 
 const BUCKET = 'meeting-recordings';
+const PLAYBACK_MAX_BYTES = 10 * 1024 * 1024; // meeting-recordings file_size_limit
 const MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB of video is far past any meeting
 
 const db = () => supabaseAdmin;
@@ -129,7 +129,7 @@ async function copyBotRecording(sessionId) {
     const input = path.join(dir, 'recording');
     const output = path.join(dir, 'playback.webm');
     await download(url, input);
-    const durationMs = await playbackFile.extractSpeechAudio(input, output);
+    const durationMs = await playbackFile.extractSpeechAudio(input, output, PLAYBACK_MAX_BYTES);
     const audio = await fsp.readFile(output);
     const storagePath = `${meeting.org_id}/${meeting.id}/playback.webm`;
     const { error } = await db().storage.from(BUCKET).upload(storagePath, audio, { contentType: 'audio/webm', upsert: true });

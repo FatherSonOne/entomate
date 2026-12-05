@@ -46,6 +46,7 @@ test('prefers audio over video when Recall has both', () => {
 
 test('saves speech audio as the meeting playback file', async () => {
   await expect(copyBotRecording('s1')).resolves.toEqual({ status: 'saved' });
+  expect(mockExtract).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), 10 * 1024 * 1024);
   expect(mockState.uploads[0]).toEqual({ p: 'o1/m1/playback.webm', opts: { contentType: 'audio/webm', upsert: true } });
   expect(mockState.updates.at(-1).recording_job).toMatchObject({
     status: 'done', source: 'bot', botSessionId: 's1', audioKept: true, playbackFile: 'o1/m1/playback.webm', durationMs: 50000,
