@@ -7,14 +7,15 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
-const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
-const { makeSeekable, exportAudioRange, renderAlignedAudio, readMicBleedAudio } = require('../services/playbackFile');
+const { makeSeekable, extractSpeechAudio, exportAudioRange, renderAlignedAudio, readMicBleedAudio } = require('../services/playbackFile');
 const { encodeStereoWave } = require('../services/echoRepairAudio');
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 const maybe = hasFfmpeg ? test : test.skip;
+const withAudioProbe = hasFfmpeg && spawnSync('ffprobe', ['-version'], { windowsHide: true }).status === 0 ? test : test.skip;
 
 /** EBML ids: Duration (0x4489) in Info, and Cues (0x1C53BB6B), the seek index. */
 const DURATION = Buffer.from([0x44, 0x89]);
@@ -53,6 +54,42 @@ describe('makeSeekable', () => {
     await expect(makeSeekable(Buffer.from('x'), 'mp3')).rejects.toThrow(/No playback format/);
   });
 });
+
+withAudioProbe('compresses oversized bot audio and preserves seek times across its full duration', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'entomate-bot-audio-test-'));
+  try {
+    const input = path.join(dir, 'source.wav');
+    const standard = path.join(dir, 'standard.webm');
+    const compressed = path.join(dir, 'compressed.webm');
+    const source = spawnSync('ffmpeg', [
+      '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=19',
+      '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=1',
+      '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=10',
+      '-filter_complex', '[0:a][1:a][2:a]concat=n=3:v=0:a=1[a]',
+      '-map', '[a]', input,
+    ], { windowsHide: true });
+    expect(source.status).toBe(0);
+
+    const budget = 40_000;
+    await extractSpeechAudio(input, standard, 10 * 1024 * 1024);
+    expect((await readFile(standard)).length).toBeGreaterThan(budget);
+
+    const duration = await extractSpeechAudio(input, compressed, budget);
+    const bytes = await readFile(compressed);
+    expect(bytes.length).toBeLessThanOrEqual(budget);
+    expect(Math.abs(duration - 30_000)).toBeLessThan(70);
+    expect(bytes.indexOf(CUES)).toBeGreaterThan(0);
+    expect(bytes.indexOf(CUES)).toBeLessThan(bytes.indexOf(Buffer.from([0x1f, 0x43, 0xb6, 0x75])));
+
+    const samples = await readMicBleedAudio(compressed, path.join(dir, 'seek.pcm'), 19_600, 20_400, 8000);
+    const peak = (start, end) => Math.max(...samples.slice(start, end).map(Math.abs));
+    expect(peak(0, 2_400)).toBeLessThan(0.01);
+    expect(peak(4_000, 6_000)).toBeGreaterThan(0.05);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30000);
 
 maybe('renders only the delayed pickup out of a participant mix during overlapping audio', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'entomate-bleed-render-'));
