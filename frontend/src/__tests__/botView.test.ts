@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  debriefToNotify, elapsedMs, formatElapsed, isDebriefDelayed, markSeen, phaseSignal, readSeen, runTitle,
+  botNowRuns, debriefToNotify, elapsedMs, formatElapsed, isDebriefDelayed, markSeen, phaseSignal, readSeen, runSignal, runTitle,
   type BotSessionView,
 } from '../services/botView'
 
@@ -77,5 +77,26 @@ describe('lobby signal', () => {
     expect(phaseSignal('joining', true).word).toBe('Waiting to be admitted')
     expect(phaseSignal('joining').word).toBe('Joining')
     expect(phaseSignal('live', true).word).toBe('Recording')
+  })
+})
+
+describe('botNowRuns', () => {
+  test('live, lobby, soon, writing and finished runs, each with a line in words', () => {
+    const list = botNowRuns([
+      run({ sessionId: 'live', phase: 'live', status: 'in_call', endedAt: null, recordingSince: '2026-11-22T15:00:30Z', heard: null }),
+      run({ sessionId: 'lobby', phase: 'joining', status: 'joining', endedAt: null, lobbySince: '2026-11-22T15:58:00Z' }),
+      run({ sessionId: 'soon', phase: 'scheduled', status: 'pending', endedAt: null, joinAt: '2026-11-22T16:30:00Z' }),
+      run({ sessionId: 'later', phase: 'scheduled', status: 'pending', endedAt: null, joinAt: '2026-11-22T19:30:00Z' }),
+      run({ sessionId: 'quiet', phase: 'stopped', endedAt: '2026-11-22T15:15:00Z', minutesOutcome: 'nothing_heard', inCallAt: '2026-11-22T15:00:00Z' }),
+      run({ sessionId: 'old', phase: 'ready', endedAt: '2026-11-22T10:00:00Z' }),
+    ], NOW)
+    expect(list.map((r) => r.view.sessionId)).toEqual(['live', 'lobby', 'soon', 'quiet'])
+    expect(list[0]).toMatchObject({ word: 'Recording', moving: true })
+    expect(list[0]?.detail).toMatch(/nothing heard yet/)
+    expect(list[1]?.detail).toMatch(/lobby/)
+    expect(list[3]).toMatchObject({ word: 'Nobody spoke', moving: false })
+  })
+  test('minutes that failed say so', () => {
+    expect(runSignal(run({ phase: 'failed', minutesOutcome: 'failed' }))).toEqual({ tone: 'brand', word: 'Minutes failed' })
   })
 })

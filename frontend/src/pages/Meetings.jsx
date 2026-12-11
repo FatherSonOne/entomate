@@ -17,6 +17,7 @@ import {
   meetingDate, meetingLengthMs, meetingStatus, plural, isAutoTitle } from '../services/meetingView'
 import SendBotKey from '../components/bot/SendBotKey'
 import UpcomingMeetings from '../components/meetings/UpcomingMeetings'
+import BotNow from '../components/bot/BotNow'
 import { MeetingNavigation, MeetingTrail, START } from '../components/meetings/MeetingNavigation'
 
 const PAGE_SIZE = 20
@@ -443,6 +444,7 @@ export default function Meetings({ upcoming = false }) {
 
   const pastContent = (
     <>
+      <BotNow />
       <nav aria-label="Browse by month" className="bs-meeting-months">
         <span className="bs-lbl">Browse by month</span>
         <div className="bs-meeting-month-links">

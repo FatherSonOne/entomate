@@ -19,6 +19,8 @@ import {
   priorityConfidence, priorityTone, recordingStartedAt, startOfDay, todaySchedule,
 } from '../services/todayView'
 import SendBotKey from '../components/bot/SendBotKey'
+import { BotNowList, useBotNow } from '../components/bot/BotNow'
+import { isActive as botIsActive } from '../services/botView'
 
 /**
  * 01 Today (Bench Swiss, direction A "Bench"): what's live or next, the action items
@@ -118,6 +120,9 @@ export default function Today() {
   // ── Derived view ────────────────────────────────────────────
   const events = useMemo(() => calendarEvents(upcoming), [upcoming])
   const live = useMemo(() => liveMeeting(meetings), [meetings])
+  // A bot in (or on its way to, or just out of) a call: the top display follows it.
+  const botRuns = useBotNow()
+  const botTop = botRuns.find((r) => r.moving && r.view.phase !== 'scheduled') || null
   const next = useMemo(() => nextEvent(events), [events])
 
   // Google sign-in for the calendar, back to Today afterwards (the Calendar page is off the sidebar).
@@ -155,7 +160,7 @@ export default function Today() {
       .catch(() => { if (!cancelled) setCarryForward(null) })
     return () => { cancelled = true }
   }, [anchorKey]) // keyed on the anchor, not the object
-  const now = useNow(Boolean(live || next))
+  const now = useNow(Boolean(live || next || botTop))
 
   // Cheap to derive; recomputed each tick so buckets roll over at midnight.
   const groups = groupActionItems(items, now, ITEM_ROWS)
@@ -219,6 +224,29 @@ export default function Today() {
           </div>
           <div className="bs-today-disp-keys">
             <Key size="sm" onDisplay onClick={() => navigate(`/meetings/${live.id}`)}>Open meeting</Key>
+          </div>
+        </Display>
+      )
+    }
+    if (botTop) {
+      const v = botTop.view
+      const since = v.phase === 'live' ? (v.recordingSince || v.inCallAt) : v.phase === 'joining' ? v.lobbySince : null
+      return (
+        <Display className="bs-today-disp" data-testid="today-bot">
+          <div className="bs-today-disp-head">
+            <Signal tone={botTop.tone}>{v.phase === 'live' ? `Bot · ${botTop.word.toLowerCase()}` : botTop.word}</Signal>
+            <span className="bs-lbl">{v.autoJoin ? 'Sent by your calendar' : 'Sent by hand'}</span>
+          </div>
+          <div className="bs-today-disp-main">
+            <div className={`bs-disp-big ${v.phase === 'live' ? 'bs-today-live' : ''}`}>
+              {since ? hms(now.getTime() - Date.parse(since)) : '··:··'}
+            </div>
+            <div className="bs-today-disp-title">{v.title || 'Bot meeting'}</div>
+            <div className="bs-lbl">{botTop.detail}</div>
+          </div>
+          <div className="bs-today-disp-keys">
+            {botIsActive(v.phase) && <Key size="sm" onDisplay onClick={() => navigate(`/bot/live/${v.sessionId}`)}>Open live room</Key>}
+            <Key size="sm" onDisplay onClick={() => navigate(`/meetings/${v.meetingId}`)}>Open meeting</Key>
           </div>
         </Display>
       )
@@ -380,6 +408,12 @@ export default function Today() {
       <Grid>
         <Cell span={8}>{renderTop()}</Cell>
         <Cell span={4} className="bs-today-ro">{readouts}</Cell>
+
+        {botRuns.some((r) => r !== botTop) && (
+          <Cell span={8}>
+            <BotNowList runs={botRuns.filter((r) => r !== botTop)} title={botTop ? 'Other bots' : 'Your bot now'} />
+          </Cell>
+        )}
 
         {anchor && carryForward && (carryForward.openCount > 0 || carryForward.doneCount > 0) && (
           <Cell span={8}>

@@ -128,3 +128,36 @@ describe('bot sent the night before', () => {
     expect(inCallAt({ started_at: '2026-12-01T10:00:00Z' })).toBe('2026-12-01T10:00:00Z');
   });
 });
+
+describe('minutes outcome after a recorded call', () => {
+  const recorded = {
+    ...base, status: 'completed', ended_at: '2026-11-22T15:24:00Z',
+    events: [{ event: 'in_call_recording', at: '2026-11-22T15:01:00Z' }]
+  };
+  test('nobody spoke: stopped at once, with the outcome', () => {
+    const s = { ...recorded, live_state: { minutes: { state: 'nothing_heard' } } };
+    const v = buildBotView({ session: s, now: NOW });
+    expect(v.phase).toBe('stopped');
+    expect(v.minutesOutcome).toBe('nothing_heard');
+  });
+  test('minutes failed: failed, with a plain reason', () => {
+    const v = buildBotView({ session: { ...recorded, live_state: { minutes: { state: 'failed' } } }, now: NOW });
+    expect(v.phase).toBe('failed');
+    expect(v.minutesOutcome).toBe('failed');
+    expect(v.failure).toMatch(/could not write the minutes/);
+  });
+  test('retrying stays processing', () => {
+    const v = buildBotView({ session: { ...recorded, live_state: { minutes: { state: 'retrying', attempts: 1 } } }, now: NOW });
+    expect(v.phase).toBe('processing');
+    expect(v.minutesOutcome).toBe('retrying');
+  });
+  test('a recorded call with no meeting and no outcome reads failed after an hour, not "stopped"', () => {
+    expect(sessionPhase({ ...recorded, ended_at: '2026-11-22T15:00:00Z' }, null, NOW)).toBe('processing');
+    expect(sessionPhase({ ...recorded, ended_at: '2026-11-22T14:00:00Z' }, null, NOW)).toBe('failed');
+  });
+  test('a lobby failure keeps its own reason', () => {
+    const v = buildBotView({ session: { ...base, status: 'failed', failure_reason: 'waiting_room_timeout' }, now: NOW });
+    expect(v.minutesOutcome).toBe(null);
+    expect(v.failure).toMatch(/lobby/);
+  });
+});

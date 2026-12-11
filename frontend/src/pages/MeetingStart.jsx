@@ -5,6 +5,7 @@ import { Mic, Video } from 'lucide-react'
 import { Display, Key, Section, Signal, TitleRule } from '../components/bench'
 import { MeetingNavigation, ROOM, WORKSPACE } from '../components/meetings/MeetingNavigation'
 import SendBotKey from '../components/bot/SendBotKey'
+import BotNow from '../components/bot/BotNow'
 import { liveRoomsApi, meetingsApi } from '../services/api'
 import { formatLength, meetingDate, meetingLengthMs, meetingStatus } from '../services/meetingView'
 
@@ -46,6 +47,7 @@ export default function MeetingStart() {
           <SendBotKey />
         </div>
       </Display>
+      <BotNow />
       {rooms.length > 0 && <section className="bs-meeting-recent">
         <Section title="Your live rooms" />
         <ul className="bs-meeting-recent-list">{rooms.map(room => (

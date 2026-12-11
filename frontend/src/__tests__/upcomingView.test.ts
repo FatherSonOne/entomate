@@ -75,3 +75,15 @@ describe('days and calendars', () => {
     expect(peopleLine(ev())).toBe('You, Dana Ruiz')
   })
 })
+
+describe('botPlan once the meeting has started', () => {
+  it('a bot in the call wins over "started without a bot"', () => {
+    expect(botPlan(ev({ join: false, reason: 'started', botStatus: 'in_call' }), true)).toMatchObject({ tone: 'live', word: 'Bot in call' })
+  })
+  it('a finished bot reads Recorded, booked or not', () => {
+    expect(botPlan(ev({ join: false, reason: 'started', botStatus: 'completed' }), true)).toMatchObject({ word: 'Recorded' })
+  })
+  it('a bot on its way reads joining, not recording', () => {
+    expect(botPlan(ev({ botStatus: 'joining' }), true)).toMatchObject({ word: 'Bot joining' })
+  })
+})

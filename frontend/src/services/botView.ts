@@ -57,6 +57,8 @@ export interface BotSessionView {
   /** The name the bot uses in the meeting (the workspace's choice, or Meet Mate). */
   botName?: string
   failure: string | null
+  /** Why a recorded call has no meeting: nobody spoke, the minutes failed (Try again), or a retry is running. */
+  minutesOutcome?: 'nothing_heard' | 'failed' | 'retrying' | null
   meetingReady: boolean
   marks: BotMark[]
   debrief: BotDebrief | null
@@ -109,6 +111,14 @@ export function phaseSignal(phase: BotPhase, inLobby = false): { tone: SignalTon
     case 'failed': return { tone: 'brand', word: 'Failed' }
     case 'stopped': return { tone: 'off', word: 'Stopped' }
   }
+}
+
+/** LED tone + word for one run, saying why a recorded call has no minutes. */
+export function runSignal(view: Pick<BotSessionView, 'phase' | 'lobbySince' | 'minutesOutcome'>): { tone: SignalTone; word: string } {
+  if (view.minutesOutcome === 'nothing_heard') return { tone: 'off', word: 'Nobody spoke' }
+  if (view.minutesOutcome === 'failed') return { tone: 'brand', word: 'Minutes failed' }
+  if (view.minutesOutcome === 'retrying') return { tone: 'ai', word: 'Retrying minutes' }
+  return phaseSignal(view.phase, Boolean(view.lobbySince))
 }
 
 /** The default name the bot uses in the meeting, so the host knows whom to admit. */
@@ -316,4 +326,70 @@ export function botNoticesToShow(
     if (last.get(s.sessionId) !== notice.key) notices.push({ sessionId: s.sessionId, meetingId: s.meetingId, notice })
   }
   return { notices, next }
+}
+
+// ── "Your bot now" (Today, Meetings) ─────────────────────────────────
+
+/** Finished runs stay on the strip this long, so "nobody spoke" or "minutes ready" is seen. */
+export const BOT_NOW_RECENT_MS = 3 * 60 * 60 * 1000
+/** A scheduled bot shows on the strip from this long before it joins. */
+export const BOT_NOW_SOON_MS = 60 * 60 * 1000
+
+export interface BotNowRun {
+  view: BotSessionView
+  tone: SignalTone
+  word: string
+  /** One line in words: when it joined, what it heard, what happened. */
+  detail: string
+  /** Still changing (scheduled soon, joining, live, writing): poll faster. */
+  moving: boolean
+}
+
+const clockOf = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+/**
+ * The bot runs worth showing on Today and Meetings right now: on its way, in the
+ * call, writing minutes, or finished in the last 3 hours with the result. Newest first.
+ */
+export function botNowRuns(sessions: ReadonlyArray<BotSessionView>, now = Date.now()): BotNowRun[] {
+  const out: BotNowRun[] = []
+  for (const v of sessions) {
+    const sig = runSignal(v)
+    if (v.phase === 'scheduled') {
+      const until = v.joinAt ? Date.parse(v.joinAt) - now : Infinity
+      if (until > BOT_NOW_SOON_MS) continue
+      out.push({ view: v, ...sig, detail: v.joinAt ? `Joins at ${clockOf(v.joinAt)}` : 'Booked', moving: true })
+      continue
+    }
+    if (v.phase === 'joining') {
+      out.push({
+        view: v, ...sig, moving: true,
+        detail: v.lobbySince ? `In the lobby since ${clockOf(v.lobbySince)}. Ask the host to admit ${botNameOf(v)}.` : 'On its way into the call',
+      })
+      continue
+    }
+    if (v.phase === 'live') {
+      const since = v.recordingSince || v.inCallAt
+      const heard = v.heard?.lines ? `heard ${v.heard.lines} ${v.heard.lines === 1 ? 'line' : 'lines'}, last at ${clockOf(v.heard.lastAt)}` : 'nothing heard yet'
+      const what = v.recording === false ? 'In the call, not recording' : since ? `Recording since ${clockOf(since)}` : 'In the call'
+      out.push({ view: v, ...sig, moving: true, detail: `${what} · ${heard}` })
+      continue
+    }
+    const ended = v.endedAt ? Date.parse(v.endedAt) : NaN
+    if (!Number.isFinite(ended) || now - ended > BOT_NOW_RECENT_MS) continue
+    if (v.phase === 'stopped' && !v.minutesOutcome && !v.inCallAt) continue // withdrawn before it joined
+    const left = `Left at ${clockOf(v.endedAt as string)}`
+    if (v.phase === 'processing') {
+      out.push({ view: v, ...sig, moving: true, detail: v.minutesOutcome === 'retrying' ? `${left} · trying again to write the minutes` : `${left} · writing the minutes` })
+    } else if (v.phase === 'ready') {
+      out.push({ view: v, tone: 'mint', word: 'Minutes ready', moving: false, detail: left })
+    } else if (v.minutesOutcome === 'nothing_heard') {
+      out.push({ view: v, ...sig, moving: false, detail: `${left} · it recorded, but nobody spoke` })
+    } else if (v.phase === 'failed') {
+      out.push({ view: v, ...sig, moving: false, detail: v.failure || 'The bot could not finish this meeting.' })
+    } else {
+      out.push({ view: v, ...sig, moving: false, detail: left })
+    }
+  }
+  return out
 }

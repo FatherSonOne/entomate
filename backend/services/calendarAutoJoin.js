@@ -987,6 +987,7 @@ async function preview(userId, tokens, settings, now = new Date()) {
 }
 
 const UPCOMING_MAX_DAYS = 90;
+const UPCOMING_BOT_LOOKBACK_MS = 12 * 60 * 60 * 1000;
 
 /** All-day events have a date, not a time. */
 function dayOf(event) {
@@ -1012,7 +1013,9 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
     .select('id, title, meeting_id, meeting_url, platform, org_id, calendar_event_key, status, join_at')
     .eq('consent_acknowledged_by', userId)
     .neq('status', 'stopped')
-    .gte('join_at', new Date(now.getTime() - GRACE_MS - MAX_LEAD_MINUTES * 60 * 1000).toISOString());
+    // Look back far enough to keep a bot that is in (or finished) a meeting still on the
+    // calendar; a 10-minute window lost it and the row said the meeting began without one.
+    .gte('join_at', new Date(now.getTime() - UPCOMING_BOT_LOOKBACK_MS).toISOString());
   if (error) throw error;
   const scoped = (sessions || []).filter(x => !s.org_id || !x.org_id || x.org_id === s.org_id);
   const byKey = new Map(scoped.filter(x => x.calendar_event_key).map(x => [x.calendar_event_key, x]));
@@ -1056,7 +1059,9 @@ async function upcoming(userId, tokens, settings, { days = 60, now = new Date() 
         canSchedule: Boolean(scheduledAt && startOf(e).getTime() > now.getTime() + RECALL_SCHEDULE_NOTICE_MS),
         organizer,
         attendees: (e.attendees || []).filter((a) => !a.resource).map((a) => ({ name: a.displayName || null, email: a.email || null, self: Boolean(a.self) })),
-        botStatus: session?.status || null,
+        botStatus: manual?.status || session?.status || null,
+        botSessionId: manual?.id || session?.id || null,
+        botMeetingId: manual?.meeting_id || session?.meeting_id || null,
         joinAt: manual?.join_at || session?.join_at || (booking?.decision === 'schedule' ? scheduledAt?.toISOString() || null : (d.join ? targetArrival(e, s).toISOString() : null)),
         htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : null,
         meetingLink: manual?.meeting_url || room?.url || null,
@@ -1079,6 +1084,9 @@ async function runAutoJoin(now = new Date()) {
   // Runs Recall stopped telling us about are closed, so they cannot sit on the live panel.
   await require('./botOrchestrator').closeForgottenRuns(now)
     .catch((err) => log.warn('[AutoJoin] forgotten-run sweep failed', { error: err.message }));
+  // Minutes that never arrived get another try, then a clear "failed" with Try again.
+  await require('./botOrchestrator').rescueStuckMinutes(now)
+    .catch((err) => log.warn('[AutoJoin] stuck-minutes sweep failed', { error: err.message }));
   if (!calendar().isConfigured() || !process.env.RECALL_API_KEY) {
     return { users: 0, skipped: 'not_configured' };
   }

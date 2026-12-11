@@ -42,6 +42,9 @@ export interface UpcomingEvent {
   bookedPlatform?: string | null
   standaloneMeetingId?: string | null
   sessionId?: string | null
+  /** The bot run for this meeting, and the meeting it writes (live room, minutes). */
+  botSessionId?: string | null
+  botMeetingId?: string | null
   manualTitle?: string | null
   joinAt?: string | null
   booking?: 'schedule' | 'cancel' | null
@@ -98,6 +101,8 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     bookedPlatform: str(r.bookedPlatform),
     standaloneMeetingId: str(r.standaloneMeetingId),
     sessionId: str(r.sessionId),
+    botSessionId: str(r.botSessionId),
+    botMeetingId: str(r.botMeetingId),
     manualTitle: str(r.manualTitle),
     roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],
     booking: r.booking === 'schedule' || r.booking === 'cancel' ? r.booking : null,
@@ -176,12 +181,19 @@ const BOOKED = ['pending', 'launching']
 
 /** What the bot will do for this meeting, and the one key that changes it. */
 export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
+  // What the bot is doing now wins over what was planned: a bot in the call is never "started without a bot".
+  if (e.botStatus === 'in_call') return { tone: 'live', word: 'Bot in call', why: 'Recording now', key: null, goes: true }
+  if (e.botStatus === 'completed') return { tone: 'mint', word: 'Recorded', why: 'The bot finished this meeting', key: null, goes: false }
+  if ((e.botStatus === 'failed' || e.botStatus === 'timeout') && !e.booking) {
+    return { tone: 'brand', word: 'Bot failed', why: 'Check the Bot page for details', key: null, goes: false }
+  }
   if (e.standaloneMeetingId) return { tone: 'mint', word: 'Bot booked', why: 'Booked from the Bot page', key: null, goes: true }
   if (e.roomMissing) return { tone: 'brand', word: 'Choose room', why: 'Your selected room was removed from the invitation', key: null, goes: false }
   if (e.roomPending) return { tone: 'brand', word: 'Room change pending', why: 'The provider has not confirmed the new room', key: null, goes: true }
   if (e.booking === 'cancel' && e.botStatus === 'joining') {
     return { tone: 'brand', word: 'Cancelling bot', why: 'This occurrence only', key: null, goes: false }
   }
+  if (e.botStatus === 'joining') return { tone: 'ai', word: 'Bot joining', why: 'On its way in. If it waits in the lobby, ask the host to admit it', key: null, goes: true }
   if (e.botStatus && LIVE.includes(e.botStatus)) return { tone: 'live', word: 'Bot in call', why: 'Recording now', key: null, goes: true }
   if (e.allDay) return { tone: 'off', word: 'No bot', why: 'All-day event', key: null, goes: false }
   if (e.booking && e.botStatus === 'completed') {

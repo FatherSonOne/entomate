@@ -25,7 +25,7 @@ import BotTrackRecord from '../components/bot/BotTrackRecord'
 import BotLive from '../components/bot/BotLive'
 import BotNavigation from '../components/bot/BotNavigation'
 import {
-  BOT_LAUNCHED_EVENT, isActive, isDebriefDelayed, phaseSignal, runTitle,
+  BOT_LAUNCHED_EVENT, isActive, isDebriefDelayed, phaseSignal, runSignal, runTitle,
 } from '../services/botView'
 
 const ADMIN_ROLES = ['owner', 'admin']
@@ -169,16 +169,17 @@ export default function Bot() {
             ) : (
               <ul className="bs-bot-runs">
                 {past.map((s) => {
-                  const ps = phaseSignal(s.phase, Boolean(s.lobbySince))
-                  const outcome = s.status === 'timeout' ? 'Timed out' : s.status === 'stopped' ? 'Stopped'
+                  const ps = runSignal(s)
+                  const outcome = s.minutesOutcome ? ps.word
+                    : s.status === 'timeout' ? 'Timed out' : s.status === 'stopped' ? 'Stopped'
                     : s.status === 'completed' && s.phase === 'stopped' ? 'Completed · No minutes'
                     : isDebriefDelayed(s) ? 'Minutes delayed' : ps.word
-                  const open = s.phase === 'ready' || s.phase === 'processing' || isActive(s.phase)
                   return (
                     <li key={s.sessionId}>
                       <span className="bs-bot-run-when">{selection.checkbox(s)}{when(s.endedAt || s.joinAt || s.startedAt)}</span>
                       <span className="bs-bot-run-main">
-                        {open ? <Link to={`/meetings/${s.meetingId}`}>{runTitle(s)}</Link> : <span>{runTitle(s)}</span>}
+                        {/* Every run opens its meeting page: the minutes, the live view, or why there are none. */}
+                        <Link to={`/meetings/${s.meetingId}`}>{runTitle(s)}</Link>
                         <Signal tone={ps.tone}>{outcome}</Signal>
                         {s.phase === 'failed' && s.failure && <span className="bs-bot-run-why">{s.failure}</span>}
                         {s.phase !== 'scheduled' && <>

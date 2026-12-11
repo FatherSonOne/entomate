@@ -20,10 +20,18 @@ import { BotPipelineDisplay } from './BotDisplays'
 import TimecodeButton from '../meetings/TimecodeButton'
 import BotLive from './BotLive'
 import DebriefLoader from './DebriefLoader'
-import { formatElapsed, isActive, isDebriefDelayed, markSeen, phaseSignal, runTitle } from '../../services/botView'
+import { formatElapsed, isActive, isDebriefDelayed, markSeen, runSignal, runTitle } from '../../services/botView'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const dismissKey = (meetingId) => `entomate.bot.debriefDismissed.${meetingId}`
+
+/** How long the bot was in the call, as words, or null when unknown. */
+function recordedFor(view) {
+  const ms = view.debrief?.durationMs
+  if (!(ms > 0)) return null
+  const min = Math.max(1, Math.round(ms / 60000))
+  return min < 60 ? `${min} min` : formatElapsed(ms)
+}
 
 function storage() {
   try { return window.localStorage } catch { return null }
@@ -142,6 +150,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
   })
   const [stopping, setStopping] = useState(false)
   const [stopError, setStopError] = useState(null)
+  const [retrying, setRetrying] = useState(false)
 
   useEffect(() => {
     if (view?.meetingReady) onReady()
@@ -159,7 +168,11 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
         <TitleRule title={runTitle(view)} crumbs={<Breadcrumbs current={runTitle(view)} />} />
         <div className="bs-mtg-empty">
           <p className="bs-h3">{delayed ? 'The minutes are taking longer than expected.' : 'The meeting record is unavailable.'}</p>
-          <p className="bs-bot-note">Check again for the minutes, or return to your meeting list.</p>
+          <p className="bs-bot-note">
+            {delayed
+              ? 'Entomate checks again every 10 minutes and tries up to three times. If it still cannot write them, this page says so and offers Try again.'
+              : 'Check again for the minutes, or return to your meeting list.'}
+          </p>
           <div className="flex flex-wrap gap-3">
             <Key onClick={() => { void reload(); void onReady() }}>Check again</Key>
             <Link to="/meetings" className="bs-key">Back to meetings</Link>
@@ -182,7 +195,21 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
     }
   }
 
-  const sig = phaseSignal(view.phase, Boolean(view.lobbySince))
+  const retryMinutes = async () => {
+    setRetrying(true)
+    setStopError(null)
+    try {
+      await botsApi.retryMinutes(view.sessionId)
+    } catch {
+      setStopError('The minutes could not be written. Try again in a few minutes, or open the receipt on the Bot page.')
+    } finally {
+      setRetrying(false)
+      await reload()
+      void onReady()
+    }
+  }
+
+  const sig = runSignal(view)
   const meta = (
     <>
       <Signal tone={sig.tone}>{sig.word}</Signal>
@@ -198,15 +225,31 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
           : view.phase === 'processing'
             ? <DebriefLoader view={view} />
             : (
-              <div className="bs-bot-ended">
-                <p className="bs-h3">{view.phase === 'failed' ? view.failure : 'The bot left without anything to write up.'}</p>
-                <p className="bs-bot-note">
-                  {view.phase === 'failed'
-                    ? 'Nothing was recorded. Send the bot again once the meeting is open.'
-                    : 'Nobody spoke while it was in the call, or it was stopped before the meeting began.'}
-                </p>
-                {canControl && <Key variant="primary" onClick={() => navigate('/bot/send')}>Send the bot again</Key>}
-              </div>
+              view.minutesOutcome === 'failed' ? (
+                <div className="bs-bot-ended">
+                  <p className="bs-h3">{view.failure}</p>
+                  <p className="bs-bot-note">
+                    The recording is still with Recall. Try again to write the minutes from it.
+                    {recordedFor(view) && ` The bot was in the call for ${recordedFor(view)}.`}
+                  </p>
+                  {canControl && <Key variant="primary" onClick={retryMinutes} disabled={retrying}>{retrying ? 'Writing the minutes…' : 'Try again'}</Key>}
+                </div>
+              ) : (
+                <div className="bs-bot-ended">
+                  <p className="bs-h3">
+                    {view.minutesOutcome === 'nothing_heard' ? 'Nobody spoke, so there are no minutes.'
+                      : view.phase === 'failed' ? view.failure : 'The bot left without anything to write up.'}
+                  </p>
+                  <p className="bs-bot-note">
+                    {view.minutesOutcome === 'nothing_heard'
+                      ? `The bot was in the call${recordedFor(view) ? ` for ${recordedFor(view)}` : ''} and recorded, but heard no speech. If people did talk, check that the meeting's audio reached the bot.`
+                      : view.phase === 'failed'
+                        ? 'Nothing was recorded. Send the bot again once the meeting is open.'
+                        : 'Nobody spoke while it was in the call, or it was stopped before the meeting began.'}
+                  </p>
+                  {canControl && <Key variant="primary" onClick={() => navigate('/bot/send')}>Send the bot again</Key>}
+                </div>
+              )
             )}
         {stopError && <p className="bs-bot-note bs-bot-err" role="alert">{stopError}</p>}
       </div>

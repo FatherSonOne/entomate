@@ -430,6 +430,12 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAs
         </div>
         <BotKey event={event} autoJoinOn={autoJoinOn} busy={busy} onDecide={onDecide} />
       </div>
+      {event.botSessionId && ['in_call', 'joining', 'completed', 'failed', 'timeout'].includes(event.botStatus ?? '') && (
+        <p className="bs-title-keys">
+          {['in_call', 'joining'].includes(event.botStatus ?? '') && <Link className="bs-key sm" to={`/bot/live/${event.botSessionId}`}>Open live room</Link>}
+          {event.botMeetingId && <Link className="bs-key sm" to={`/meetings/${event.botMeetingId}`}>{event.botStatus === 'completed' ? 'Open the minutes' : 'Open meeting'}</Link>}
+        </p>
+      )}
       {plan.goes && event.joinAt && ['owner', 'admin'].includes(workspace?.myRole ?? '') && <section className="bs-bot-field">
         <strong>{arrivalLabel(event.joinAt)}</strong>
         <span style={{ overflowWrap: 'anywhere' }}>{roomLabel(event.meetingLink)}</span>

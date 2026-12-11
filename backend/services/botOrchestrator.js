@@ -1148,6 +1148,7 @@ async function handleRecallWebhook(payload) {
       .then((r) => afterIngest(sessionId, r))
       .catch((err) => {
         log.error('Transcript ingest failed', { sessionId, error: err.message });
+        recordMinutesOutcome(sessionId, 'failed', { error: err.message });
         backupTakesOver(sessionId);
       });
   } else if ((event === 'bot.done' && !update.transcript_url) || ['failed', 'timeout'].includes(statusUpdate.status)) {
@@ -1230,8 +1231,84 @@ function afterIngest(sessionId, result) {
       .copyBotRecording(sessionId)
       .catch((err) => log.warn('Bot recording copy failed', { sessionId, error: err.message }));
   }
+  if (result?.status === 'empty') recordMinutesOutcome(sessionId, 'nothing_heard');
+  if (result?.status === 'no_transcript') recordMinutesOutcome(sessionId, 'failed', { error: 'no_transcript' });
   if (['empty', 'no_transcript'].includes(result?.status)) backupTakesOver(sessionId);
   return result;
+}
+
+/**
+ * Why a finished bot run has no meeting, saved on the session so the app can say so
+ * instead of waiting: nothing_heard (nobody spoke), failed (the minutes could not be
+ * written), or retrying (the watchdog is trying again). Fire-and-forget safe.
+ */
+async function recordMinutesOutcome(sessionId, state, extra = {}) {
+  try {
+    const { data } = await db().from('bot_sessions').select('live_state').eq('id', sessionId).maybeSingle();
+    const prior = data?.live_state?.minutes || {};
+    await saveLiveState(sessionId, {
+      minutes: { attempts: Number(prior.attempts) || 0, ...extra, state, at: new Date().toISOString() }
+    });
+    await logBotEvent(sessionId, { event: `minutes_${state}`, ...(extra.error ? { error: String(extra.error).slice(0, 300) } : {}) });
+  } catch (err) {
+    log.warn('Could not save the minutes outcome', { sessionId, state, error: err.message });
+  }
+}
+
+const STUCK_AFTER_MS = 10 * 60 * 1000; // a meeting row normally exists a minute or two after the call
+const STUCK_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const MAX_MINUTES_ATTEMPTS = 3;
+const IN_CALL_EVENT_NAMES = ['in_call_not_recording', 'in_call_recording'];
+
+/**
+ * Watchdog for minutes that never arrived: a bot that was in the call, ended 10+ min
+ * ago, has no meeting and no saved outcome. Ask Recall for the transcript again (up to
+ * 3 tries, one per cron run); after that, or without a Recall key, mark it failed so
+ * the app shows "Try again" instead of "taking longer than expected" forever.
+ */
+async function rescueStuckMinutes(now = new Date()) {
+  const nowMs = now.getTime();
+  const { data, error } = await db()
+    .from('bot_sessions')
+    .select('id, meeting_id, status, ended_at, live_state, events, recall_bot_id, retention_deleted_at')
+    .in('status', ['completed', 'stopped'])
+    .is('retention_deleted_at', null)
+    .gte('ended_at', new Date(nowMs - STUCK_LOOKBACK_MS).toISOString())
+    .lte('ended_at', new Date(nowMs - STUCK_AFTER_MS).toISOString());
+  if (error) throw error;
+  const out = { checked: 0, retried: 0, failed: 0 };
+  for (const s of data || []) {
+    const minutes = s.live_state?.minutes || {};
+    if (['nothing_heard', 'failed'].includes(minutes.state)) continue;
+    const events = Array.isArray(s.events) ? s.events : [];
+    const wasInCall = events.some((e) => IN_CALL_EVENT_NAMES.includes(e?.event)) || Boolean(s.live_state?.recordingAt);
+    if (!wasInCall || !s.meeting_id) continue;
+    const { data: meeting } = await db().from('meetings').select('id').eq('id', s.meeting_id).maybeSingle();
+    if (meeting) continue;
+    out.checked += 1;
+    const attempts = Number(minutes.attempts) || 0;
+    if (attempts >= MAX_MINUTES_ATTEMPTS || !process.env.RECALL_API_KEY || !s.recall_bot_id) {
+      await recordMinutesOutcome(s.id, 'failed', { error: minutes.error || (process.env.RECALL_API_KEY ? 'gave_up' : 'no_recall_key') });
+      out.failed += 1;
+      continue;
+    }
+    await saveLiveState(s.id, { minutes: { ...minutes, state: 'retrying', attempts: attempts + 1, at: now.toISOString() } });
+    await logBotEvent(s.id, { event: 'minutes_retry', attempt: attempts + 1 });
+    out.retried += 1;
+    try {
+      await ingestSessionTranscript(s.id);
+    } catch (err) {
+      log.warn('Stuck minutes: retry failed', { sessionId: s.id, attempt: attempts + 1, error: err.message });
+      if (attempts + 1 >= MAX_MINUTES_ATTEMPTS) {
+        await recordMinutesOutcome(s.id, 'failed', { error: err.message });
+        out.failed += 1;
+      } else {
+        await saveLiveState(s.id, { minutes: { ...minutes, state: 'retrying', attempts: attempts + 1, error: String(err.message).slice(0, 300), at: now.toISOString() } })
+          .catch(() => {});
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -1267,16 +1344,22 @@ async function ingestSessionTranscript(sessionId) {
   if (session.retention_deleted_at) return { status: 'retention_deleted' };
   if (!session.recall_bot_id) return { status: 'no_bot' };
 
-  const fullBot = await recallFetch(`/bot/${session.recall_bot_id}`);
-  const rec = Array.isArray(fullBot?.recordings) ? fullBot.recordings[0] : null;
-  const transcriptUrl = rec?.media_shortcuts?.transcript?.data?.download_url || rec?.transcript?.url;
-  if (!transcriptUrl) return { status: 'no_transcript' };
-  return afterIngest(sessionId, await transcriptIngest().ingestBotTranscript(sessionId, { transcriptUrl }));
+  try {
+    const fullBot = await recallFetch(`/bot/${session.recall_bot_id}`);
+    const rec = Array.isArray(fullBot?.recordings) ? fullBot.recordings[0] : null;
+    const transcriptUrl = rec?.media_shortcuts?.transcript?.data?.download_url || rec?.transcript?.url;
+    if (!transcriptUrl) return afterIngest(sessionId, { status: 'no_transcript' });
+    return afterIngest(sessionId, await transcriptIngest().ingestBotTranscript(sessionId, { transcriptUrl }));
+  } catch (err) {
+    await recordMinutesOutcome(sessionId, 'failed', { error: err.message });
+    throw err;
+  }
 }
 
 module.exports = {
   saveLiveState,
   closeForgottenRuns,
+  rescueStuckMinutes,
   launchBotSession,
   rescheduleBotSession,
   stopBotSession,

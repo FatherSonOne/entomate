@@ -32,12 +32,41 @@ function sessionPhase(session, meeting, now = Date.now()) {
   if (meeting && meeting.summary) return 'ready';
   if (status === 'stopped' && !session.started_at) return 'stopped';
   if (!meeting) {
-    // Ingest makes the meeting within a minute or two. Nothing after 20 minutes
-    // means there was nothing to write up (an empty call, or a stop before anyone spoke).
+    const minutes = minutesOf(session);
+    if (minutes?.state === 'nothing_heard') return 'stopped';
+    if (minutes?.state === 'failed') return 'failed';
+    if (minutes?.state === 'retrying') return 'processing';
+    // Ingest makes the meeting within a minute or two. A bot that never got into the
+    // call has nothing to write up. One that recorded is "processing" until the
+    // watchdog (rescueStuckMinutes) saves an outcome; past an hour it reads as failed.
     const ended = session.ended_at ? new Date(session.ended_at).getTime() : now;
-    return now - ended > 20 * 60 * 1000 ? 'stopped' : 'processing';
+    if (!wasInCall(session)) return now - ended > 20 * 60 * 1000 ? 'stopped' : 'processing';
+    return now - ended > 60 * 60 * 1000 ? 'failed' : 'processing';
   }
   return 'processing';
+}
+
+/** live_state.minutes: why a finished run has no meeting (see botOrchestrator.recordMinutesOutcome). */
+function minutesOf(session) {
+  const m = session?.live_state?.minutes;
+  return m && typeof m === 'object' && typeof m.state === 'string' ? m : null;
+}
+
+function wasInCall(session) {
+  return Boolean(firstEventAt(session, IN_CALL_EVENTS) || session?.live_state?.recordingAt);
+}
+
+/**
+ * What became of the minutes when there is no meeting: nothing_heard (the bot recorded
+ * but nobody spoke), failed (they could not be written; Try again), retrying, or null.
+ */
+function minutesOutcome(session, meeting, phase) {
+  if (meeting) return null;
+  const m = minutesOf(session);
+  if (m?.state === 'nothing_heard') return 'nothing_heard';
+  if (m?.state === 'retrying') return 'retrying';
+  if (phase === 'failed' && wasInCall(session) && !['failed', 'timeout'].includes(session?.status)) return 'failed';
+  return null;
 }
 
 const IN_CALL_EVENTS = new Set(['in_call_not_recording', 'in_call_recording']);
@@ -74,6 +103,9 @@ const STEP_WORDS = {
   recovered: 'Checked with Recall',
   recording_permission_denied: 'Host refused recording',
   call_ended: 'Left the call',
+  minutes_nothing_heard: 'Nobody spoke',
+  minutes_retry: 'Retrying the minutes',
+  minutes_failed: 'Minutes failed',
   stopped: 'Stopped'
 };
 function timeline(session) {
@@ -165,6 +197,7 @@ function speakersOf(meeting) {
  */
 function buildBotView({ session, meeting = null, actionItems = [], attendees = [], now = Date.now() }) {
   const phase = sessionPhase(session, meeting, now);
+  const outcome = minutesOutcome(session, meeting, phase);
   const told = attendees.filter((a) => ['sent', 'skipped'].includes(a.email_status)).length;
   const optedOut = attendees.filter((a) => a.opted_out_at).length;
   const decisions = Array.isArray(meeting?.decisions) ? meeting.decisions.length : 0;
@@ -192,7 +225,11 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
     // Recall said the bot is in the meeting's lobby and nobody has admitted it yet.
     botName: session.live_state?.botName || 'Meet Mate',
     lobbySince: phase === 'joining' && session.live_state?.lobbyAt ? session.live_state.lobbyAt : null,
-    failure: phase === 'failed' ? friendlyFailure(session.failure_reason) : null,
+    // Why there is no meeting after a recorded call: nothing_heard, failed (Try again), retrying.
+    minutesOutcome: outcome,
+    failure: phase === 'failed'
+      ? (outcome === 'failed' ? 'The bot recorded the call, but Entomate could not write the minutes.' : friendlyFailure(session.failure_reason))
+      : null,
     meetingReady: Boolean(meeting),
     marks: (Array.isArray(session.marks) ? session.marks : []).map((m) => ({
       id: m.id, atMs: typeof m.atMs === 'number' ? m.atMs : null, quote: m.quote || null, speaker: m.speaker || null, note: m.note || null
@@ -229,4 +266,4 @@ function friendlyFailure(reason) {
   return 'The bot could not finish this meeting.';
 }
 
-module.exports = { buildBotView, sessionPhase, pipeline, durationMs, friendlyFailure, inCallAt, timeline };
+module.exports = { buildBotView, sessionPhase, minutesOutcome, pipeline, durationMs, friendlyFailure, inCallAt, timeline };

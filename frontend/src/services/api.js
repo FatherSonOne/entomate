@@ -1210,6 +1210,8 @@ export const botsApi = {
     cache.invalidate(path)
     return api.get(path, { params: { workspaceId } })
   },
+  // Write the minutes again from Recall's transcript (a missed or failed ingest).
+  retryMinutes: (sessionId) => api.post(`/admin/bots/${sessionId}/ingest`, {}, { skipRetry: true, timeout: 180000 }),
   pause: (sessionId) => api.post(`/admin/bots/${sessionId}/pause`),
   resume: (sessionId) => api.post(`/admin/bots/${sessionId}/resume`),
   // Mark the current moment: { mark }. 503 marks_unavailable until the marks column exists.

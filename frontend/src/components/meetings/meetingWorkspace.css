@@ -237,3 +237,8 @@ html:has(.bs-meeting-bulk-actions) body > .vc-toast-stack { bottom: var(--meetin
 }
 
 .bs-meeting-source-moment { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+
+/* "Your bot now" strip (components/bot/BotNow.tsx) */
+.bs-bot-now { margin-top: 26px; margin-bottom: 8px; }
+.bs-bot-now-title { font-weight: 600; }
+.bs-bot-now-detail { color: var(--bs-muted); font-size: 13px; }
