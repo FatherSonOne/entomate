@@ -55,10 +55,12 @@ export function ToastProvider({ children }) {
     if (r && r.at === 0) startTimer(id, r.ms)
   }, [startTimer])
 
-  // action: optional { label, onClick } key in the toast (e.g. Undo); pressing it closes the toast.
-  const addToast = useCallback(({ title, message, color = 'crimson', icon, duration = 4000, action }) => {
+  // action: optional { label, onClick, primary } key in the toast (e.g. Undo); pressing it closes the toast.
+  // closeLabel: a worded close key (e.g. "Dismiss") in place of the hover X; the keys then sit
+  // in a row under the message. onClose runs only when the person closes the toast themselves.
+  const addToast = useCallback(({ title, message, color = 'crimson', icon, duration = 4000, action, closeLabel, onClose }) => {
     const id = ++toastId
-    setToasts(prev => [...prev, { id, title, message, color, icon, action }])
+    setToasts(prev => [...prev, { id, title, message, color, icon, action, closeLabel, onClose }])
     if (duration > 0) startTimer(id, duration)
     return id
   }, [startTimer])
@@ -114,20 +116,43 @@ export function ToastProvider({ children }) {
               onMouseEnter={() => pause(t.id)}
               onMouseLeave={() => resume(t.id)}
             >
-              <div className="vc-toast-item">
+              <div className={`vc-toast-item${t.closeLabel ? ' has-keys' : ''}`}>
                 <VCToast title={t.title} message={t.message} color={t.color} icon={t.icon} />
-                {t.action && (
-                  <button
-                    type="button"
-                    className="vc-toast-action"
-                    onClick={() => { dismiss(t.id); t.action.onClick() }}
-                  >
-                    {t.action.label}
-                  </button>
+                {t.closeLabel ? (
+                  <div className="vc-toast-keys">
+                    {t.action && (
+                      <button
+                        type="button"
+                        className={`vc-toast-action${t.action.primary ? ' is-primary' : ''}`}
+                        onClick={() => { dismiss(t.id); t.action.onClick() }}
+                      >
+                        {t.action.label}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="vc-toast-action"
+                      onClick={() => { dismiss(t.id); t.onClose?.() }}
+                    >
+                      {t.closeLabel}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {t.action && (
+                      <button
+                        type="button"
+                        className="vc-toast-action"
+                        onClick={() => { dismiss(t.id); t.action.onClick() }}
+                      >
+                        {t.action.label}
+                      </button>
+                    )}
+                    <button className="vc-toast-close" onClick={() => { dismiss(t.id); t.onClose?.() }} aria-label="Dismiss">
+                      <X size={14} />
+                    </button>
+                  </>
                 )}
-                <button className="vc-toast-close" onClick={() => dismiss(t.id)} aria-label="Dismiss">
-                  <X size={14} />
-                </button>
               </div>
             </div>
           ))}

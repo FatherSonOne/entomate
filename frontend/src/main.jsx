@@ -9,6 +9,7 @@ import { LoadingProvider } from './contexts/LoadingContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { ToastProvider } from './components/vc/ToastProvider'
 import { ConfirmProvider } from './components/vc/ConfirmDialog'
+import NewVersionNotice from './components/NewVersionNotice'
 
 // Import main CSS (contains defaults and base styles)
 import './styles/main.css'
@@ -61,6 +62,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <OrgProvider>
       <ThemeProvider>
         <ToastProvider>
+          <NewVersionNotice />
           <ConfirmProvider>
             <App />
           </ConfirmProvider>

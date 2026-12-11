@@ -509,6 +509,18 @@ textarea.vinput { resize: vertical; min-height: 70px; }
 }
 .vc-toast-action:hover { border-color: var(--text-tertiary); }
 .vc-toast-action:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+/* Worded keys (e.g. Reload + Dismiss): a row under the message, primary key first. */
+.vc-toast-item.has-keys .vtoast { padding-bottom: 50px; }
+.vc-toast-keys { position: absolute; left: 17px; bottom: 12px; display: flex; gap: 8px; }
+.vc-toast-keys .vc-toast-action { position: static; transform: none; }
+.vc-toast-action.is-primary {
+  color: var(--bs-on-brand, #fff); background: var(--bs-brand, var(--accent-primary));
+  border-color: var(--bs-brand-edge, var(--accent-primary));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 0 var(--bs-brand-edge, transparent);
+}
+.vc-toast-action.is-primary:hover { border-color: var(--bs-brand-edge, var(--accent-primary)); filter: brightness(1.06); }
+.vc-toast-action:active { transform: translateY(calc(-50% + 2px)); box-shadow: none; }
+.vc-toast-keys .vc-toast-action:active { transform: translateY(2px); }
 @keyframes vc-toast-in { from { opacity: 0; transform: translate3d(0, var(--m-slide, 16px), 0); } }
 
 /* Confirm dialog (portal) */
