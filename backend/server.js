@@ -330,6 +330,9 @@ app.use('/api/ento-ai', require('./routes/entoAi'));
 // Meeting bot fleet (admin) + bot status callbacks
 app.use('/api/admin/bots', require('./routes/bots'));
 
+// Web push sign-up (bot status on the phone; services/botPush.js)
+app.use('/api/push', require('./routes/push'));
+
 // Public consent / opt-out endpoints (P1.7 Slice 2). Token-authenticated;
 // no Supabase JWT required. See backend/routes/consent.js.
 app.use('/api/consent', require('./routes/consent'));

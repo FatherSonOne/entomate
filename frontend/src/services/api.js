@@ -1225,6 +1225,16 @@ export const botsApi = {
 }
 
 // ========================================
+// PUSH API (bot status on the phone; backend/routes/push.js)
+// ========================================
+export const pushApi = {
+  key: () => api.get('/push/key', { _noCache: true }),
+  subscribe: (subscription) => api.post('/push/subscribe', { subscription }),
+  unsubscribe: (endpoint) => api.delete('/push/subscribe', { data: { endpoint } }),
+  test: () => api.post('/push/test'),
+}
+
+// ========================================
 // ASSISTANT API (Context-aware AI)
 // ========================================
 export const assistantApi = {

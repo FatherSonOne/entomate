@@ -1138,6 +1138,18 @@ async function handleRecallWebhook(payload) {
     if (updErr) throw updErr;
   }
 
+  // Push to the sender's phone (services/botPush.js): once per kind per bot.
+  const pushKind = event === 'bot.in_waiting_room' ? 'lobby'
+    : event === 'bot.in_call_recording' ? 'recording'
+      : event === 'bot.call_ended' && !/waiting_room|denied|rejected/i.test(subCode) ? 'left'
+        : null;
+  if (pushKind) void require('./botPush').notifyBot(sessionId, pushKind);
+  if (['failed', 'timeout'].includes(statusUpdate.status)) {
+    void require('./botPush').notifyBot(sessionId, 'failed', {
+      reason: require('./botView').friendlyFailure(update.failure_reason || subCode)
+    });
+  }
+
   // Turn the transcript into a meeting while its pre-signed URL is fresh. Fire-and-forget:
   // the AI pipeline takes far longer than Recall's webhook timeout, and a slow or failed
   // ingest must not make Recall retry the status update. A missed ingest can be re-run
@@ -1250,6 +1262,8 @@ async function recordMinutesOutcome(sessionId, state, extra = {}) {
       minutes: { attempts: Number(prior.attempts) || 0, ...extra, state, at: new Date().toISOString() }
     });
     await logBotEvent(sessionId, { event: `minutes_${state}`, ...(extra.error ? { error: String(extra.error).slice(0, 300) } : {}) });
+    if (state === 'nothing_heard') void require('./botPush').notifyBot(sessionId, 'nothing_heard');
+    if (state === 'failed') void require('./botPush').notifyBot(sessionId, 'minutes_failed');
   } catch (err) {
     log.warn('Could not save the minutes outcome', { sessionId, state, error: err.message });
   }

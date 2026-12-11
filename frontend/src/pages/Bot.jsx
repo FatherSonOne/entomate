@@ -21,6 +21,7 @@ import {
 } from '../components/bench'
 import SendBotForm from '../components/bot/SendBotForm'
 import BotNameSetting from '../components/bot/BotNameSetting'
+import PushSetting from '../components/bot/PushSetting'
 import BotTrackRecord from '../components/bot/BotTrackRecord'
 import BotLive from '../components/bot/BotLive'
 import BotNavigation from '../components/bot/BotNavigation'
@@ -143,6 +144,7 @@ export default function Bot() {
             <Section title="Send or schedule bot" level={3} />
             <SendBotForm onLaunched={onLaunched} />
             <BotNameSetting orgId={orgId} />
+            <PushSetting />
           </Cell>
           <Cell span={4} rule>
             {live ? (

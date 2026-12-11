@@ -8,6 +8,7 @@ import { Section, Signal, TitleRule } from '../components/bench'
 import BotNavigation from '../components/bot/BotNavigation'
 import useBotRoomData from '../components/bot/useBotRoomData'
 import { arrivalLabel } from '../components/bot/Booking'
+import PushSetting from '../components/bot/PushSetting'
 
 function RoomElapsed({ bot }) {
   const [now, setNow] = useState(Date.now)
@@ -67,6 +68,10 @@ function WorkspaceBots({ orgId, canManage }) {
           </Link></li>
         })}
       </ul>}
+    </section>
+    <section className="bs-room-next" aria-label="Notifications">
+      <Section title="Notifications" />
+      <PushSetting />
     </section>
     {canManage && <section className="bs-room-next" aria-label="Next reservation">
       <Section title="Next reservation" aside={<Link to="/bot/schedule" className="bs-key sm">All bookings</Link>} />
