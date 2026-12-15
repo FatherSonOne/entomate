@@ -60,14 +60,15 @@ const CONSENT = {
 }
 
 /** Plain words for a failed launch (the raw Recall message stays in the logs). */
-function launchError(err) {
-  const msg = String(err?.response?.data?.message || err?.message || '')
-  if (err?.response?.data?.error === 'bot_hours_exhausted') return msg
-  if (err?.response?.data?.error === 'bot_already_sent') return msg
-  if (err?.response?.data?.error === 'calendar_room') return msg
-  if (err?.response?.data?.error === 'invalid_intelligence_profile') return 'That intelligence profile is unavailable. Choose another or use General.'
-  if (/consent/i.test(msg)) return 'Tick the consent line first.'
-  if (/403|forbidden|insufficient role/i.test(msg)) return 'Only owners and admins can send the bot.'
+export function launchError(err) {
+  const data = err?.response?.data || {}
+  const msg = String(data.message || err?.message || '')
+  if (['bot_hours_exhausted', 'bot_already_sent', 'calendar_room', 'invalid_join_time'].includes(data.error)) return msg
+  if (data.error === 'invalid_intelligence_profile') return 'That intelligence profile is unavailable. Choose another or use General.'
+  if (data.error === 'consent_required' || /consent/i.test(msg)) return 'Tick the consent line first.'
+  if (/too little time to reserve/i.test(msg)) return 'That join time is too close for a scheduled bot. Use Join now instead.'
+  if (err?.status === 403 || /403|forbidden|insufficient role/i.test(msg)) return 'Only owners and admins can send the bot.'
+  if (err?.isNetworkError) return 'Entomate could not reach the server. Check your connection and try again.'
   if (/invalid.*url|meeting_url/i.test(msg)) return 'That meeting link did not work. Copy it again from the invite.'
   return 'The bot could not be sent. Check the link and try again in a minute.'
 }

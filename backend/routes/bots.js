@@ -487,7 +487,7 @@ router.post(['/launch', '/schedule'], authenticate, authorizeOrgRole(ADMIN_ROLES
       return res.status(400).json({ error: 'invalid_intelligence_profile', message: 'Choose an available intelligence profile.' });
     }
     if (scheduled && await require('../services/calendarAutoJoin').calendarRoomConflict(req.user.id, meetingUrl, joinAt)) {
-      return res.status(409).json({ error: 'calendar_room', message: 'Manage this calendar bot in Meetings → Upcoming.' });
+      return res.status(409).json({ error: 'calendar_room', message: 'Your calendar already sends a bot to this meeting, so you do not need another. Manage it in Meetings → Upcoming.' });
     }
     const organizerName = req.user.firstName
       || (req.user.email ? req.user.email.split('@')[0] : null);

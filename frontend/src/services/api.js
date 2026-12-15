@@ -208,6 +208,8 @@ api.interceptors.response.use(
     const enhancedError = new Error(message)
     enhancedError.originalError = error
     enhancedError.status = error.response?.status
+    // Callers read the server's error code and message here (err.response.data).
+    enhancedError.response = error.response
     enhancedError.isNetworkError = error.message === 'Network Error' || !error.response
 
     // Server errors and an unreachable API go to error tracking (path only, no bodies)
