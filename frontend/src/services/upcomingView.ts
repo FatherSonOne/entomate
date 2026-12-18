@@ -10,7 +10,17 @@ export type BotReason =
   | 'skipped' | 'not_organizer' | 'no_invitees' | 'no_link' | 'declined' | 'not_invited' | 'zoom_required'
   | 'all_day' | 'started' | 'cancelled' | 'later' | string
 
-export interface UpcomingAttendee { name: string | null; email: string | null; self: boolean }
+export interface UpcomingAttendee { name: string | null; email: string | null; self: boolean; response?: string | null }
+
+export type FollowUpMode = 'auto' | 'review' | 'off'
+
+/** The follow-up email settings chosen for a calendar meeting (its own, or its series'). */
+export interface FollowUpPref {
+  mode: FollowUpMode
+  /** null: everyone on the invite. */
+  recipients: { name: string | null; email: string }[] | null
+  series: boolean
+}
 
 export interface UpcomingEvent {
   id: string
@@ -49,6 +59,9 @@ export interface UpcomingEvent {
   joinAt?: string | null
   booking?: 'schedule' | 'cancel' | null
   canSchedule?: boolean
+  /** The recurring series this occurrence belongs to. */
+  seriesId?: string | null
+  followUp?: FollowUpPref | null
 }
 
 export interface UpcomingData {
@@ -72,7 +85,7 @@ function readEvent(raw: unknown): UpcomingEvent | null {
   const override = r.override === 'skip' || r.override === 'join' ? r.override : null
   const attendees = Array.isArray(r.attendees)
     ? r.attendees.filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === 'object')
-      .map((a) => ({ name: str(a.name), email: str(a.email), self: a.self === true }))
+      .map((a) => ({ name: str(a.name), email: str(a.email), self: a.self === true, response: str(a.response) }))
     : []
   return {
     id,
@@ -107,7 +120,49 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     roomLinks: Array.isArray(r.roomLinks) ? r.roomLinks.filter((link): link is string => typeof link === 'string') : [],
     booking: r.booking === 'schedule' || r.booking === 'cancel' ? r.booking : null,
     canSchedule: r.canSchedule === true,
+    seriesId: str(r.seriesId),
+    followUp: readFollowUp(r.followUp),
   }
+}
+
+const MODES: FollowUpMode[] = ['auto', 'review', 'off']
+
+export function readFollowUp(raw: unknown): FollowUpPref | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const mode = MODES.find((m) => m === r.mode)
+  if (!mode) return null
+  const recipients = Array.isArray(r.recipients)
+    ? r.recipients
+      .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object')
+      .map((x) => ({ name: str(x.name), email: str(x.email) ?? '' }))
+      .filter((x) => x.email)
+    : null
+  return { mode, recipients, series: r.series === true }
+}
+
+/** People a follow-up could go to: guests with an email, not you. */
+export function followUpGuests(e: UpcomingEvent): { name: string | null; email: string; declined: boolean }[] {
+  return e.attendees
+    .filter((a): a is UpcomingAttendee & { email: string } => !a.self && Boolean(a.email))
+    .map((a) => ({ name: a.name, email: a.email, declined: a.response === 'declined' }))
+}
+
+/**
+ * A future calendar meeting the bot will record, with guests, and no
+ * follow-up settings yet: Upcoming asks for them.
+ */
+export function needsFollowUp(e: UpcomingEvent, autoJoinOn: boolean, now = Date.now()): boolean {
+  if (e.followUp || !e.key || e.allDay) return false
+  if (startDate(e).getTime() <= now) return false
+  if (!followUpGuests(e).some((g) => !g.declined)) return false
+  return botPlan(e, autoJoinOn).goes
+}
+
+export const FOLLOW_UP_WORD: Record<FollowUpMode, string> = {
+  auto: 'Sends on its own',
+  review: 'You review first',
+  off: 'No follow-up',
 }
 
 /** The server's reply; a missing field never breaks the page. */

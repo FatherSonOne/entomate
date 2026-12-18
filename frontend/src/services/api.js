@@ -793,6 +793,7 @@ export const calendarApi = {
   setMeetingProfile: (workspaceId, eventKey, profileId) => api.put('/calendar/meeting-profile', { workspaceId, eventKey, profileId }),
   // One meeting's bot choice: 'skip', 'join', or null to clear
   setAutoJoinOverride: (eventKey, decision, copyKeys) => api.put('/calendar/auto-join/override', { eventKey, decision, copyKeys }),
+  setFollowUpPref: (body) => api.put('/calendar/follow-up-pref', body),
   setBotRoom: (workspaceId, eventKey, address) => api.put('/calendar/meeting-room', { workspaceId, eventKey, address }),
   // Check the calendar now (throttled on the server) and read missed meetings; never cached.
   syncAutoJoin: () => api.post('/calendar/auto-join/sync'),

@@ -5,6 +5,7 @@ import { Drawer, Key, Section, Select, Signal, Switch, TextInput, useMediaQuery,
 import CarryForward, { type CarryForwardData } from './CarryForward'
 import BriefControls from './BriefControls'
 import MeetingProfileField from '../intelligence/MeetingProfileField'
+import UpcomingFollowUp from './UpcomingFollowUp'
 import { BookingStatus, ManualBooking, arrivalLabel, roomLabel } from '../bot/Booking'
 import { calendarApi, entoAiApi, meetingsApi } from '../../services/api'
 import { tokensMatch, type EntoProposal } from '../EntoAssistant/ProposalCard'
@@ -12,9 +13,9 @@ import { requestMeetingBrief, requestThread } from '../EntoAssistant/threadSigna
 import { useOrgSafe } from '../../contexts/OrgContext'
 import { useToast } from '../vc/ToastProvider'
 import {
-  PLATFORM_LABEL, addDays, botPlan, dayKey, dotsByDay, durationLabel, durationMin, fromDayKey, groupByDay,
-  joinsCount, monthGrid, normalizeUpcoming, peopleLine, startDate, weekBlocks, withOverride,
-  type UpcomingData, type UpcomingEvent,
+  FOLLOW_UP_WORD, PLATFORM_LABEL, addDays, botPlan, dayKey, dotsByDay, durationLabel, durationMin, fromDayKey, groupByDay,
+  joinsCount, monthGrid, needsFollowUp, normalizeUpcoming, peopleLine, startDate, weekBlocks, withOverride,
+  type FollowUpPref, type UpcomingData, type UpcomingEvent,
 } from '../../services/upcomingView'
 
 /**
@@ -89,6 +90,9 @@ function Row({ event: e, autoJoinOn, selected, busy, carry, onOpen, onDecide }: 
         {(e.roomLinks?.length ?? 0) > 1 && !e.standaloneMeetingId && <span className="bs-up-pp">Choose bot room</span>}
         <span className="bs-up-pp">{peopleLine(e) || (e.allDay ? 'All day' : 'No guests')}</span>
         {carry && <span className="bs-up-cf"><i aria-hidden="true" />Open from last time: {carry}</span>}
+        {needsFollowUp(e, autoJoinOn)
+          ? <span className="bs-up-fu-row is-ask">Follow-up email not set</span>
+          : e.followUp && plan.goes && <span className="bs-up-fu-row">Follow-up · {FOLLOW_UP_WORD[e.followUp.mode]}</span>}
         <span className="bs-up-ph-sig"><Signal tone={plan.tone}>{plan.word}</Signal></span>
       </span>
       <span className="bs-up-plat">{e.platform ? PLATFORM_LABEL[e.platform] : '—'}</span>
@@ -394,7 +398,7 @@ function UpcomingProfile({ workspaceId, eventKey }: { workspaceId: string; event
   )
 }
 
-function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAssistant }: { event: UpcomingEvent; autoJoinOn: boolean; busy: boolean; onDecide: (e: UpcomingEvent, d: 'skip' | 'join' | null) => void; defaultLead: number; onBooked: () => void; openAssistant?: () => void }): React.ReactElement {
+function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, onFollowUp, openAssistant }: { event: UpcomingEvent; autoJoinOn: boolean; busy: boolean; onDecide: (e: UpcomingEvent, d: 'skip' | 'join' | null) => void; defaultLead: number; onBooked: () => void; onFollowUp: (e: UpcomingEvent, pref: FollowUpPref | null) => void; openAssistant?: () => void }): React.ReactElement {
   const workspace = useOrgSafe() as { org: { id: string } | null; myRole: string | null } | null
   const [carry, setCarry] = useState<CarryForwardData | null>(null)
   const plan = botPlan(event, autoJoinOn)
@@ -453,6 +457,8 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, openAs
         <BotRoomChoice key={event.key} event={event} workspaceId={workspace.org.id} refresh={onBooked} />}
       {!event.sharedCalendar && !event.standaloneMeetingId && !event.roomMissing &&
         <BookingControls key={event.key ?? event.id} event={event} defaultLead={defaultLead} onBooked={onBooked} />}
+      {(plan.goes || event.followUp) && d.getTime() > Date.now() &&
+        <UpcomingFollowUp key={`follow-up:${event.key ?? event.id}`} event={event} onSaved={(pref) => onFollowUp(event, pref)} />}
       <CarryForward data={carry} title="Open from last time" limit={5} />
       {event.attendees.length > 0 && (
         <section className="bs-up-prep-sec">
@@ -537,6 +543,13 @@ export default function UpcomingMeetings(): React.ReactElement {
   const days = useMemo(() => groupByDay(events, selectedDay), [events, selectedDay])
   const open = events.find((e) => e.id === openId) ?? null
   const joins = joinsCount(events, autoJoinOn)
+  const askFollowUp = events.filter((e) => needsFollowUp(e, autoJoinOn))
+
+  // A series choice covers every occurrence without its own, so reload after the optimistic update.
+  const followUpSaved = (e: UpcomingEvent, pref: FollowUpPref | null): void => {
+    setData((d) => (d ? { ...d, events: d.events.map((x) => (x.id === e.id && x.start === e.start ? { ...x, followUp: pref } : x)) } : d))
+    void load()
+  }
 
   const decide = async (e: UpcomingEvent, decision: 'skip' | 'join' | null): Promise<void> => {
     if (!e.key) return
@@ -609,6 +622,15 @@ export default function UpcomingMeetings(): React.ReactElement {
   const note = (
     <>
       {data?.error && <div className="bs-up-note"><Signal tone="brand">Calendar</Signal><span>{data.error}</span><Key size="sm" onClick={load}>Try again</Key></div>}
+      {askFollowUp.length > 0 && (
+        <div className="bs-up-note">
+          <Signal tone="brand">Follow-up</Signal>
+          <span>
+            {askFollowUp.length === 1 ? '1 meeting needs' : `${askFollowUp.length} meetings need`} follow-up email settings: who gets it, and whether it sends on its own. Until then each one waits for your review.
+          </span>
+          <Key size="sm" onClick={() => setOpenId(askFollowUp[0]?.id ?? null)}>Set up</Key>
+        </div>
+      )}
       {!autoJoinOn && (
         <div className="bs-up-note">
           <Signal tone="off">Auto-join off</Signal>
@@ -621,7 +643,7 @@ export default function UpcomingMeetings(): React.ReactElement {
 
   const prep = (
     <Drawer open={Boolean(open)} onClose={() => setOpenId(null)} label="Upcoming meeting">
-      {open && <Prep event={open} autoJoinOn={autoJoinOn} busy={busyKey === open.key} onDecide={decide} defaultLead={data?.autoJoin.leadMinutes ?? 0} onBooked={load}
+      {open && <Prep event={open} autoJoinOn={autoJoinOn} busy={busyKey === open.key} onDecide={decide} defaultLead={data?.autoJoin.leadMinutes ?? 0} onBooked={load} onFollowUp={followUpSaved}
         openAssistant={openAssistant ? () => {
           setOpenId(null)
           openAssistant()

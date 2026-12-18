@@ -14,6 +14,7 @@ const schemas = require('../schemas/calendar');
 const { attachOrgIds } = require('../utils/orgContext');
 const autoJoin = require('../services/calendarAutoJoin');
 const { readCalendarSettings, updateCalendarSettings } = require('../services/calendarSettings');
+const followUpPrefs = require('../services/followUpPrefs');
 const { createState, verifyState } = require('../utils/oauthState');
 const { calendarEventId, getCalendarProfile, setCalendarProfile, validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 router.use(attachOrgIds); // org-owned tables below are limited to req.orgIds (audit finding 3)
@@ -727,7 +728,11 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
     };
     if (!tokens || !base.configured) return res.json(base);
     try {
-      base.events = await autoJoin.upcoming(req.user.id, tokens, settings, { days: req.query.days });
+      const prefs = followUpPrefs.normalizePrefs(calendarJson.follow_up_prefs);
+      base.events = (await autoJoin.upcoming(req.user.id, tokens, settings, { days: req.query.days })).filter(followUpPrefs.isMeeting).map((e) => ({
+        ...e,
+        followUp: e.key ? followUpPrefs.prefFor(prefs, { keys: [e.key, ...(e.copyKeys || [])], seriesId: e.seriesId }) : null,
+      }));
     } catch (err) {
       log.warn('Upcoming meetings failed:', err.message);
       base.error = err.code === 'shared_calendar_unavailable' ? err.message : 'Could not read your calendar. Try connecting it again.';
@@ -791,6 +796,28 @@ router.put('/meeting-profile', authenticate, authorizeOrgRole(profileRoles, req 
   } catch (error) {
     log.warn('Could not save calendar meeting profile', { error: error.message });
     res.status(500).json({ error: 'Could not save this meeting’s profile. Try again.' });
+  }
+});
+
+/**
+ * PUT /api/calendar/follow-up-pref
+ * { eventKey, copyKeys?, seriesId?, applyToSeries, mode: 'auto'|'review'|'off'|null, recipients: [{name,email}]|null }
+ * One calendar meeting's follow-up email settings, or its whole series'.
+ * mode null clears the choice (the meeting then waits for review).
+ */
+router.put('/follow-up-pref', authenticate, validate(schemas.followUpPref), async (req, res) => {
+  try {
+    const { eventKey, copyKeys = [], seriesId = null, applyToSeries = false, mode, recipients = null } = req.body;
+    const nextJson = await updateCalendarSettings(req.user.id, (json) => {
+      if (!json.tokens) return null;
+      return { ...json, follow_up_prefs: followUpPrefs.applyPref(json.follow_up_prefs, { eventKey, copyKeys, seriesId, applyToSeries, mode, recipients }) };
+    });
+    if (!nextJson) return res.status(400).json({ error: 'calendar_not_connected', message: 'Connect Google Calendar first.' });
+    const prefs = followUpPrefs.normalizePrefs(nextJson.follow_up_prefs);
+    res.json({ followUp: followUpPrefs.prefFor(prefs, { keys: [eventKey, ...copyKeys], seriesId }) });
+  } catch (error) {
+    log.error('Error saving follow-up settings:', { error: error.message || error });
+    res.status(500).json({ error: 'Could not save the follow-up settings. Try again.' });
   }
 });
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SkeletonRows } from '../PageSkeleton'
+import { Link } from 'react-router-dom'
 import { meetingsApi } from '../../services/api'
 import cache from '../../services/apiCache'
 import { useToast } from '../vc/ToastProvider'
@@ -543,7 +544,8 @@ export function FollowUpOptions({ state }: { state: FollowUpState }): React.Reac
             onChange={state.setAutoSend}
           />
           <span className="bs-sub">
-            {data.autoSend ? 'On: new follow-ups go 2 hours after the meeting.' : 'Off: every follow-up waits for Send now.'}
+            {data.autoSend ? 'On: follow-ups go 2 hours after meetings that have no calendar invite.' : 'Off: those follow-ups wait for Send now.'}
+            {' '}Calendar meetings use the follow-up settings you pick in <Link to="/meetings?tab=upcoming">Upcoming</Link>; without them they wait for you.
           </span>
         </div>
       </div>

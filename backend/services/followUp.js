@@ -14,6 +14,11 @@
  * calendar), the invitees of a bot run, and the email on each action item.
  * Anyone who opted out of a bot recording is left out.
  *
+ * Calendar meetings carry their own follow-up settings, chosen in Meetings ›
+ * Upcoming before the meeting (services/followUpPrefs.js): send on its own,
+ * review, or don't send, and exactly who gets it. A calendar meeting with no
+ * settings waits for review instead of sending itself.
+ *
  * Table: public.follow_ups (migration 20261123000001). Writes use the service
  * role; callers check org access first.
  */
@@ -21,6 +26,7 @@
 'use strict';
 
 const mailer = require('./mailer');
+const prefs = require('./followUpPrefs');
 const log = require('../utils/log');
 
 // 2 hours (was 20 min until 2026-12-04: a follow-up went out before Frankie could read it).
@@ -277,11 +283,12 @@ async function ownerSettings(userId) {
 /** Invitees and the next meeting from the owner's Google Calendar. Never throws. */
 async function fromCalendar(meeting, ownerId, calendarJson, botKey) {
   const tokens = calendarJson?.tokens;
-  if (!tokens) return { invitees: [], next: null, startIso: null };
+  const none = { invitees: [], next: null, startIso: null, seriesId: null, eventKey: null };
+  if (!tokens) return none;
   try {
     const service = require('./calendarService');
     service.initialize();
-    if (!service.isConfigured()) return { invitees: [], next: null, startIso: null };
+    if (!service.isConfigured()) return none;
     const autoJoin = require('./calendarAutoJoin');
     const live = { ...tokens, _onRefresh: (t) => autoJoin.persistTokens(ownerId, t) };
     const at = new Date(meeting.start_time || meeting.created_at);
@@ -301,10 +308,16 @@ async function fromCalendar(meeting, ownerId, calendarJson, botKey) {
     });
     const nx = pickNext(ahead, invitees.map((i) => i.email), ev?.summary || meeting.title, meetingEnd(meeting));
     const next = nx ? { title: nx.summary || 'Next meeting', start: nx.start.dateTime, when: whenLabel(nx.start.dateTime) } : null;
-    return { invitees, next, startIso: ev?.start?.dateTime || null };
+    return {
+      invitees,
+      next,
+      startIso: ev?.start?.dateTime || null,
+      seriesId: ev?.recurringEventId || null,
+      eventKey: ev ? `${ev.id}@${new Date(ev.start.dateTime).toISOString()}` : null,
+    };
   } catch (err) {
     log.warn('[FollowUp] calendar lookup failed', { meetingId: meeting.id, error: err.message });
-    return { invitees: [], next: null, startIso: null };
+    return none;
   }
 }
 
@@ -387,21 +400,30 @@ async function getOrCreate(meetingId, { userId = null, now = new Date() } = {}) 
   const ownerId = ownerOf(meeting, userId);
   const [me, settings, bot] = await Promise.all([identity(ownerId), ownerSettings(ownerId), fromBot(meetingId)]);
   const cal = await fromCalendar(meeting, ownerId, settings.calendar, bot.key);
+  const pref = prefs.prefFor(prefs.normalizePrefs(settings.calendar?.follow_up_prefs, now), {
+    keys: [bot.key, cal.eventKey],
+    seriesId: cal.seriesId,
+  });
   const owners = items.filter((i) => i.assigned_to_email).map((i) => ({ name: i.assigned_to_name, email: i.assigned_to_email, source: 'owner' }));
-  const recipients = cleanRecipients([...cal.invitees, ...bot.invitees, ...owners], [me.email, ...bot.optedOut]);
-  const auto = shouldAutoSend({ autoSend: settings.autoSend, recipients, p, meeting, now });
+  // A chosen list is exactly who gets it; otherwise the invite, the bot run and task owners.
+  const pool = pref && Array.isArray(pref.recipients)
+    ? prefs.recipientsFor(pref, [])
+    : [...cal.invitees, ...bot.invitees, ...owners];
+  const recipients = cleanRecipients(pool, [me.email, ...bot.optedOut]);
+  const autoSendOk = shouldAutoSend({ autoSend: pref ? pref.mode === 'auto' : settings.autoSend, recipients, p, meeting, now });
+  const status = prefs.startStatus({ pref, fromCalendar: Boolean(bot.key || cal.eventKey), autoSendOk });
   const row = {
     org_id: meeting.org_id,
     meeting_id: meeting.id,
     owner_id: ownerId,
-    status: auto ? 'scheduled' : 'draft',
+    status,
     recipients,
     subject: defaultSubject(meeting, cal.startIso),
     opening: await writeOpening(meeting, recipients, p),
     signoff: `Thanks,\n${firstName(me.name) || ''}`.trim(),
     include: { ...DEFAULT_INCLUDE, next: Boolean(cal.next) },
     next_meeting: cal.next,
-    send_at: auto ? sendAtFor(meeting, now).toISOString() : null,
+    send_at: status === 'scheduled' ? sendAtFor(meeting, now).toISOString() : null,
   };
   const { data: created, error } = await db().from('follow_ups').insert(row).select('*').single();
   if (error) {

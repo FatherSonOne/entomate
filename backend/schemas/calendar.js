@@ -95,4 +95,17 @@ const autoJoinOverride = z.object({
   params: z.object({}).passthrough()
 });
 
-module.exports = { createEvent, updateEvent, syncActionItem, syncActionItems, syncMeeting, autoJoin, autoJoinOverride };
+const followUpPref = z.object({
+  body: z.object({
+    eventKey: z.string().min(3).max(300),
+    copyKeys: z.array(z.string().regex(/^shared_[0-9a-f]{64}@/).max(300)).max(300).optional(),
+    seriesId: z.string().regex(/^[a-z0-9_-]{1,1024}$/i).nullable().optional(),
+    applyToSeries: z.boolean().optional(),
+    mode: z.enum(['auto', 'review', 'off']).nullable(),
+    recipients: z.array(z.object({ name: z.string().max(200).nullable().optional(), email: z.email().max(320) })).max(20).nullable().optional()
+  }),
+  query: z.object({}).passthrough(),
+  params: z.object({}).passthrough()
+});
+
+module.exports = { createEvent, updateEvent, syncActionItem, syncActionItems, syncMeeting, autoJoin, autoJoinOverride, followUpPref };
