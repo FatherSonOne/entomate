@@ -51,10 +51,11 @@ router.delete('/subscribe', authenticate, async (req, res) => {
 
 router.post('/test', authenticate, async (req, res) => {
   try {
-    const sent = await push.notifyUser(req.user.id, {
+    const { sent, failures } = await push.notifyUserDetailed(req.user.id, {
       title: 'Notifications are on', body: 'Entomate will tell you when your bot joins, records, leaves and when the minutes are ready.', url: '/bot', tag: 'push-test'
     });
-    res.json({ sent });
+    // The push service's own reply, so a refused send can be diagnosed from the app.
+    res.json({ sent, failures: failures.map((f) => ({ status: f.status, host: f.host, body: f.body.slice(0, 200) })) });
   } catch (err) {
     log.error('[push] test failed', { error: err.message });
     res.status(500).json({ error: 'Push test failed' });

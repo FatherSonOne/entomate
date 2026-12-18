@@ -57,7 +57,20 @@ export async function currentPushState(): Promise<PushState> {
   if (base !== 'off') return base
   const reg = await navigator.serviceWorker.getRegistration('/')
   const sub = await reg?.pushManager.getSubscription()
-  return sub && Notification.permission === 'granted' ? 'on' : 'off'
+  if (!sub || Notification.permission !== 'granted') return 'off'
+  // Keep the server's copy: it may have been dropped after a refused send.
+  await pushApi.subscribe(sub.toJSON()).catch(() => {})
+  return 'on'
+}
+
+export interface PushTestResult { sent: number; failures?: { status: number | null; host: string | null; body: string }[] }
+
+/** Words for a test send: delivered, or what the push service said. */
+export function testResultNote(r: PushTestResult | null | undefined): string {
+  if (r && r.sent > 0) return 'Test sent. It should arrive in a few seconds.'
+  const f = r?.failures?.[0]
+  if (f) return `The push service refused the test (${f.status ?? 'error'}${f.host ? `, ${f.host}` : ''}): ${f.body || 'no details'}`
+  return 'No device of yours is signed up for notifications. Tap Turn off, then Turn on again.'
 }
 
 /** Ask permission, subscribe this device, and save it. Must run from a tap. */

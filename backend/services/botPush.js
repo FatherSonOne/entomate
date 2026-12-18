@@ -6,7 +6,8 @@
  * VAPID keys come from the service-role-only function public.push_vapid_keys()
  * (private.push_keys), or VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT env.
  * Each kind is sent once per bot (bot_sessions.live_state.pushed). Subscriptions the
- * push service says are gone (404/410) are deleted.
+ * push service says are gone (410, or 404 twice) are deleted; other failures are
+ * kept on the row (last_error).
  */
 
 'use strict';
@@ -60,14 +61,19 @@ async function removeSubscription(userId, endpoint) {
   if (error) throw error;
 }
 
-/** Send one notification to every device the user turned push on for. Returns devices reached. */
-async function notifyUser(userId, payload) {
-  if (!userId) return 0;
+/**
+ * Send one notification to every device the user turned push on for.
+ * Returns { sent, failures: [{ status, body }] }. A subscription is deleted when the
+ * push service says 410 (unsubscribed), or 404 twice in a row; any other failure is
+ * kept on the row (last_error) with the push service's status and reply.
+ */
+async function notifyUserDetailed(userId, payload) {
+  const out = { sent: 0, failures: [] };
+  if (!userId) return out;
   const keys = await vapidKeys();
-  if (!keys) return 0;
-  const { data: subs, error } = await db().from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', userId);
+  if (!keys) return out;
+  const { data: subs, error } = await db().from('push_subscriptions').select('id, endpoint, p256dh, auth, last_error').eq('user_id', userId);
   if (error) throw error;
-  let sent = 0;
   for (const s of subs || []) {
     try {
       await webpush.sendNotification(
@@ -75,18 +81,28 @@ async function notifyUser(userId, payload) {
         JSON.stringify(payload),
         { vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: 60 * 60, urgency: 'high' }
       );
-      sent += 1;
+      out.sent += 1;
       await db().from('push_subscriptions').update({ last_sent_at: new Date().toISOString(), last_error: null }).eq('id', s.id);
     } catch (err) {
-      if (err?.statusCode === 404 || err?.statusCode === 410) {
+      const status = err?.statusCode || null;
+      const body = String(err?.body || err?.message || err).slice(0, 400);
+      const host = (() => { try { return new URL(s.endpoint).host; } catch { return null; } })();
+      log.warn('[botPush] send failed', { status, body, host });
+      out.failures.push({ status, body, host });
+      const gone = status === 410 || (status === 404 && String(s.last_error || '').startsWith('404'));
+      if (gone) {
         await db().from('push_subscriptions').delete().eq('id', s.id);
       } else {
-        log.warn('[botPush] send failed', { status: err?.statusCode, error: err?.message });
-        await db().from('push_subscriptions').update({ last_error: String(err?.message || err).slice(0, 300) }).eq('id', s.id);
+        await db().from('push_subscriptions').update({ last_error: `${status || 'error'} ${body}`.slice(0, 500) }).eq('id', s.id);
       }
     }
   }
-  return sent;
+  return out;
+}
+
+/** Send one notification to every device the user turned push on for. Returns devices reached. */
+async function notifyUser(userId, payload) {
+  return (await notifyUserDetailed(userId, payload)).sent;
 }
 
 const PLATFORM = { meet: 'Google Meet', zoom: 'Zoom', teams: 'Microsoft Teams' };
@@ -135,4 +151,4 @@ async function notifyBot(sessionId, kind, extra = {}) {
   }
 }
 
-module.exports = { vapidKeys, publicKey, saveSubscription, removeSubscription, notifyUser, notifyBot, messageFor };
+module.exports = { vapidKeys, publicKey, saveSubscription, removeSubscription, notifyUser, notifyUserDetailed, notifyBot, messageFor };

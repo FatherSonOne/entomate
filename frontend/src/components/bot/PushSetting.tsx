@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { Key, Signal } from '../bench'
 import { pushApi } from '../../services/api'
-import { currentPushState, turnPushOff, turnPushOn, type PushState } from '../../services/pushNotify'
+import { currentPushState, testResultNote, turnPushOff, turnPushOn, type PushState, type PushTestResult } from '../../services/pushNotify'
 
 const WORDS: Record<PushState, { tone: 'live' | 'off' | 'brand'; word: string; note: string }> = {
   on: { tone: 'live', word: 'On', note: 'This device gets a notification when your bot waits in a lobby, starts recording, leaves, and when the minutes are ready or fail.' },
@@ -27,16 +27,21 @@ export default function PushSetting(): React.ReactElement {
     return () => { live = false }
   }, [])
 
-  const run = async (fn: () => Promise<PushState>, done?: string): Promise<void> => {
+  const sendTest = async (): Promise<string> => {
+    try {
+      return testResultNote((await pushApi.test()) as unknown as PushTestResult)
+    } catch {
+      return 'The test could not be sent. Try again in a moment.'
+    }
+  }
+
+  const run = async (fn: () => Promise<PushState>, test = false): Promise<void> => {
     setBusy(true)
     setNote(null)
     try {
       const next = await fn()
       setState(next)
-      if (next === 'on' && done) {
-        await pushApi.test().catch(() => {})
-        setNote(done)
-      }
+      if (next === 'on' && test) setNote(await sendTest())
     } catch {
       setNote('That did not work. Try again in a moment.')
     } finally {
@@ -52,9 +57,9 @@ export default function PushSetting(): React.ReactElement {
       <span><Signal tone={w.tone}>{w.word}</Signal></span>
       <p className="bs-bot-note">{w.note}</p>
       <div className="bs-title-keys">
-        {state === 'off' && <Key variant="primary" size="sm" disabled={busy} onClick={() => void run(turnPushOn, 'Done. A test notification is on its way.')}>{busy ? 'Turning on…' : 'Turn on'}</Key>}
+        {state === 'off' && <Key variant="primary" size="sm" disabled={busy} onClick={() => void run(turnPushOn, true)}>{busy ? 'Turning on…' : 'Turn on'}</Key>}
         {state === 'on' && <>
-          <Key size="sm" disabled={busy} onClick={() => void run(async () => { await pushApi.test(); return 'on' }, 'Test sent.')}>Send a test</Key>
+          <Key size="sm" disabled={busy} onClick={() => void run(async () => 'on', true)}>Send a test</Key>
           <Key size="sm" disabled={busy} onClick={() => void run(turnPushOff)}>Turn off</Key>
         </>}
       </div>
