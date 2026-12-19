@@ -432,6 +432,21 @@ export function FollowUpLetter({ state }: { state: FollowUpState }): React.React
       <div className="bs-fu-hdr">
         <span className="bs-lbl bs-fu-to-lbl">To</span>
         <ToLine list={row.recipients} editable={editable && !sent} onChange={(recipients) => { void state.save({ recipients }) }} />
+        {row.leftOut.length > 0 && !sent && (
+          <p className="bs-fu-left">
+            <span>Left out, not in the call:</span>
+            {row.leftOut.map((r) => (
+              <span key={r.email} className="bs-fu-left-one">
+                {recipientLabel(r)}
+                {editable && (
+                  <Key size="sm" disabled={state.busy !== null} onClick={() => { void state.save({ recipients: [...row.recipients, r] }) }} aria-label={`Add ${recipientLabel(r)} back`}>
+                    Add back
+                  </Key>
+                )}
+              </span>
+            ))}
+          </p>
+        )}
         <span className="bs-lbl">Subject</span>
         <p className="bs-fu-ro bs-fu-subject">{row.subject}</p>
       </div>

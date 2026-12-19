@@ -235,6 +235,24 @@ async function downloadTranscript(url) {
  * @param {{ transcriptUrl: string }} opts  A fresh download URL from Recall.
  * @returns {Promise<{status: 'ingested'|'already_ingested'|'empty'|'not_found'|'conflict', meetingId?: string, segments?: number}>}
  */
+/**
+ * When the call began. A bot booked ahead (Recall scheduled join) is created
+ * hours before the meeting, so started_at is the booking time. The meeting
+ * starts at join_at, or earlier if the bot heard someone before then.
+ * Returns an ISO string or null.
+ */
+function callStart(session) {
+  const ms = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? t : null; };
+  const started = ms(session?.started_at) ?? ms(session?.created_at);
+  const joinAt = ms(session?.join_at);
+  const heard = ms(session?.live_state?.heard?.firstAt);
+  let at = started;
+  if (joinAt !== null && (at === null || joinAt > at)) at = joinAt;
+  // Words before the planned join (an early host) mean it began then.
+  if (heard !== null && at !== null && heard < at && (started === null || heard >= started)) at = heard;
+  return at === null ? null : new Date(at).toISOString();
+}
+
 async function ingestBotTranscript(sessionId, { transcriptUrl } = {}) {
   if (!transcriptUrl) throw new Error('ingestBotTranscript: transcriptUrl is required');
 
@@ -314,7 +332,7 @@ async function ingestBotTranscript(sessionId, { transcriptUrl } = {}) {
         org_id: session.org_id,
         title,
         created_by: meeting.created_by,
-        start_time: session.started_at || session.created_at || null,
+        start_time: callStart(session),
         end_time: session.ended_at || null,
         recording_job: claimJob,
         created_at: startedAt,
@@ -354,7 +372,7 @@ async function ingestBotTranscript(sessionId, { transcriptUrl } = {}) {
       title: existing?.title && !/^Recording, /.test(existing.title) ? existing.title : title,
       attendees: Array.isArray(existing?.attendees) && existing.attendees.length ? existing.attendees : attendees,
       duration_minutes: durationMinutes(lines),
-      start_time: session.started_at || session.created_at || null,
+      start_time: callStart(session),
       end_time: session.ended_at || null,
       recording_job: doneJob,
       updated_at: now,
@@ -458,5 +476,5 @@ module.exports = {
   parseRecallTranscript,
   buildTranscriptText,
   attendeesFromTranscript,
-  _internal: { redactOptedOut, REMOVED_TEXT, downloadTranscript, meetingTitle, durationMinutes, speakerFor, MAX_TRANSCRIPT_BYTES },
+  _internal: { callStart, redactOptedOut, REMOVED_TEXT, downloadTranscript, meetingTitle, durationMinutes, speakerFor, MAX_TRANSCRIPT_BYTES },
 };

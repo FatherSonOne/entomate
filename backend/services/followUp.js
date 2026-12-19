@@ -12,7 +12,9 @@
  *
  * Recipients: the Google Calendar event behind the meeting (the owner's
  * calendar), the invitees of a bot run, and the email on each action item.
- * Anyone who opted out of a bot recording is left out.
+ * Anyone who opted out of a bot recording is left out, and so is an invitee
+ * the bot's participant list shows never joined (follow_ups.left_out, shown
+ * on the Follow-up tab with Add back; services/followUpAttendance.js).
  *
  * Calendar meetings carry their own follow-up settings, chosen in Meetings ›
  * Upcoming before the meeting (services/followUpPrefs.js): send on its own,
@@ -27,6 +29,7 @@
 
 const mailer = require('./mailer');
 const prefs = require('./followUpPrefs');
+const { splitByAttendance } = require('./followUpAttendance');
 const log = require('../utils/log');
 
 // 2 hours (was 20 min until 2026-12-04: a follow-up went out before Frankie could read it).
@@ -370,15 +373,18 @@ async function writeOpening(meeting, recipients, p) {
 
 /** Bot-run invitees and opt-outs for this meeting. */
 async function fromBot(meetingId) {
-  const { data: sessions } = await db().from('bot_sessions').select('id, calendar_event_key').eq('meeting_id', meetingId);
+  const { data: sessions } = await db().from('bot_sessions').select('id, calendar_event_key, live_state').eq('meeting_id', meetingId);
   const ids = asList(sessions).map((s) => s.id);
-  if (!ids.length) return { invitees: [], optedOut: [], key: null };
+  if (!ids.length) return { invitees: [], optedOut: [], key: null, participants: [] };
+  // Names Recall saw in the call (any run of this meeting); empty when unknown.
+  const participants = [...new Set(asList(sessions).flatMap((s) => asList(s.live_state?.participants)).filter((n) => typeof n === 'string'))];
   const { data: rows } = await db().from('bot_session_attendees').select('email, opted_out_at').in('session_id', ids);
   const list = asList(rows);
   return {
     invitees: list.filter((r) => !r.opted_out_at).map((r) => ({ name: null, email: r.email, source: 'invite' })),
     optedOut: list.filter((r) => r.opted_out_at).map((r) => r.email),
     key: asList(sessions).find((s) => s.calendar_event_key)?.calendar_event_key || null,
+    participants,
   };
 }
 
@@ -409,7 +415,9 @@ async function getOrCreate(meetingId, { userId = null, now = new Date() } = {}) 
   const pool = pref && Array.isArray(pref.recipients)
     ? prefs.recipientsFor(pref, [])
     : [...cal.invitees, ...bot.invitees, ...owners];
-  const recipients = cleanRecipients(pool, [me.email, ...bot.optedOut]);
+  // Invitees we can recognise who never joined the call are left out (shown so they can be added back).
+  const { keep, leftOut } = splitByAttendance(cleanRecipients(pool, [me.email, ...bot.optedOut]), bot.participants);
+  const recipients = keep;
   const autoSendOk = shouldAutoSend({ autoSend: pref ? pref.mode === 'auto' : settings.autoSend, recipients, p, meeting, now });
   const status = prefs.startStatus({ pref, fromCalendar: Boolean(bot.key || cal.eventKey), autoSendOk });
   const row = {
@@ -418,6 +426,7 @@ async function getOrCreate(meetingId, { userId = null, now = new Date() } = {}) 
     owner_id: ownerId,
     status,
     recipients,
+    left_out: leftOut,
     subject: defaultSubject(meeting, cal.startIso),
     opening: await writeOpening(meeting, recipients, p),
     signoff: `Thanks,\n${firstName(me.name) || ''}`.trim(),
@@ -451,7 +460,12 @@ async function update(meetingId, patch, { now = new Date(), minutes = null } = {
   if (!row) return { error: 'not_found' };
   if (!EDITABLE.has(row.status)) return { error: 'locked', status: row.status };
   const next = { edited_at: now.toISOString() };
-  if (patch.recipients !== undefined) next.recipients = cleanRecipients(patch.recipients.map((r) => ({ ...r, source: r.source || 'added' })));
+  if (patch.recipients !== undefined) {
+    next.recipients = cleanRecipients(patch.recipients.map((r) => ({ ...r, source: r.source || 'added' })));
+    // Someone added back is no longer "left out".
+    const added = new Set(next.recipients.map((r) => r.email.toLowerCase()));
+    next.left_out = asList(row.left_out).filter((r) => !added.has(String(r?.email || '').toLowerCase()));
+  }
   if (typeof patch.subject === 'string') next.subject = patch.subject.trim().slice(0, 200);
   if (typeof patch.opening === 'string') next.opening = patch.opening.trim().slice(0, 2000);
   if (typeof patch.signoff === 'string') next.signoff = patch.signoff.trim().slice(0, 300);

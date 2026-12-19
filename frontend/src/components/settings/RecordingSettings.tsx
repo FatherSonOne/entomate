@@ -8,6 +8,8 @@ import React from 'react'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
 import { usePermissions } from '../../hooks/usePermissions'
 import CalendarAutoJoinSettings from './CalendarAutoJoinSettings'
+import BotNameSetting from '../bot/BotNameSetting'
+import { useOrgSafe } from '../../contexts/OrgContext'
 import { Key, Select, Signal, Toggle } from '../bench'
 
 interface AudioDevice { deviceId: string; label: string }
@@ -41,6 +43,7 @@ export function permissionSignal(state: Permission['state'] | undefined): { tone
 }
 
 export default function RecordingSettings({ meetingsJson, onUpdate, calendarVersion, onManageCalendar }: RecordingSettingsProps): React.ReactElement {
+  const workspace = useOrgSafe() as { org: { id: string } | null; myRole: string | null } | null
   const m = meetingsJson ?? {}
   const audio = useAudioDevices({ initialInput: m.audioInputDeviceId || '', initialOutput: '' }) as unknown as AudioDevicesApi
   const { permissions, requestPermission } = usePermissions() as unknown as PermissionsApi
@@ -88,6 +91,12 @@ export default function RecordingSettings({ meetingsJson, onUpdate, calendarVers
 
       <div className="bs-set-sub"><span className="bs-h3">Bot auto-join</span></div>
       <CalendarAutoJoinSettings key={calendarVersion} onManageCalendar={onManageCalendar} />
+      {workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && (
+        <>
+          <div className="bs-set-sub"><span className="bs-h3">Bot name</span></div>
+          <div className="bs-set-botname"><BotNameSetting orgId={workspace.org.id} /></div>
+        </>
+      )}
     </>
   )
 }

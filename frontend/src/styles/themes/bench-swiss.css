@@ -1464,6 +1464,8 @@ html[data-motion="reduce"] .bs-menu-list { animation: none; }
 .bs-fu-to { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .bs-fu-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .bs-fu-hdr > .bs-fu-to-lbl { align-self: start; line-height: 28px; }
+.bs-fu-left { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; font-size: 12.5px; color: var(--bs-muted); }
+.bs-fu-left-one { display: inline-flex; align-items: center; gap: 6px; color: var(--bs-ink2); }
 .bs-fu-chip {
   display: inline-flex;
   align-items: center;
@@ -3575,6 +3577,7 @@ html[data-motion="reduce"] .bs-select-chev { transition: none; }
 .bs-bot-askhost { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .bs-bot-name { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--bs-rule2); }
 .bs-bot-name .bs-bot-field { width: 100%; max-width: 420px; }
+.bs-set-botname .bs-bot-name { margin-top: 12px; padding-top: 0; border-top: 0; }
 .bs-bot-record { display: flex; flex-direction: column; gap: 14px; margin: 8px 0 20px; }
 .bs-bot-record-why ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; color: var(--bs-ink2); }
 .bs-bot-record-why li { padding: 4px 0; border-bottom: 1px solid var(--bs-rule2); }

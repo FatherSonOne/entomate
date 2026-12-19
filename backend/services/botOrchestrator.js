@@ -875,6 +875,35 @@ async function logBotEvent(sessionId, event) {
   }
 }
 
+/**
+ * Recall's participant list for a finished call, as names only (no emails on
+ * our plan), without bots. Saved on live_state.participants.
+ */
+function participantNames(list, botName) {
+  const bot = String(botName || '').trim().toLowerCase();
+  const seen = new Set();
+  const out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    const name = String(p?.name || '').trim().slice(0, 120);
+    const key = name.toLowerCase();
+    if (!name || key === bot || key === DEFAULT_BOT_NAME.toLowerCase() || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+async function saveParticipants(sessionId, url) {
+  if (!/^https:\/\//.test(url)) return;
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`participants download ${res.status}`);
+  const list = await res.json();
+  const { data } = await db().from('bot_sessions').select('live_state').eq('id', sessionId).maybeSingle();
+  const names = participantNames(list, data?.live_state?.botName);
+  await saveLiveState(sessionId, { participants: names, participantsAt: new Date().toISOString() });
+}
+
 /** Merge into bot_sessions.live_state (recording / captions flags for the live views). */
 async function saveLiveState(sessionId, patch) {
   const { data, error } = await db().from('bot_sessions').select('live_state').eq('id', sessionId).maybeSingle();
@@ -1083,6 +1112,12 @@ async function handleRecallWebhook(payload) {
                            || rec?.transcript?.url;
         if (recordingUrl) update.recording_url = recordingUrl;
         if (transcriptUrl) update.transcript_url = transcriptUrl;
+        // Who was in the call (names), so the follow-up leaves out invitees who never joined.
+        const participantsUrl = shortcuts.participant_events?.data?.participants_download_url;
+        if (participantsUrl) {
+          await saveParticipants(sessionId, participantsUrl).catch((err) =>
+            log.warn('Could not save who was in the call', { sessionId, error: err.message }));
+        }
       } catch (err) {
         log.warn('Failed to fetch bot for recording URLs', {
           recallBotId, error: err.message
@@ -1391,6 +1426,7 @@ module.exports = {
   sanitizeBotName,
   DEFAULT_BOT_NAME,
   _internal: {
+    participantNames,
     isTemporaryRecallError,
     findActiveBotForUrl,
     sameMeetingUrl,

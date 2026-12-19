@@ -47,6 +47,8 @@ export interface FollowUpRow {
   body: FollowUpParts | null
   /** Earlier sent versions, when this one is a correction. */
   history: SentVersion[]
+  /** Invitees left out because the bot never saw them in the call. */
+  leftOut: Recipient[]
 }
 
 export interface SentVersion {
@@ -130,6 +132,7 @@ function toRow(v: unknown): FollowUpRow | null {
     sendAt: strOrNull(r.send_at),
     sentAt: strOrNull(r.sent_at),
     sentTo: toRecipients(r.sent_to),
+    leftOut: toRecipients(r.left_out).map((x) => ({ ...x, source: 'invite' as const })),
     error: strOrNull(r.error),
     editedAt: strOrNull(r.edited_at),
     body: r.body && typeof r.body === 'object' && !Array.isArray(r.body) ? toParts(r.body) : null,
