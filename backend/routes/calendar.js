@@ -1,12 +1,13 @@
 /**
  * Calendar API Routes
- * Week 7: Google Calendar Integration
+ * One connected calendar per person: Google Calendar or Outlook.
  */
 
 const express = require('express');
 const router = express.Router();
 const { supabase } = require('../config/supabase');
 const calendarService = require('../services/calendarService');
+const outlook = require('../services/outlookCalendar');
 const log = require('../utils/log');
 const { authenticate, authorizeOrgRole } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
@@ -22,6 +23,14 @@ router.use(attachOrgIds); // org-owned tables below are limited to req.orgIds (a
 // Initialize calendar service
 calendarService.initialize();
 
+/** @returns {'google'|'microsoft'|null} */
+const providerOf = (tokens) => (tokens ? (tokens.provider === 'microsoft' ? 'microsoft' : 'google') : null);
+
+/** Tokens that save themselves when refreshed. Outlook replaces its refresh token each time. */
+const liveTokens = (userId, tokens) => tokens && ({
+  ...tokens, _onRefresh: (next) => autoJoin.persistTokens(userId, next, tokens),
+});
+
 /**
  * GET /api/calendar/status
  * Check calendar integration status
@@ -31,6 +40,7 @@ router.get('/status', async (req, res) => {
 
   // Check for tokens in session first, then DB
   let hasTokens = !!req.session?.calendarTokens;
+  let tokens = req.session?.calendarTokens || null;
   if (!hasTokens && supabase) {
     // Try to resolve user from Authorization header (optional — non-blocking)
     try {
@@ -44,7 +54,8 @@ router.get('/status', async (req, res) => {
             .select('calendar_json')
             .eq('user_id', user.id)
             .single();
-          hasTokens = !!data?.calendar_json?.tokens;
+          tokens = data?.calendar_json?.tokens || null;
+          hasTokens = !!tokens;
         }
       }
     } catch (e) {
@@ -52,33 +63,40 @@ router.get('/status', async (req, res) => {
     }
   }
 
+  const outlookReady = calendarService.isConfigured('microsoft');
   res.json({
     configured: isConfigured,
     connected: hasTokens,
+    provider: providerOf(tokens),
+    providers: { google: calendarService.isConfigured('google'), microsoft: outlookReady },
+    ...(outlookReady ? { outlook: { redirectUri: outlook.redirectUri(), adminConsentUrl: outlook.adminConsentUrl() } } : {}),
     // Shown so a redirect_uri_mismatch can be checked against Google Cloud.
     redirectUri: calendarService.redirectUri(),
     message: isConfigured
-      ? (hasTokens ? 'Connected to Google Calendar' : 'Not connected - authorization required')
-      : 'Google Calendar not configured - add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET'
+      ? (hasTokens ? 'Calendar connected' : 'Not connected - authorization required')
+      : 'No calendar provider configured - add the Google or Microsoft client id and secret'
   });
 });
 
 /**
- * GET /api/calendar/auth
+ * GET /api/calendar/auth?provider=google|microsoft
  * Get OAuth authorization URL
  */
 router.get('/auth', authenticate, (req, res) => {
   try {
-    if (!calendarService.isConfigured()) {
+    const provider = req.query.provider === 'microsoft' ? 'microsoft' : 'google';
+    if (!calendarService.isConfigured(provider)) {
       return res.status(503).json({
         error: 'Calendar service not configured',
-        setup: 'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URI to .env'
+        setup: provider === 'microsoft'
+          ? 'Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET (docs/setup/OUTLOOK_CALENDAR.md)'
+          : 'Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URI to .env'
       });
     }
 
     // Signed: the callback learns who is connecting from this, not a cookie.
-    const state = createState({ userId: req.user.id, returnUrl: req.query.returnUrl });
-    const authUrl = calendarService.getAuthUrl(state);
+    const state = createState({ userId: req.user.id, returnUrl: req.query.returnUrl, provider });
+    const authUrl = calendarService.getAuthUrl(state, provider);
 
     res.json({ authUrl });
   } catch (error) {
@@ -92,23 +110,32 @@ router.get('/auth', authenticate, (req, res) => {
  */
 router.get('/callback', async (req, res) => {
   const { code, state, error: providerError } = req.query;
+  // A Microsoft 365 admin approved Entomate for their organization. They may not have an
+  // Entomate account, and nothing is connected or changed here: Microsoft keeps the approval.
+  if (req.query.admin_consent !== undefined && !code && !providerError) {
+    return res.type('text/plain').send('Entomate is approved for your organization. People can now connect their Outlook calendar in Entomate. You can close this page.');
+  }
   const verified = verifyState(state);
-  if (!verified) return res.status(400).json({ error: 'Invalid or expired Google Calendar authorization' });
+  if (!verified) return res.status(400).json({ error: 'Invalid or expired calendar authorization' });
 
-  const { userId, returnUrl } = verified;
+  const { userId, returnUrl, provider = 'google' } = verified;
+  const reason = (why) => `calendar_error=${provider === 'microsoft' ? 'outlook_' : ''}${why}`;
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
   const separator = returnUrl.includes('?') ? '&' : '?';
   const returnToApp = (result) => res.redirect(`${frontendUrl}${returnUrl}${separator}${result}`);
 
-  if (providerError === 'access_denied') return returnToApp('calendar_error=cancelled');
-  if (typeof code !== 'string' || !code || providerError) return returnToApp('calendar_error=failed');
+  if (providerError === 'access_denied') return returnToApp(reason('cancelled'));
+  if (typeof code !== 'string' || !code || providerError) {
+    if (providerError) log.warn('Calendar sign-in was refused', { provider, error: String(providerError).slice(0, 80), detail: String(req.query.error_description || '').slice(0, 300) });
+    return returnToApp(reason('failed'));
+  }
 
   try {
-    const tokens = await calendarService.getTokensFromCode(code);
-    if (!tokens?.access_token || !tokens.refresh_token) throw new Error('Google did not grant offline calendar access');
+    const tokens = await calendarService.getTokensFromCode(code, provider);
+    if (!tokens?.access_token || !tokens.refresh_token) throw new Error('Offline calendar access was not granted');
 
     // A changed account must not inherit consent, overrides or booked calls
-    // from the old calendar. Keep it connected until Google's grant is saved.
+    // from the old calendar. Keep it connected until the new grant is saved.
     const switchedAt = new Date();
     const saved = await updateCalendarSettings(userId, () => ({
       tokens, connected_at: switchedAt.toISOString(),
@@ -123,8 +150,8 @@ router.get('/callback', async (req, res) => {
     res.clearCookie('calendar_tokens');
     return returnToApp('connected=true');
   } catch (error) {
-    log.error('Calendar OAuth error:', { error: error.message || error });
-    return returnToApp('calendar_error=failed');
+    log.error('Calendar OAuth error:', { provider, error: error.message || error });
+    return returnToApp(reason(error.graphCode === 'MailboxNotEnabledForRESTAPI' ? 'no_mailbox' : 'failed'));
   }
 });
 
@@ -137,7 +164,7 @@ router.post('/disconnect', authenticate, async (req, res) => {
     await updateCalendarSettings(req.user.id, () => ({}));
   } catch (error) {
     log.error('Failed to disconnect calendar', { error: error.message });
-    return res.status(500).json({ error: 'Failed to disconnect Google Calendar' });
+    return res.status(500).json({ error: 'Failed to disconnect the calendar' });
   }
   // Clear the connection first so the scheduler stops dispatching new bots.
   await autoJoin.withdrawScheduled(req.user.id).catch((err) =>
@@ -503,12 +530,12 @@ router.get('/upcoming', authenticate, async (req, res) => {
     const now = new Date();
     const endDate = addDays(now, parseInt(days));
 
-    // Get calendar events (only if Google Calendar is connected)
+    // Get calendar events (only if a calendar is connected)
     let calendarEvents = [];
     const tokens = await getTokens(req);
     if (tokens && calendarService.isConfigured()) {
       try {
-        const events = await calendarService.getEvents(tokens, {
+        const events = await calendarService.getEvents(liveTokens(req.user.id, tokens), {
           timeMin: now.toISOString(),
           timeMax: endDate.toISOString()
         });
@@ -518,7 +545,7 @@ router.get('/upcoming', authenticate, async (req, res) => {
           title: e.summary,
           date: e.start?.dateTime || e.start?.date,
           allDay: !e.start?.dateTime,
-          source: 'google_calendar',
+          source: providerOf(tokens) === 'microsoft' ? 'outlook_calendar' : 'google_calendar',
           // For carry-forward on Today: who is invited (not the room or yourself twice).
           attendees: (e.attendees || [])
             .filter(a => !a.resource)
@@ -589,7 +616,7 @@ router.get('/auto-join', authenticate, async (req, res) => {
     let previewError = null;
     if (tokens && calendarService.isConfigured()) {
       try {
-        upcoming = await autoJoin.preview(req.user.id, tokens, settings);
+        upcoming = await autoJoin.preview(req.user.id, liveTokens(req.user.id, tokens), settings);
       } catch (err) {
         previewError = err.code === 'shared_calendar_unavailable' ? err.message : 'Could not read your calendar. Try connecting it again.';
         log.warn('Auto-join preview failed:', err.message);
@@ -599,6 +626,7 @@ router.get('/auto-join', authenticate, async (req, res) => {
       configured: calendarService.isConfigured(),
       botsConfigured: Boolean(process.env.RECALL_API_KEY),
       connected: Boolean(tokens),
+      provider: providerOf(tokens),
       settings,
       upcoming,
       previewError,
@@ -720,6 +748,8 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
     const base = {
       configured: calendarService.isConfigured(),
       connected: Boolean(tokens),
+      provider: providerOf(tokens),
+      providers: { google: calendarService.isConfigured('google'), microsoft: calendarService.isConfigured('microsoft') },
       autoJoin: { enabled: settings.enabled, scope: settings.scope, leadMinutes: settings.lead_minutes },
       workspaceId: settings.org_id,
       health: autoJoin.healthOf(calendarJson),
@@ -729,7 +759,7 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
     if (!tokens || !base.configured) return res.json(base);
     try {
       const prefs = followUpPrefs.normalizePrefs(calendarJson.follow_up_prefs);
-      base.events = (await autoJoin.upcoming(req.user.id, tokens, settings, { days: req.query.days })).filter(followUpPrefs.isMeeting).map((e) => ({
+      base.events = (await autoJoin.upcoming(req.user.id, liveTokens(req.user.id, tokens), settings, { days: req.query.days })).filter(followUpPrefs.isMeeting).map((e) => ({
         ...e,
         followUp: e.key ? followUpPrefs.prefFor(prefs, { keys: [e.key, ...(e.copyKeys || [])], seriesId: e.seriesId }) : null,
       }));
@@ -777,10 +807,8 @@ router.put('/meeting-profile', authenticate, authorizeOrgRole(profileRoles, req 
 
   try {
     const tokens = (await readCalendarSettings(req.user.id))?.calendar_json?.tokens;
-    if (!tokens || !calendarService.isConfigured()) return res.status(409).json({ error: 'Connect Google Calendar to set a profile.' });
-    const event = await calendarService.getEvent({
-      ...tokens, _onRefresh: next => autoJoin.persistTokens(req.user.id, next, tokens),
-    }, eventId).catch(error => {
+    if (!tokens || !calendarService.isConfigured()) return res.status(409).json({ error: 'Connect your calendar to set a profile.' });
+    const event = await calendarService.getEvent(liveTokens(req.user.id, tokens), eventId).catch(error => {
       if ([404, 410].includes(Number(error.response?.status ?? error.code))) return null;
       throw error;
     });
@@ -812,7 +840,7 @@ router.put('/follow-up-pref', authenticate, validate(schemas.followUpPref), asyn
       if (!json.tokens) return null;
       return { ...json, follow_up_prefs: followUpPrefs.applyPref(json.follow_up_prefs, { eventKey, copyKeys, seriesId, applyToSeries, mode, recipients }) };
     });
-    if (!nextJson) return res.status(400).json({ error: 'calendar_not_connected', message: 'Connect Google Calendar first.' });
+    if (!nextJson) return res.status(400).json({ error: 'calendar_not_connected', message: 'Connect your calendar first.' });
     const prefs = followUpPrefs.normalizePrefs(nextJson.follow_up_prefs);
     res.json({ followUp: followUpPrefs.prefFor(prefs, { keys: [eventKey, ...copyKeys], seriesId }) });
   } catch (error) {
@@ -837,7 +865,7 @@ router.put('/auto-join/override', authenticate, validate(schemas.autoJoinOverrid
       return { ...json, auto_join: { ...json.auto_join, overrides: autoJoin.normalizeOverrides(overrides) } };
     });
     if (!nextJson) {
-      return res.status(400).json({ error: 'calendar_not_connected', message: 'Connect Google Calendar first.' });
+      return res.status(400).json({ error: 'calendar_not_connected', message: 'Connect your calendar first.' });
     }
 
     let run = null;

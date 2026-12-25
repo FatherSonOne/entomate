@@ -103,7 +103,7 @@ async function saveSchedule({ scope, read }, old, event, leadMinutes, timeZone) 
 async function manage(userId, orgId, eventId, method, body) {
   const data = await scheduleScope(userId, orgId, eventId);
   if (method === 'GET') return data ? publicSchedule(await data.read()) : null;
-  if (!data) throw new BriefError(409, 'Connect Google Calendar to schedule a brief.');
+  if (!data) throw new BriefError(409, 'Connect your calendar to schedule a brief.');
   if (method === 'DELETE') {
     unwrap(await db.from(TABLE).delete().match(data.scope).neq('status', 'ready'));
     return publicSchedule(await data.read());
@@ -121,10 +121,10 @@ async function prepareChange(userId, orgId, { eventKey, decision, leadMinutes = 
   if (!['schedule', 'cancel'].includes(decision)) throw new BriefError(400, 'Choose schedule or cancel.');
   if (decision === 'schedule') validateLead(leadMinutes);
   const separator = typeof eventKey === 'string' ? eventKey.lastIndexOf('@') : -1;
-  if (separator < 1) throw new BriefError(400, 'Look up the exact meeting in Google Calendar first.');
+  if (separator < 1) throw new BriefError(400, 'Look up the exact meeting on your calendar first.');
   const eventId = eventKey.slice(0, separator);
   const data = await scheduleScope(userId, orgId, eventId);
-  if (!data) throw new BriefError(409, 'Connect Google Calendar in Settings first.');
+  if (!data) throw new BriefError(409, 'Connect your calendar in Settings first.');
   const calendarStamp = createHash('sha256').update(data.connection.binding).digest('hex');
   if (guard && guard.calendarStamp !== calendarStamp) throw new BriefError(409, 'Your calendar connection changed. Ask again to create a new proposal.');
   const [event, old] = await Promise.all([eventFor(userId, data.connection.tokens, eventId), data.read()]);

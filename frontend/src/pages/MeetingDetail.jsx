@@ -559,7 +559,7 @@ export default function MeetingDetail() {
     try {
       setCalendarSyncing(true)
       await calendarApi.syncMeeting(id)
-      toast.success('Synced', 'Meeting added to Google Calendar')
+      toast.success('Synced', 'Meeting added to your calendar')
     } catch (err) {
       toast.error('Error', err.message || 'Failed to sync to calendar')
     } finally {

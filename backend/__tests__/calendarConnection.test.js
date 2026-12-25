@@ -107,3 +107,26 @@ test('keeps the old grant if Google does not provide offline access', async () =
   expect(settings.updateCalendarSettings).not.toHaveBeenCalled();
   expect(autoJoin.withdrawScheduled).not.toHaveBeenCalled();
 });
+
+test('Outlook sign-in saves its own grant, and its errors come back marked as Outlook', async () => {
+  const tokens = { provider: 'microsoft', access_token: 'ms', refresh_token: 'ms-refresh', email: 'me@acme.com' };
+  const state = createState({ userId: 'entomate-user', returnUrl, provider: 'microsoft' });
+  calendar.getTokensFromCode.mockResolvedValue(tokens);
+  settings.updateCalendarSettings.mockImplementation(async (_userId, update) => update(previous));
+  autoJoin.withdrawScheduled.mockResolvedValue(0);
+  await request(app).get('/calendar/callback').query({ state, code: 'ms-code' }).expect(302);
+  expect(calendar.getTokensFromCode).toHaveBeenCalledWith('ms-code', 'microsoft');
+  expect(await settings.updateCalendarSettings.mock.results[0].value).toEqual({ tokens, connected_at: expect.any(String) });
+
+  const cancelled = await request(app).get('/calendar/callback').query({ state, error: 'access_denied' }).expect(302);
+  expect(cancelled.headers.location).toContain('&calendar_error=outlook_cancelled');
+  calendar.getTokensFromCode.mockRejectedValue(Object.assign(new Error('x'), { graphCode: 'MailboxNotEnabledForRESTAPI' }));
+  const noMailbox = await request(app).get('/calendar/callback').query({ state, code: 'ms-code' }).expect(302);
+  expect(noMailbox.headers.location).toContain('&calendar_error=outlook_no_mailbox');
+});
+
+test('an admin approval return connects nothing', async () => {
+  const res = await request(app).get('/calendar/callback').query({ admin_consent: 'True', tenant: 't' }).expect(200);
+  expect(res.text).toContain('approved for your organization');
+  expect(settings.updateCalendarSettings).not.toHaveBeenCalled();
+});

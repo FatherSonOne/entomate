@@ -540,7 +540,7 @@ const VERBS = {
     editable: [],
     confirmToken: (p) => p.decision === 'cancel' ? 'Cancel this bot' : 'I will notify attendees',
     declaration: {
-      description: 'Propose scheduling or cancelling the recording bot for one Google Calendar occurrence. First use get_calendar to find the exact eventKey. Works independently of recurring auto-join. The user must review and confirm.',
+      description: 'Propose scheduling or cancelling the recording bot for one calendar occurrence. First use get_calendar to find the exact eventKey. Works independently of recurring auto-join. The user must review and confirm.',
       parameters: {
         type: SchemaType.OBJECT,
         properties: {
@@ -578,7 +578,7 @@ const VERBS = {
     risk: 'write',
     editable: [],
     declaration: {
-      description: 'Propose scheduling or cancelling one pre-meeting brief in Ask Entomate. First look up the exact eventKey in get_calendar. A cancellation only removes a pending brief. The bot and Google Calendar event are not changed. The user must confirm the card.',
+      description: 'Propose scheduling or cancelling one pre-meeting brief in Ask Entomate. First look up the exact eventKey in get_calendar. A cancellation only removes a pending brief. The bot and the calendar event are not changed. The user must confirm the card.',
       parameters: {
         type: SchemaType.OBJECT,
         properties: {
@@ -620,7 +620,7 @@ const VERBS = {
     editable: [],
     confirmToken: () => 'I will notify attendees',
     declaration: {
-      description: "Propose turning on the recording bot for qualifying events on the user's primary Google Calendar, with a lead time before each meeting. Use only when the user explicitly asks for a recurring recording bot rule. Confirmation requires the user to acknowledge notice to attendees. For existing rules this updates the rule.",
+      description: "Propose turning on the recording bot for qualifying events on the user's primary calendar, with a lead time before each meeting. Use only when the user explicitly asks for a recurring recording bot rule. Confirmation requires the user to acknowledge notice to attendees. For existing rules this updates the rule.",
       parameters: {
         type: SchemaType.OBJECT,
         properties: {
@@ -635,12 +635,12 @@ const VERBS = {
         throw new ToolInputError(`Choose a lead time from 0 to ${autoJoin.MAX_LEAD_MINUTES} whole minutes.`);
       }
       if (!calendarService.isConfigured() || !process.env.RECALL_API_KEY) {
-        throw new ToolInputError('Google Calendar and the meeting bot need to be configured first.');
+        throw new ToolInputError('A calendar and the meeting bot need to be configured first.');
       }
       const row = await readCalendarSettings(ctx.userId, ctx.db);
       const json = row?.calendar_json || {};
       const prev = autoJoin.normalizeSettings(json.auto_join);
-      if (!json.tokens) throw new ToolInputError('Connect Google Calendar in Settings → Recording first.');
+      if (!json.tokens) throw new ToolInputError('Connect your calendar in Settings → Recording first.');
       const orgId = prev.org_id || (ctx.orgIds.length === 1 ? ctx.orgIds[0] : null);
       if (!orgId) throw new ToolInputError('Choose a workspace for Bot auto-join in Settings → Recording first.');
       const payload = {
@@ -662,7 +662,7 @@ const VERBS = {
       return {
         orgId,
         payload,
-        summary: `Send the recording bot ${when} of ${scope} on your primary Google Calendar. Confirm that you’ll tell invitees the meeting is recorded.`,
+        summary: `Send the recording bot ${when} of ${scope} on your primary calendar. Confirm that you’ll tell invitees the meeting is recorded.`,
       };
     },
     async execute(payload, ctx) {

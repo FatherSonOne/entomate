@@ -21,7 +21,7 @@ describe('Google Calendar connection', () => {
     render(<CalendarConnectionSettings status={{ configured: true, connected: true }} oauthError={null} onDisconnect={vi.fn()} />)
     expect(await screen.findByText('calendar@work.example')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Switch Google account' }))
-    await waitFor(() => expect(getAuthUrl).toHaveBeenCalledWith('/settings?s=connections&dr=calendar'))
+    await waitFor(() => expect(getAuthUrl).toHaveBeenCalledWith('/settings?s=connections&dr=calendar', 'google'))
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not open the Google account picker')
   })
 
@@ -35,5 +35,30 @@ describe('Google Calendar connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm disconnect' }))
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
     expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  const both = { configured: true, providers: { google: true, microsoft: true }, outlook: { adminConsentUrl: 'https://login.example/adminconsent' } }
+
+  test('hides Outlook until the server is set up for it', () => {
+    render(<CalendarConnectionSettings status={{ configured: true, connected: false, providers: { google: true, microsoft: false } }} oauthError={null} onDisconnect={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Choose Google account' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Outlook/ })).toBeNull()
+  })
+
+  test('starts Outlook sign-in, and points to the admin link when Microsoft wanted approval', async () => {
+    getAuthUrl.mockResolvedValue({})
+    render(<CalendarConnectionSettings status={{ ...both, connected: false }} oauthError="outlook_cancelled" onDisconnect={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('admin approval')
+    expect(screen.getByRole('button', { name: 'Copy admin approval link' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Outlook account' }))
+    await waitFor(() => expect(getAuthUrl).toHaveBeenCalledWith('/settings?s=connections&dr=calendar', 'microsoft'))
+  })
+
+  test('names the connected Outlook calendar and offers Google instead', async () => {
+    render(<CalendarConnectionSettings status={{ ...both, connected: true, provider: 'microsoft' }} oauthError={null} onDisconnect={vi.fn()} />)
+    expect(await screen.findByText('calendar@work.example')).toBeInTheDocument()
+    expect(screen.getByText('Outlook calendar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Switch Outlook account' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Use Google instead' })).toBeInTheDocument()
   })
 })

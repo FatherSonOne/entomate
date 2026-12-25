@@ -4,7 +4,7 @@ import { Logo } from '../components/Logo'
 import BackToTop from '../components/BackToTop'
 
 export default function Terms() {
-  const lastUpdated = 'November 23, 2026'
+  const lastUpdated = 'December 25, 2026'
 
   return (
     <div className="legal-page">
@@ -107,7 +107,7 @@ export default function Terms() {
               that joins meetings as a visible participant, captures audio
               and video where available, and produces a transcript and summary.
               Workspace owners and admins can enable auto-join for eligible
-              calls from a connected Google Calendar.{' '}
+              calls from a connected calendar.{' '}
               <strong>
                 You are solely responsible for obtaining any legally required
                 consent from meeting participants before launching Meet Mate,
@@ -170,7 +170,7 @@ export default function Terms() {
           <section>
             <h2>6. Third-Party Integrations</h2>
             <p>
-              When you connect Google Calendar, Slack, a CRM, or another
+              When you connect Google Calendar, Outlook, Slack, a CRM, or another
               third-party service, you authorize Entomate to access your data
               at that provider under the OAuth scopes you grant (for example:{' '}
               <code>calendar</code>, <code>calendar.events</code>,{' '}
@@ -184,7 +184,7 @@ export default function Terms() {
               You can disconnect integrations in Settings. To revoke
               permissions at the provider, use its account settings.
               The <Link to="/privacy">Privacy Policy</Link> describes how
-              Entomate uses connected Google Calendar data for Ask Entomate
+              Entomate uses connected calendar data for Ask Entomate
               and Meet Mate auto-join.
             </p>
           </section>

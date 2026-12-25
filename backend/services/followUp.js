@@ -10,7 +10,7 @@
  * auto-send off. Replies go to the owner (Reply-To); private notes are never
  * included.
  *
- * Recipients: the Google Calendar event behind the meeting (the owner's
+ * Recipients: the calendar event behind the meeting (the owner's
  * calendar), the invitees of a bot run, and the email on each action item.
  * Anyone who opted out of a bot recording is left out, and so is an invitee
  * the bot's participant list shows never joined (follow_ups.left_out, shown
@@ -305,7 +305,7 @@ async function ownerSettings(userId) {
   return { autoSend: data ? data.follow_up_auto_send !== false : true, calendar: data?.calendar_json || null };
 }
 
-/** Invitees and the next meeting from the owner's Google Calendar. Never throws. */
+/** Invitees and the next meeting from the owner's calendar. Never throws. */
 async function fromCalendar(meeting, ownerId, calendarJson, botKey) {
   const tokens = calendarJson?.tokens;
   const none = { invitees: [], next: null, startIso: null, seriesId: null, eventKey: null };
@@ -315,7 +315,7 @@ async function fromCalendar(meeting, ownerId, calendarJson, botKey) {
     service.initialize();
     if (!service.isConfigured()) return none;
     const autoJoin = require('./calendarAutoJoin');
-    const live = { ...tokens, _onRefresh: (t) => autoJoin.persistTokens(ownerId, t) };
+    const live = { ...tokens, _onRefresh: (t) => autoJoin.persistTokens(ownerId, t, tokens) };
     const at = new Date(meeting.start_time || meeting.created_at);
     const around = await service.getEvents(live, {
       timeMin: new Date(at.getTime() - 3 * 60 * 60 * 1000).toISOString(),

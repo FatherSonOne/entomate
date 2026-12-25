@@ -4,6 +4,7 @@
  * the bot's plan per meeting as LED + word + reason + one key, day groups,
  * the month mini calendar and the week grid. Data: GET /api/calendar/upcoming-meetings.
  */
+import type { CalendarProviders } from './calendarProvider'
 import type { SignalTone } from '../components/bench'
 
 export type BotReason =
@@ -67,6 +68,7 @@ export interface UpcomingEvent {
 export interface UpcomingData {
   configured: boolean
   connected: boolean
+  providers?: CalendarProviders | null
   autoJoin: { enabled: boolean; scope: 'organized' | 'all'; leadMinutes?: number }
   events: UpcomingEvent[]
   error: string | null
@@ -174,6 +176,7 @@ export function normalizeUpcoming(raw: unknown): UpcomingData {
   return {
     configured: r.configured !== false,
     connected: r.connected === true,
+    providers: r.providers && typeof r.providers === 'object' ? r.providers as CalendarProviders : null,
     autoJoin: {
       enabled: aj.enabled === true, scope: aj.scope === 'all' ? 'all' : 'organized',
       leadMinutes: typeof aj.leadMinutes === 'number' && Number.isInteger(aj.leadMinutes) && aj.leadMinutes >= 0 && aj.leadMinutes <= 5 ? aj.leadMinutes : 0,
@@ -262,7 +265,7 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
     if (e.reason === 'declined') {
       return { tone: 'off', word: 'Declined', why: 'You declined this invitation', key: null, goes: false }
     }
-    if (!e.meetingLink) return { tone: 'off', word: 'Needs video link', why: 'Add a Meet, Zoom or Teams link in Google Calendar', key: null, goes: false }
+    if (!e.meetingLink) return { tone: 'off', word: 'Needs video link', why: 'Add a Meet, Zoom or Teams link in your calendar', key: null, goes: false }
     if (e.botStatus === 'failed' || e.botStatus === 'timeout') {
       return { tone: 'brand', word: 'Bot failed', why: 'Check the Bot page for details', key: null, goes: false }
     }
@@ -270,7 +273,7 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
     return { tone: 'brand', word: booked ? 'Bot booked' : 'Booking queued', why: booked ? 'This occurrence only' : 'Entomate will reserve the bot ahead of the meeting', key: null, goes: true }
   }
   if (e.canSchedule === false && !e.meetingLink && e.reason !== 'declined') {
-    return { tone: 'off', word: 'Needs video link', why: 'Add a Meet, Zoom or Teams link in Google Calendar', key: null, goes: false }
+    return { tone: 'off', word: 'Needs video link', why: 'Add a Meet, Zoom or Teams link in your calendar', key: null, goes: false }
   }
   if (!autoJoinOn) {
     return { tone: 'off', word: 'Auto-join off', why: e.platform ? 'Send a bot by hand, or turn auto-join on' : 'No video link', key: null, goes: false }

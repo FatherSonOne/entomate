@@ -4,7 +4,7 @@ import { Logo } from '../components/Logo'
 import BackToTop from '../components/BackToTop'
 
 export default function PrivacyPolicy() {
-  const lastUpdated = 'November 23, 2026'
+  const lastUpdated = 'December 25, 2026'
 
   return (
     <div className="legal-page">
@@ -116,6 +116,20 @@ export default function PrivacyPolicy() {
                   Google API Services User Data Policy
                 </a>
                 , including the Limited Use requirements.
+              </li>
+              <li>
+                <strong>Outlook and Microsoft 365 calendar</strong> —
+                Microsoft Graph permissions <code>User.Read</code>,{' '}
+                <code>Calendars.ReadWrite</code>,{' '}
+                <code>Calendars.Read.Shared</code>, and{' '}
+                <code>offline_access</code>. We read your email address to
+                recognize you on an invitation, and use your calendar in the
+                same ways as Google Calendar above: to show events, to add
+                events when you use calendar actions, to answer questions in
+                Ask Entomate, and to schedule Meet Mate when you turn on
+                auto-join. We do not read your email. Disconnecting removes
+                the connection from Entomate. You can also remove Entomate’s
+                access in your Microsoft account.
               </li>
               <li>
                 <strong>Slack</strong> — scopes <code>chat:write</code>,{' '}

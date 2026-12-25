@@ -1242,7 +1242,7 @@ function firePostProcessing(savedMeeting, summaryData, savedActionItems, ctx = {
 
         if (autoSync) {
           await calendarService.createEventFromMeeting(ctx.calendarTokens, savedMeeting);
-          log.info(`Auto-synced meeting ${savedMeeting.id} to Google Calendar`);
+          log.info(`Auto-synced meeting ${savedMeeting.id} to the calendar`);
         }
       }
     } catch (calendarError) {

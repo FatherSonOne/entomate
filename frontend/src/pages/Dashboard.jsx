@@ -5,6 +5,8 @@ import { ChevronRight } from 'lucide-react'
 import IntelligenceDashboard from '../components/intelligence/IntelligenceDashboard'
 import CarryForward from '../components/meetings/CarryForward'
 import { meetingsApi, tasksApi, dashboardApi, calendarApi, settingsApi } from '../services/api'
+import { CALENDAR_NAME } from '../services/calendarProvider'
+import ConnectCalendarKeys from '../components/ConnectCalendarKeys'
 import { useOrgSafe } from '../contexts/OrgContext'
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts'
 import { useToast } from '../components/vc/ToastProvider'
@@ -55,7 +57,7 @@ export default function Today() {
   const [items, setItems] = useState([])
   const [taskCount, setTaskCount] = useState(0)
   const [upcoming, setUpcoming] = useState([])
-  const [calendarOn, setCalendarOn] = useState(null)
+  const [calendar, setCalendar] = useState(null)
   const [agentPreferences, setAgentPreferences] = useState(null)
   const [loading, setLoading] = useState(true)
   const [hasLoaded, setHasLoaded] = useState(false)
@@ -88,7 +90,7 @@ export default function Today() {
     }
     if (actions) setItems(actions.actionItems || actions.data?.actionItems || [])
     if (tasks) setTaskCount(tasks.count || 0)
-    if (status) setCalendarOn(Boolean(status.connected))
+    if (status) setCalendar(status)
     if (next) setUpcoming(next.upcoming || next.data?.upcoming || [])
     setStale(new Set(failed))
     setEverLoaded((seen) => new Set([...seen, ...['meetings', 'action items', 'tasks'].filter((label) => !failed.includes(label))]))
@@ -124,22 +126,14 @@ export default function Today() {
 
   // ── Derived view ────────────────────────────────────────────
   const events = useMemo(() => calendarEvents(upcoming), [upcoming])
+  const scheduleSource = !calendar?.connected ? 'Recorded today'
+    : calendar.provider === 'microsoft' ? CALENDAR_NAME.microsoft
+      : <a href="https://calendar.google.com" target="_blank" rel="noopener noreferrer" className="bs-today-link">{CALENDAR_NAME.google}</a>
   const live = useMemo(() => liveMeeting(meetings), [meetings])
   // A bot in (or on its way to, or just out of) a call: the top display follows it.
   const botRuns = useBotNow()
   const botTop = botRuns.find((r) => r.moving && r.view.phase !== 'scheduled') || null
   const next = useMemo(() => nextEvent(events), [events])
-
-  // Google sign-in for the calendar, back to Today afterwards (the Calendar page is off the sidebar).
-  const connectCalendar = useCallback(async () => {
-    try {
-      const res = await calendarApi.getAuthUrl('/dashboard')
-      if (res?.authUrl) window.location.href = res.authUrl
-      else toast.error('Calendar', 'Google Calendar is not set up on the server.')
-    } catch {
-      toast.error('Calendar', 'Could not start Google sign-in. Try again in a moment.')
-    }
-  }, [toast])
 
   // Before the next meeting: what was promised last time these people (or this series) met.
   // Without a calendar there is no next meeting, so the latest meeting anchors it instead:
@@ -264,7 +258,7 @@ export default function Today() {
         <Display className="bs-today-disp">
           <div className="bs-today-disp-head">
             <Signal tone="off">Next · {dayLabel(next.at, now)} {clock(next.at)}</Signal>
-            <span className="bs-lbl">Google Calendar</span>
+            <span className="bs-lbl">Calendar</span>
           </div>
           <div className="bs-today-disp-main">
             <div className="bs-disp-big">{hms(next.at.getTime() - now.getTime())}</div>
@@ -525,12 +519,13 @@ export default function Today() {
         </Cell>
 
         <Cell span={4} rule>
-          <Section number="04" title="Schedule" aside={calendarOn ? <a href="https://calendar.google.com" target="_blank" rel="noopener noreferrer" className="bs-today-link">Google Calendar</a> : 'Recorded today'} />
+          <Section number="04" title="Schedule" aside={scheduleSource} />
           <ScheduleRows schedule={schedule} now={now} />
-          {calendarOn === false && (
+          {calendar && !calendar.connected && (
             <div className="bs-today-cal">
               <span className="bs-today-empty">Connect a calendar to see what’s coming up and count down to it.</span>
-              <Key size="sm" onClick={connectCalendar}>Connect calendar</Key>
+              <ConnectCalendarKeys size="sm" providers={calendar.providers} returnUrl="/dashboard"
+                onError={() => toast.error('Calendar', 'Could not start calendar sign-in. Try again in a moment.')} />
             </div>
           )}
           <button type="button" className="bs-today-keyhint bs-lbl" onClick={() => setKeysOpen(true)}>

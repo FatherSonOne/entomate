@@ -1,12 +1,18 @@
 /**
- * Calendar Service
- * Week 7: Google Calendar Integration
+ * Calendar Service: one connected calendar per person, Google or Outlook.
+ *
+ * Callers pass the stored tokens. tokens.provider 'microsoft' goes to
+ * outlookCalendar.js, which answers in the Google event shape; anything else
+ * is Google (tokens saved before Outlook existed carry no provider).
  */
 
 const { google } = require('googleapis');
 const { addDays, addHours, format, parseISO, startOfDay, endOfDay } = require('date-fns');
 const log = require('../utils/log');
 const { supabase } = require('../config/supabase');
+const outlook = require('./outlookCalendar');
+
+const isOutlook = (tokens) => tokens?.provider === 'microsoft';
 
 class CalendarService {
   constructor() {
@@ -47,17 +53,22 @@ class CalendarService {
   }
 
   /**
-   * Check if service is configured
+   * Is this provider set up on the server? With no provider: is any?
+   * @param {'google'|'microsoft'} [provider]
    */
-  isConfigured() {
-    return this.initialized && this.oauth2Client !== null;
+  isConfigured(provider) {
+    const google = this.initialized && this.oauth2Client !== null;
+    if (provider === 'google') return google;
+    if (provider === 'microsoft') return outlook.isConfigured();
+    return google || outlook.isConfigured();
   }
 
   /**
    * Generate OAuth URL for user authorization
    */
-  getAuthUrl(state = '') {
-    if (!this.isConfigured()) {
+  getAuthUrl(state = '', provider = 'google') {
+    if (provider === 'microsoft') return outlook.getAuthUrl(state);
+    if (!this.isConfigured('google')) {
       throw new Error('Calendar service not configured');
     }
 
@@ -77,8 +88,9 @@ class CalendarService {
   /**
    * Exchange authorization code for tokens
    */
-  async getTokensFromCode(code) {
-    if (!this.isConfigured()) {
+  async getTokensFromCode(code, provider = 'google') {
+    if (provider === 'microsoft') return outlook.getTokensFromCode(code);
+    if (!this.isConfigured('google')) {
       throw new Error('Calendar service not configured');
     }
 
@@ -90,7 +102,7 @@ class CalendarService {
    * Create authenticated calendar instance
    */
   getCalendar(tokens) {
-    if (!this.isConfigured()) {
+    if (!this.isConfigured('google')) {
       throw new Error('Calendar service not configured');
     }
 
@@ -117,6 +129,7 @@ class CalendarService {
    * List user's calendars
    */
   async listCalendars(tokens) {
+    if (isOutlook(tokens)) return outlook.listCalendars(tokens);
     const calendar = this.getCalendar(tokens);
     const items = [];
     let pageToken;
@@ -132,8 +145,6 @@ class CalendarService {
    * Get events from calendar
    */
   async getEvents(tokens, options = {}) {
-    const calendar = this.getCalendar(tokens);
-
     const {
       calendarId = 'primary',
       timeMin = new Date().toISOString(),
@@ -144,6 +155,11 @@ class CalendarService {
       query,
       allPages = false,
     } = options;
+
+    if (isOutlook(tokens)) {
+      return outlook.getEvents(tokens, { calendarId, timeMin, timeMax, maxResults, query, allPages });
+    }
+    const calendar = this.getCalendar(tokens);
 
     const events = [];
     let pageToken;
@@ -158,6 +174,7 @@ class CalendarService {
   }
 
   async getEvent(tokens, eventId) {
+    if (isOutlook(tokens)) return outlook.getEvent(tokens, eventId);
     const { data } = await this.getCalendar(tokens).events.get({ calendarId: 'primary', eventId });
     return data;
   }
@@ -166,8 +183,6 @@ class CalendarService {
    * Create a calendar event
    */
   async createEvent(tokens, eventData, calendarId = 'primary') {
-    const calendar = this.getCalendar(tokens);
-
     const event = {
       summary: eventData.title,
       description: eventData.description || '',
@@ -202,7 +217,10 @@ class CalendarService {
       event.recurrence = [eventData.recurrence];
     }
 
-    const response = await calendar.events.insert({
+    if (isOutlook(tokens)) {
+      return outlook.createEvent(tokens, event, calendarId, { sendUpdates: eventData.sendNotifications === true });
+    }
+    const response = await this.getCalendar(tokens).events.insert({
       calendarId,
       resource: event,
       sendUpdates: eventData.sendNotifications ? 'all' : 'none'
@@ -215,8 +233,6 @@ class CalendarService {
    * Update a calendar event
    */
   async updateEvent(tokens, eventId, eventData, calendarId = 'primary') {
-    const calendar = this.getCalendar(tokens);
-
     const event = {};
 
     if (eventData.title) event.summary = eventData.title;
@@ -235,7 +251,8 @@ class CalendarService {
         : { dateTime: eventData.endDate, timeZone: eventData.timeZone || 'UTC' };
     }
 
-    const response = await calendar.events.patch({
+    if (isOutlook(tokens)) return outlook.updateEvent(tokens, eventId, event);
+    const response = await this.getCalendar(tokens).events.patch({
       calendarId,
       eventId,
       resource: event
@@ -248,9 +265,12 @@ class CalendarService {
    * Delete a calendar event
    */
   async deleteEvent(tokens, eventId, calendarId = 'primary') {
-    const calendar = this.getCalendar(tokens);
+    if (isOutlook(tokens)) {
+      await outlook.deleteEvent(tokens, eventId);
+      return { success: true };
+    }
 
-    await calendar.events.delete({
+    await this.getCalendar(tokens).events.delete({
       calendarId,
       eventId
     });

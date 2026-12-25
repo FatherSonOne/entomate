@@ -10,22 +10,23 @@ import EcosystemSettings from '../EcosystemSettings'
 import AiAppsSettings from './AiAppsSettings'
 import SlackSettings from './SlackSettings'
 import CalendarConnectionSettings from './CalendarConnectionSettings'
+import type { CalendarStatus } from './CalendarConnectionSettings'
 import { Drawer, Key, Signal } from '../bench'
 import type { SignalTone } from '../bench'
 import { serviceState } from '../../services/settingsView'
 import type { DrawerId, ServiceState } from '../../services/settingsView'
+import { CALENDAR_NAME, offered, readProvider } from '../../services/calendarProvider'
 
 interface Health { services?: Record<string, unknown> }
 interface Integration { configured?: boolean; provider?: string; status?: string }
 interface IntegrationStatus { integrations?: Record<string, Integration | undefined> }
 interface EcoStatus { logosVision?: boolean; pulse?: boolean }
-interface CalStatus { configured?: boolean; connected?: boolean }
 
 interface StatusData {
   health: Health | null
   integrations: Record<string, Integration | undefined>
   eco: EcoStatus | null
-  cal: CalStatus | null
+  cal: CalendarStatus | null
   checkedAt: Date
 }
 
@@ -61,7 +62,7 @@ export default function ConnectionsSettings({ drawer, onDrawer, onCalendarChange
       (checkHealth() as Promise<Health>).catch(() => null),
       (integrationsApi.getStatus() as Promise<IntegrationStatus>).catch(() => ({ integrations: {} } as IntegrationStatus)),
       authFetch(`${API_BASE}/api/ecosystem/status`).then((r: Response) => r.json() as Promise<EcoStatus>).catch(() => null),
-      (calendarApi.getStatus() as Promise<CalStatus>).catch(() => null),
+      (calendarApi.getStatus() as Promise<CalendarStatus>).catch(() => null),
     ])
     setData({ health, integrations: integ.integrations ?? {}, eco, cal, checkedAt: new Date() })
     setLoading(false)
@@ -77,11 +78,16 @@ export default function ConnectionsSettings({ drawer, onDrawer, onCalendarChange
   )
   const st = (raw: unknown): ServiceState => (data ? serviceState(raw) : 'unknown')
 
+  // Name the calendar in use; with none connected, name Google only when it is the only choice.
+  const calProvider = data?.cal?.connected ? readProvider(data.cal.provider) : null
+  const calName = calProvider ? CALENDAR_NAME[calProvider]
+    : offered(data?.cal?.providers).length > 1 ? 'Google or Outlook calendar' : CALENDAR_NAME.google
+
   const base: Row[] = [
     { key: 'lv', name: 'Logos Vision', what: 'CRM task sync through the ecosystem bridge', state: st(data?.eco?.logosVision), word: '', action: { label: 'Manage', onClick: () => onDrawer('ecosystem') } },
     { key: 'pulse', name: 'Pulse', what: 'Team recaps and alerts through the ecosystem bridge', state: st(data?.eco?.pulse), word: '', action: { label: 'Manage', onClick: () => onDrawer('ecosystem') } },
     {
-      key: 'cal', name: 'Google Calendar', what: 'Upcoming meetings, briefings and bot scheduling',
+      key: 'cal', name: calName, what: 'Upcoming meetings, briefings and bot scheduling',
       state: st(data?.cal ? data.cal.connected : undefined),
       word: data?.cal?.configured && !data.cal.connected ? 'Not connected' : '',
       action: { label: 'Manage', onClick: () => onDrawer('calendar') },
@@ -113,7 +119,7 @@ export default function ConnectionsSettings({ drawer, onDrawer, onCalendarChange
       <Drawer open={drawer === 'ecosystem'} onClose={() => onDrawer(null)} label="Logos Vision and Pulse">
         <div className="bs-skin"><EcosystemSettings /></div>
       </Drawer>
-      <Drawer open={drawer === 'calendar'} onClose={() => onDrawer(null)} label="Google Calendar">
+      <Drawer open={drawer === 'calendar'} onClose={() => onDrawer(null)} label="Calendar">
         {drawer === 'calendar' && (
           <CalendarConnectionSettings
             status={data?.cal}

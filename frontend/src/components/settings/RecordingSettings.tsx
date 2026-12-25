@@ -77,12 +77,12 @@ export default function RecordingSettings({ meetingsJson, onUpdate, calendarVers
 
       <div className="bs-set-row bs-set-row--tg">
         <div className="bs-set-l">
-          <b>Add meetings to Google Calendar</b>
+          <b>Add meetings to your calendar</b>
           <span>After a meeting is processed, put it on your calendar with the summary.</span>
         </div>
         <div className="bs-set-c">
           <Toggle
-            label="Add meetings to Google Calendar"
+            label="Add meetings to your calendar"
             checked={!!m.auto_sync_meetings_to_calendar}
             onChange={(on) => onUpdate('auto_sync_meetings_to_calendar', on)}
           />

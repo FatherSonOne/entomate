@@ -1,5 +1,5 @@
 /**
- * Signed OAuth `state` for the Google Calendar connect flow.
+ * Signed OAuth `state` for the calendar connect flow (Google and Outlook).
  *
  * The frontend (Vercel) and backend (Render) are on different sites and the
  * API client sends no cookies, so the OAuth callback cannot rely on the
@@ -22,13 +22,13 @@ const b64 = (buf) => Buffer.from(buf).toString('base64url');
 const sign = (body) => b64(crypto.createHmac('sha256', secret()).update(body).digest());
 
 /** @returns {string} */
-function createState({ userId, returnUrl }, now = Date.now()) {
+function createState({ userId, returnUrl, provider }, now = Date.now()) {
   const r = typeof returnUrl === 'string' && SAFE_PATH.test(returnUrl) ? returnUrl : '/calendar';
-  const body = b64(JSON.stringify({ u: userId, r, e: now + TTL_MS }));
+  const body = b64(JSON.stringify({ u: userId, r, e: now + TTL_MS, ...(provider === 'microsoft' ? { p: provider } : {}) }));
   return `${body}.${sign(body)}`;
 }
 
-/** @returns {{ userId: string, returnUrl: string } | null} */
+/** @returns {{ userId: string, returnUrl: string, provider?: 'microsoft' } | null} */
 function verifyState(state, now = Date.now()) {
   if (typeof state !== 'string' || !state.includes('.')) return null;
   const [body, mac] = state.split('.');
@@ -36,9 +36,9 @@ function verifyState(state, now = Date.now()) {
   if (!mac || mac.length !== expected.length) return null;
   if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
   try {
-    const { u, r, e } = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    const { u, r, e, p } = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (typeof u !== 'string' || !u || typeof e !== 'number' || e < now) return null;
-    return { userId: u, returnUrl: SAFE_PATH.test(r) ? r : '/calendar' };
+    return { userId: u, returnUrl: SAFE_PATH.test(r) ? r : '/calendar', ...(p === 'microsoft' ? { provider: p } : {}) };
   } catch {
     return null;
   }

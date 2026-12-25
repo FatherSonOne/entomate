@@ -139,8 +139,8 @@ function startStatus({ pref, fromCalendar, autoSendOk }) {
 /**
  * Is this calendar entry a meeting? Upcoming shows only events with another
  * person on the invite, a video link, or a bot already booked; personal
- * entries (school pickups, bill reminders, solo blocks) stay in Google
- * Calendar only (Frankie, 2026-12-18).
+ * entries (school pickups, bill reminders, solo blocks) stay on the
+ * calendar only (Frankie, 2026-12-18).
  */
 function isMeeting(e) {
   if (!e) return false;

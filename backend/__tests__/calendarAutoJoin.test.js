@@ -118,6 +118,27 @@ describe('runForUser', () => {
     }));
   });
 
+  test('books a bot for an Outlook meeting read from Microsoft Graph', async () => {
+    const outlook = require('../services/outlookCalendar');
+    const tokens = { provider: 'microsoft', access_token: 'a', refresh_token: 'r', expiry_date: Date.now() + 3_600_000, email: 'me@acme.com' };
+    const url = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc/0?context=1';
+    const mine = { emailAddress: { address: 'me@acme.com' } };
+    jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({ value: [{
+      id: 'AAMkAG_1-x=', subject: 'Acme weekly', isOrganizer: true, organizer: mine, responseStatus: { response: 'organizer' },
+      start: { dateTime: inMin(30).replace('Z', '0000') }, end: { dateTime: inMin(60).replace('Z', '0000') },
+      attendees: [{ type: 'required', emailAddress: { address: 'ana@client.com' }, status: { response: 'none' } }], onlineMeeting: { joinUrl: url },
+    }] }) });
+    mockGetEvents.mockImplementation((t, options) => outlook.getEvents(t, options));
+    const selected = { ...row, calendar_json: { ...row.calendar_json, tokens } };
+    mockTables.user_settings = [selected];
+    expect((await aj.runForUser(selected, now)).scheduled).toBe(1);
+    expect(mockLaunch).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'teams', meetingUrl: url, joinAt: inMin(30), title: 'Acme weekly',
+      participantEmails: ['ana@client.com'], calendarEventKey: `AAMkAG_1-x@${inMin(30)}`,
+    }));
+    global.fetch.mockRestore();
+  });
+
   test('uses the lead time and preserves a bot already scheduled for that time', async () => {
     const early = {
       ...row,

@@ -256,7 +256,7 @@ router.post('/query', authenticate, aiLimiter, meterAi, async (req, res) => {
   if (!question) return res.status(400).json({ error: 'Question is required' });
   const calendarEventId = req.body.calendarEventId;
   if (calendarEventId !== undefined && (typeof calendarEventId !== 'string' || !/^[\w.@+-]{1,1024}$/.test(calendarEventId))) {
-    return res.status(400).json({ error: 'Invalid Google Calendar event id' });
+    return res.status(400).json({ error: 'Invalid calendar event id' });
   }
   if (!gemini.isConfigured() || !gemini.genAI) return res.status(503).json({ error: 'AI tools not configured' });
 

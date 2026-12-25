@@ -1,7 +1,7 @@
 /**
  * Calendar auto-join (feature audit 2026-11-22, rec 1).
  *
- * A person who connected Google Calendar can switch auto-join on in
+ * A person who connected Google Calendar or Outlook can switch auto-join on in
  * Settings › Bot auto-join. Every run (GitHub Actions every 15 minutes via
  * POST /api/internal/jobs/autojoin, plus an in-process timer while the
  * server is awake) looks at their next LOOKAHEAD_MS of events and schedules
@@ -252,6 +252,7 @@ function normalizeSettings(raw, now = new Date()) {
 
 const OVERRIDES = ['skip', 'join'];
 const MAX_OVERRIDES = 300;
+const MAX_EVENT_KEY = 600; // Outlook ids run to a few hundred characters
 const OVERRIDE_KEEP_MS = 30 * 24 * 60 * 60 * 1000; // past the original start, so a skip survives a move to a later week
 /** Reasons a person may overrule with 'join'. */
 const JOINABLE = ['not_organizer', 'no_invitees'];
@@ -262,7 +263,7 @@ function normalizeOverrides(raw, now = new Date()) {
   const cutoff = now.getTime() - OVERRIDE_KEEP_MS;
   const startOfKey = (key) => Date.parse(key.slice(key.lastIndexOf('@') + 1));
   return Object.fromEntries(Object.entries(raw)
-    .filter(([key, v]) => OVERRIDES.includes(v) && key.length <= 300 && !(startOfKey(key) < cutoff))
+    .filter(([key, v]) => OVERRIDES.includes(v) && key.length <= MAX_EVENT_KEY && !(startOfKey(key) < cutoff))
     .slice(-MAX_OVERRIDES)); // the newest choices
 }
 
@@ -427,7 +428,7 @@ async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadM
   const prev = normalizeSettings(json.auto_join);
   const next = { ...prev, enabled, scope: scope ?? prev.scope, lead_minutes: leadMinutes ?? prev.lead_minutes };
   if (calendarIds !== undefined) {
-    if (!json.tokens) throw new SettingsError(400, 'calendar_not_connected', 'Connect Google Calendar first.');
+    if (!json.tokens) throw new SettingsError(400, 'calendar_not_connected', 'Connect your calendar first.');
     const list = calendarIds.length ? await calendar().listCalendars(json.tokens) : [];
     next.primaryEmail = list.find(c => c.primary)?.id || null;
     next.sharedCalendars = [...new Set(calendarIds)].sort().map(id => {
@@ -436,12 +437,12 @@ async function nextSettings(userId, orgIds, json, { enabled, scope, orgId, leadM
       if (!item) throw new SettingsError(400, 'calendar_unavailable', 'Select calendars with permission to read meeting details.');
       const invitedOnly = invitedOnlyIds?.includes(id) ??
         (prev.sharedCalendars?.find(c => c.id === id)?.invitedOnly === true);
-      if (invitedOnly && !next.primaryEmail) throw new SettingsError(400, 'calendar_unavailable', 'Could not identify your primary Google account.');
+      if (invitedOnly && !next.primaryEmail) throw new SettingsError(400, 'calendar_unavailable', 'Could not identify your connected calendar account.');
       return { id, name: item.summaryOverride || item.summary || id, invitedOnly };
     });
   }
   if (!enabled) return next;
-  if (!json.tokens) throw new SettingsError(400, 'calendar_not_connected', 'Connect Google Calendar in Settings first.');
+  if (!json.tokens) throw new SettingsError(400, 'calendar_not_connected', 'Connect your calendar in Settings first.');
   const target = orgId || prev.org_id || orgIds[0];
   if (!target || !orgIds.includes(target)) {
     throw new SettingsError(403, 'org_not_allowed', 'Pick a workspace you belong to.');
@@ -480,7 +481,7 @@ async function prepareBooking(ctx, args, now = new Date()) {
   const row = await readCalendarSettings(ctx.userId, ctx.db);
   const json = row?.calendar_json;
   if (!json?.tokens || !calendar().isConfigured() || !process.env.RECALL_API_KEY) {
-    throw new SettingsError(400, 'calendar_not_ready', 'Connect Google Calendar and set up the recording bot first.');
+    throw new SettingsError(400, 'calendar_not_ready', 'Connect your calendar and set up the recording bot first.');
   }
   const settings = normalizeSettings(json.auto_join, now);
   const orgId = args.orgId || settings.org_id || (ctx.orgIds.length === 1 ? ctx.orgIds[0] : null);
@@ -501,7 +502,7 @@ async function prepareBooking(ctx, args, now = new Date()) {
   const start = startOf(event);
   if (!start || !Number.isFinite(start.getTime()) || event.status === 'cancelled' || event.recurrence?.length ||
     args.eventKey !== eventKey(event) || (args.revision !== undefined && args.revision !== (event.etag || null))) {
-    throw new SettingsError(409, 'event_changed', 'This meeting has changed in Google Calendar. Refresh it and review the new details.');
+    throw new SettingsError(409, 'event_changed', 'This meeting has changed on your calendar. Refresh it and review the new details.');
   }
   if (settings.sharedCalendars?.length) {
     const copies = await calendarEvents(live, settings, {
@@ -684,7 +685,7 @@ async function runForUser(row, now = new Date()) {
   const seen = new Set(events.map((event) => event.id));
   const removed = new Set();
   // A booked occurrence can move outside the polling window. Resolve its stable
-  // Google id before treating an absent event as cancelled.
+  // id before treating an absent event as cancelled.
   for (const [id, booking] of Object.entries(settings.bookings)) {
     if (seen.has(id) || Date.parse(booking.start) > now.getTime() + LOOKAHEAD_MS) continue;
     try {
@@ -1176,6 +1177,7 @@ function stop() {
 module.exports = {
   LOOKAHEAD_MS,
   MAX_LEAD_MINUTES,
+  MAX_EVENT_KEY,
   droppedReason,
   validLeadMinutes,
   SettingsError,

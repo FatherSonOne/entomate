@@ -2924,7 +2924,7 @@ a.bs-proj-pt:focus-visible { outline: 2px solid var(--bs-brand); outline-offset:
 .bs-set-note { margin: 10px 0; max-width: 62ch; font-size: 13px; line-height: 1.5; color: var(--bs-ink2); }
 .bs-set-err { color: var(--bs-brand); }
 .bs-set-help { font-size: 12.5px; color: var(--bs-ink2); }
-.bs-set-keys { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.bs-set-keys { flex-wrap: wrap; display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .bs-agent-pref-list, .bs-agent-pref details ul { list-style: none; margin: 0; padding: 0; }
 .bs-agent-pref { padding: 16px 0; border-bottom: 1px solid var(--bs-rule2); overflow-wrap: anywhere; }
 .bs-agent-pref-scope > * { display: block; }

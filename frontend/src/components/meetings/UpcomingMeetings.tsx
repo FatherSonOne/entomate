@@ -10,6 +10,7 @@ import { BookingStatus, ManualBooking, arrivalLabel, roomLabel } from '../bot/Bo
 import { SendToHostKey } from '../bot/BotDisplays'
 import { hostHeadsUp } from '../../services/botView'
 import { calendarApi, entoAiApi, meetingsApi } from '../../services/api'
+import ConnectCalendarKeys from '../ConnectCalendarKeys'
 import { tokensMatch, type EntoProposal } from '../EntoAssistant/ProposalCard'
 import { requestMeetingBrief, requestThread } from '../EntoAssistant/threadSignal'
 import { useOrgSafe } from '../../contexts/OrgContext'
@@ -478,7 +479,7 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, onFoll
       {(event.meetingLink || event.htmlLink) && (
         <div className="bs-title-keys">
           {event.meetingLink && <a className="bs-key" href={event.meetingLink} target="_blank" rel="noopener noreferrer">Join meeting ↗</a>}
-          {event.htmlLink && <a className="bs-key" href={event.htmlLink} target="_blank" rel="noopener noreferrer">Open in Google Calendar ↗</a>}
+          {event.htmlLink && <a className="bs-key" href={event.htmlLink} target="_blank" rel="noopener noreferrer">Open in calendar ↗</a>}
         </div>
       )}
     </div>
@@ -592,20 +593,14 @@ export default function UpcomingMeetings(): React.ReactElement {
     return <SkeletonRows label="Loading your calendar" shape="calendar" count={5} />
   }
   if (data && !data.connected) {
-    const connect = async (): Promise<void> => {
-      try {
-        const res = await calendarApi.getAuthUrl('/meetings?tab=upcoming') as { authUrl?: string; url?: string }
-        const url = res?.authUrl || res?.url
-        if (url) window.location.href = url
-      } catch {
-        toast.error('Calendar', 'Google sign-in could not start. Try again.')
-      }
-    }
     return (
       <div className="bs-mtg-empty">
         <Signal tone="off">No calendar</Signal>
-        <p className="bs-h3">Connect Google Calendar to see what’s coming up and choose which meetings get the bot.</p>
-        {data.configured && <Key onClick={connect}>Connect calendar</Key>}
+        <p className="bs-h3">Connect your calendar to see what’s coming up and choose which meetings get the bot.</p>
+        {data.configured && (
+          <ConnectCalendarKeys providers={data.providers} returnUrl="/meetings?tab=upcoming"
+            onError={() => toast.error('Calendar', 'Calendar sign-in could not start. Try again.')} />
+        )}
       </div>
     )
   }

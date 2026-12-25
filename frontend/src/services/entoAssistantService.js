@@ -101,7 +101,7 @@ const QUICK_ACTIONS = {
     { label: 'Recent executions',   query: 'Show me recent workflow execution results' },
   ],
   automations: [
-    { label: 'Meeting bot schedule', query: 'Is my Google Calendar recording bot set to auto-join? Tell me which meetings it joins and how early.' },
+    { label: 'Meeting bot schedule', query: 'Is my calendar recording bot set to auto-join? Tell me which meetings it joins and how early.' },
     { label: 'Automation status',   query: 'Which automations are active and how are they performing?' },
     { label: 'Failed runs',         query: 'Have any automations failed recently?' },
     { label: 'Optimization tips',   query: 'How can I optimize my current automations?' },

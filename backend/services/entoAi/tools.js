@@ -477,12 +477,12 @@ const TOOLS = {
   get_calendar: {
     label: 'Checking the calendar',
     declaration: {
-      description: 'What falls in a date range: Google Calendar events (with video links and agendas when available), bot auto-join settings, meetings, and open tasks and action items due.',
+      description: 'What falls in a date range: events from the connected calendar, Google or Outlook (with video links and agendas when available), bot auto-join settings, meetings, and open tasks and action items due.',
       parameters: {
         type: SchemaType.OBJECT,
         properties: {
           from: DATE('First day, YYYY-MM-DD (default today).'),
-          query: { ...STR, description: 'Optional Google Calendar search by meeting title or topic.' },
+          query: { ...STR, description: 'Optional calendar search by meeting title or topic.' },
           to: DATE('Last day, YYYY-MM-DD (default 7 days after from, max 62 days).'),
         },
       },
@@ -571,7 +571,7 @@ const TOOLS = {
   },
 };
 
-/** The caller's own Google events, read with their own tokens (user_settings_self RLS). */
+/** The caller's own calendar events (Google or Outlook), read with their own tokens (user_settings_self RLS). */
 async function googleEvents(db, userId, { timeMin, timeMax, query, timeZone, eventId }) {
   if (!calendarService.isConfigured()) return { state: 'not_configured', events: [] };
   let autoJoinSettings = null;

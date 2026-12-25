@@ -1,7 +1,7 @@
 /**
  * Settings › Bot auto-join
  *
- * Sends the meeting bot to calls on your Google Calendar without a launch
+ * Sends the meeting bot to calls on your connected calendar without a launch
  * step (feature audit 2026-11-22, rec 1). The backend
  * (services/calendarAutoJoin.js) schedules a bot ahead of time for
  * each qualifying event; this screen switches it on, picks the scope and
@@ -14,6 +14,7 @@ import { SkeletonRows } from '../PageSkeleton'
 import { calendarApi } from '../../services/api'
 import { useOrg } from '../../contexts/OrgContext'
 import { Key, Select, Signal, Toggle } from '../bench'
+import { CALENDAR_NAME, readProvider } from '../../services/calendarProvider'
 import { lastCheckedLabel, toHealth } from '../../services/autoJoinHealth'
 
 const SCOPES = [
@@ -81,7 +82,7 @@ function SharedCalendars({ selected, disabled, save }) {
   const dirty = ids.some(id => checked(id) !== saved.has(id) || (checked(id) && limited(id) !== savedLimit(id)))
   return <section className="bs-aj-next" aria-labelledby="shared-zoom">
     <h3 className="bs-h3" id="shared-zoom">Shared calendars for Zoom</h3>
-    <p className="bs-agents-note">Your primary calendar stays included. Matching copies share one bot. With invitations required, your connected Google account must be listed as a guest on either copy. Declined invitations are skipped.</p>
+    <p className="bs-agents-note">Your primary calendar stays included. Matching copies share one bot. With invitations required, your connected account must be listed as a guest on either copy. Declined invitations are skipped.</p>
     {failed ? <p role="alert">Could not list calendars. Reopen settings to retry.</p>
       : !available ? <p role="status">Loading calendars…</p>
       : !ids.length && <p className="bs-agents-note">No additional calendars with access to event details.</p>}
@@ -160,12 +161,13 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
   const health = toHealth(state.health)
   const lastChecked = lastCheckedLabel(health.lastRunAt)
   const needsConsent = !settings.consent_at
+  const calendarName = CALENDAR_NAME[readProvider(state.provider)] || 'Calendar'
 
   if (!configured || !botsConfigured) {
     return (
       <p className="bs-agents-note">
-        Auto-join needs Google Calendar and the meeting bot set up on the server
-        {!configured && ' (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)'}
+        Auto-join needs a calendar and the meeting bot set up on the server
+        {!configured && ' (Google or Microsoft client id and secret)'}
         {!botsConfigured && ' (RECALL_API_KEY)'}.
       </p>
     )
@@ -174,7 +176,7 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
   return (
     <div className="bs-agents">
       <p className="bs-agents-note">
-        The bot joins calls on your Google Calendar by itself, records and transcribes them, and the meeting shows up
+        The bot joins calls on your calendar by itself, records and transcribes them, and the meeting shows up
         with its summary and action items. It only joins calls with a Google Meet, Zoom or Teams link and at least one
         other invitee, and never a meeting you declined.
       </p>
@@ -183,12 +185,12 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
         <li className="bs-agents-row">
           <div className="bs-agents-main">
             <div className="bs-agents-head">
-              <span className="bs-h3">Google Calendar</span>
+              <span className="bs-h3">{calendarName}</span>
               <Signal tone={connected ? 'mint' : 'off'}>{connected ? 'Connected' : 'Not connected'}</Signal>
             </div>
             <p className="bs-agents-what">Auto-join reads the primary calendar of your connected account.</p>
           </div>
-          <Key onClick={onManageCalendar}>{connected ? 'Manage Google Calendar' : 'Connect'}</Key>
+          <Key onClick={onManageCalendar}>{connected ? 'Manage calendar' : 'Connect'}</Key>
         </li>
 
         <li className="bs-agents-row">

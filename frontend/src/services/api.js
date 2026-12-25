@@ -784,9 +784,9 @@ export const calendarApi = {
 
   // Get auth URL
   /** @returns {Promise<{ authUrl?: string }>} */
-  getAuthUrl: (returnUrl) => {
+  getAuthUrl: (returnUrl, provider = 'google') => {
     cache.invalidate('/calendar/auth')
-    return api.get('/calendar/auth', { params: { returnUrl } })
+    return api.get('/calendar/auth', { params: { returnUrl, provider } })
   },
 
   // Disconnect calendar
