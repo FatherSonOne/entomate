@@ -195,14 +195,17 @@ export default function MeetingDetail() {
   const [editingKeyPoints, setEditingKeyPoints] = useState(false)
   const [editKeyPoints, setEditKeyPoints] = useState('')
   const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState(null)
 
   const loadMeeting = useCallback(async (fresh = false) => {
     try {
       setLoading(true)
       const data = fresh ? await meetingsApi.get(id, { _noCache: true }) : await meetingsApi.get(id)
       setMeeting(data)
+      setLoadError(null)
     } catch (error) {
       console.error('Failed to load meeting:', error)
+      setLoadError(error)
     } finally {
       setLoading(false)
     }
@@ -671,6 +674,22 @@ export default function MeetingDetail() {
   }, [loading, plainPassage, tab])
 
   if (loading) return <PageSkeleton page="meeting-detail" />
+
+  // Signed out, offline or a server fault: the meeting may well exist, so say what failed.
+  if (!meeting && loadError && loadError.response?.status !== 404) {
+    return (
+      <div>
+        <MeetingNavigation back={back} />
+        <TitleRule title="This meeting did not load" />
+        <div className="bs-mtg-empty" role="alert">
+          <p className="bs-h3">{loadError.message || 'Check your connection and try again.'}</p>
+          <div className="flex flex-wrap gap-3">
+            <Key onClick={() => loadMeeting(true)}>Try again</Key>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (!meeting) {
     const notFound = (
