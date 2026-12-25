@@ -14,7 +14,7 @@ const session = require('express-session');
 // Import middleware
 const { optionalAuth } = require('./middleware/auth');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
-const { apiLimiter } = require('./middleware/rateLimiter');
+const { floodLimiter, apiLimiter } = require('./middleware/rateLimiter');
 
 // Import services
 const logger = require('./services/logger');
@@ -118,11 +118,14 @@ if (process.env.NODE_ENV !== 'test') {
   ));
 }
 
-// Rate limiting (applied to all API routes)
-app.use('/api', apiLimiter);
+// Per address, before the token check
+app.use('/api', floodLimiter);
 
 // Optional auth - attaches user if token present
 app.use(optionalAuth);
+
+// Rate limiting (all API routes), after optionalAuth so signed-in people are counted one by one
+app.use('/api', apiLimiter);
 
 // Request ID and timing for tracking
 app.use((req, res, next) => {
@@ -332,6 +335,9 @@ app.use('/api/admin/bots', require('./routes/bots'));
 
 // Web push sign-up (bot status on the phone; services/botPush.js)
 app.use('/api/push', require('./routes/push'));
+
+// Workspace invite emails
+app.use('/api/workspace-invites', require('./routes/workspaceInvites'));
 
 // Public consent / opt-out endpoints (P1.7 Slice 2). Token-authenticated;
 // no Supabase JWT required. See backend/routes/consent.js.

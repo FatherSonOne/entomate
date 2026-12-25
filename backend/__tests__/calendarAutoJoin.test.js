@@ -423,8 +423,15 @@ describe('per-meeting skip and join', () => {
     expect(aj.decide(noLink, { now, overrides: { [aj.eventKey(noLink)]: 'join' } })).toMatchObject({ join: false, reason: 'not_organizer', canJoin: false });
   });
   test('overrides keep valid entries and drop old meetings', () => {
-    const out = aj.normalizeOverrides({ [key]: 'skip', 'old@2026-11-01T10:00:00.000Z': 'join', bad: 'maybe' }, now);
+    const out = aj.normalizeOverrides({ [key]: 'skip', 'old@2026-10-01T10:00:00.000Z': 'join', bad: 'maybe' }, now);
     expect(out).toEqual({ [key]: 'skip' });
+  });
+  test('a skip follows the meeting when it moves, and changing it leaves nothing behind', () => {
+    const moved = { ...event(), start: { dateTime: inMin(90) }, end: { dateTime: inMin(120) } };
+    expect(aj.overrideFor(moved, { [key]: 'skip' })).toBe('skip');
+    const movedKey = aj.eventKey(moved);
+    expect(aj.withOverride({ [key]: 'skip', other: 'join' }, movedKey, 'join')).toEqual({ [movedKey]: 'join', other: 'join' });
+    expect(aj.withOverride({ [key]: 'skip' }, movedKey, null)).toEqual({});
   });
   test('runForUser respects a skip and withdraws the scheduled bot', async () => {
     mockLaunch.mockClear(); mockStop.mockClear(); mockReschedule.mockClear(); mockGetEvents.mockReset();

@@ -24,6 +24,7 @@ const PUBLIC = {
   'calendar.js': ['GET /status', 'GET /auth', 'GET /callback'], // Google OAuth flow
   'consent.js': ['GET /opt-out/:token', 'POST /opt-out/:token'], // emailed opt-out links
   'dataDeletion.js': ['POST /'], // public GDPR request form
+  'liveMeetingRooms.js': ['POST /daily-recording-webhook'], // Daily's HMAC signature checked in the handler
   'slack.js': ['GET /status'],
   'templates.js': ['GET /', 'GET /categories', 'GET /:id', 'GET /:id/preview', 'GET /stats/popular'], // public catalog
   'webhooks.js': ['_ALL /:webhookIdentifier'], // per-webhook auth (validateAuthentication)
@@ -37,9 +38,11 @@ for (const file of fs.readdirSync(routesDir).filter((f) => f.endsWith('.js'))) {
   const router = require(path.join(routesDir, file));
   for (const layer of (router.stack || []).filter((l) => l.route)) {
     for (const method of Object.keys(layer.route.methods)) {
-      const key = `${method.toUpperCase()} ${layer.route.path}`;
-      if ((PUBLIC[file] || []).includes(key)) continue;
-      cases.push([file, key, router, method === '_all' ? 'get' : method, layer.route.path]);
+      for (const routePath of [].concat(layer.route.path)) { // one route may answer several paths
+        const key = `${method.toUpperCase()} ${routePath}`;
+        if ((PUBLIC[file] || []).includes(key)) continue;
+        cases.push([file, key, router, method === '_all' ? 'get' : method, routePath]);
+      }
     }
   }
 }

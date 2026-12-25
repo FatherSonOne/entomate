@@ -8,9 +8,10 @@
  * (the pop-out window and the live views). The finished transcript still
  * comes from Recall after the call; nothing here is stored.
  *
- * Invitees who opted out are hidden live too: an utterance from an
- * opted-out email (or from a participant id once seen with that email)
- * becomes "(opted out)" with no words.
+ * Invitees who opted out are hidden live too (services/optOutMatch.js: by
+ * email, else by a clear name match): their utterances become "(opted out)"
+ * with no words. An opt-out nobody in the call matches yet is reported, not
+ * claimed as hidden.
  *
  * shortcut: lines live in this process's memory. Fine for the single Render
  * instance; with several instances, captions would need a shared store
@@ -21,6 +22,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { matchOptOuts } = require('./optOutMatch');
 
 const MAX_LINES = 400;
 const IDLE_DROP_MS = 3 * 60 * 60 * 1000; // forget a call's captions 3 h after its last line
@@ -104,8 +106,18 @@ function addTranscriptEvent(sessionId, payload, optedOutEmails = new Set()) {
   const p = inner.participant || {};
   const pid = p.id === undefined || p.id === null ? null : String(p.id);
   const email = typeof p.email === 'string' ? p.email.trim().toLowerCase() : '';
-  if (email && optedOutEmails.has(email) && pid) call.optedOutIds.add(pid);
-  const hidden = Boolean((email && optedOutEmails.has(email)) || (pid && call.optedOutIds.has(pid)));
+  let hidden = Boolean(pid && call.optedOutIds.has(pid));
+  if (!hidden && optedOutEmails.size) {
+    const person = { id: pid, name: p.name, email };
+    const match = matchOptOuts(optedOutEmails, [person]);
+    hidden = match.isOptedOut(person);
+    if (hidden) {
+      if (pid) call.optedOutIds.add(pid);
+      if (!call.optOutsPlaced) call.optOutsPlaced = new Set();
+      if (!email) match.matched.forEach((e) => call.optOutsPlaced.add(e));
+      else call.optOutsPlaced.add(email);
+    }
+  }
   const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 80) : pid ? `Speaker ${pid}` : 'Speaker';
   call.seq += 1;
   call.lastLineAt = new Date().toISOString();
@@ -140,6 +152,12 @@ function linesAfter(sessionId, after = 0, { optOutsHidden = false, history = fal
     watchingSince: WATCHING_SINCE,
     optOutsHidden
   };
+}
+
+/** How many opted-out invitees have not been recognised among the voices so far. */
+function optOutsNotPlaced(sessionId, optedOutEmails) {
+  const placed = calls.get(sessionId)?.optOutsPlaced || new Set();
+  return [...optedOutEmails].filter((e) => !placed.has(e)).length;
 }
 
 /** The last line's end (or start), as the time of a mark. */
@@ -183,6 +201,6 @@ function clear(sessionId) {
 
 module.exports = {
   captionToken, verifyToken, verifyWorkspaceSignature, addTranscriptEvent, linesAfter,
-  latestAtMs, latestLine, heardSummary, setPaused, isPaused, clear,
+  optOutsNotPlaced, latestAtMs, latestLine, heardSummary, setPaused, isPaused, clear,
   _internal: { calls, sweep, OPTED_OUT, MAX_LINES }
 };

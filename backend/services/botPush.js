@@ -120,6 +120,7 @@ function messageFor(kind, s, extra = {}) {
     case 'failed': return { title: 'Bot could not finish', body: extra.reason ? `${t}: ${extra.reason}` : `The bot could not finish ${t}.`, url: meeting };
     case 'minutes_ready': return { title: 'Minutes ready', body: `The minutes for ${t} are ready.`, url: `${meeting}?debrief=1` };
     case 'nothing_heard': return { title: 'No minutes: nobody spoke', body: `The bot recorded ${t} but heard no speech.`, url: meeting };
+    case 'needs_opt_out': return { title: 'Who opted out?', body: `Someone opted out of ${t}. Say who they were so the minutes can be written without them.`, url: meeting };
     case 'minutes_failed': return { title: 'Minutes failed', body: `Entomate could not write the minutes for ${t}. Open it to try again.`, url: meeting };
     default: return null;
   }

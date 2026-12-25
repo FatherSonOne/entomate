@@ -370,9 +370,22 @@ describe('privacy', () => {
     expect(ingest.parseRecallTranscript(out.entries).map((s) => s.text)).toEqual([ingest._internal.REMOVED_TEXT, 'c']);
   });
 
-  test('without participant emails nothing can be matched, and that is reported', () => {
-    const out = ingest._internal.redactOptedOut([{ participant: { id: 1, name: 'Ann' }, words: [] }], new Set(['ann@example.com']));
-    expect(out).toMatchObject({ removed: 0, unmatched: true });
+  test('without participant emails a clear name match is removed, and anyone unclear is reported', () => {
+    const raw = [{ participant: { id: 1, name: 'Ann Lee' }, words: [] }, { participant: { id: 2, name: 'Bo' }, words: [] }];
+    const redact = (emails, choices) => ingest._internal.redactOptedOut(raw, new Set(emails), choices);
+    expect(redact(['ann@example.com'])).toMatchObject({ removed: 1, unmatched: [] });
+    expect(redact(['info@example.com'])).toMatchObject({ removed: 0, unmatched: ['info@example.com'] });
+    expect(redact(['info@example.com'], { 'info@example.com': ['Bo'] })).toMatchObject({ removed: 1, unmatched: [] });
+    expect(redact(['info@example.com'], { 'info@example.com': [] })).toMatchObject({ removed: 0, unmatched: [] });
+  });
+
+  test('an opt-out nobody can place holds the minutes: nothing is saved or sent to the AI', async () => {
+    mockDb.bot_session_attendees = [{ session_id: SESSION, email: 'info@example.com', opted_out_at: '2026-11-21T14:00:00Z' }];
+    mockFetchJson([{ participant: { id: 1, name: 'Ann Lee' }, words: [{ text: 'my salary', start_timestamp: { relative: 1 }, end_timestamp: { relative: 2 } }] }]);
+    const out = await ingest.ingestBotTranscript(SESSION, { transcriptUrl: 'https://recall.example/t.json' });
+    expect(out).toMatchObject({ status: 'needs_opt_out', optOut: { emails: ['info@example.com'], speakers: ['Ann Lee'] } });
+    expect(ai.generateSummary).not.toHaveBeenCalled();
+    expect(JSON.stringify(mockDb.meetings)).not.toContain('my salary');
   });
 
   test('retention purge removes the transcript, timed lines, timecodes and search chunks, and keeps the meeting', async () => {

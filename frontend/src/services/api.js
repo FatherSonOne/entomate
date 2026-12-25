@@ -69,6 +69,27 @@ const isRetryableError = (error) => {
   return false
 }
 
+// A create that got no clear answer may already have been saved, so repeating it can make a
+// second copy. POST and PATCH are repeated only when the server says it did nothing (429), or
+// when the call opts in with safeToRepeat (reads sent as POST, and steps the server makes once).
+const isSafeToRepeat = (config, error) => {
+  if (!['post', 'patch'].includes(String(config.method).toLowerCase())) return true
+  return Boolean(config.safeToRepeat) || error.response?.status === 429
+}
+
+// Many calls can hit an expired session together; they share one refresh.
+let refreshing = null
+const refreshSessionOnce = async (usedAuthorization) => {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (session?.access_token && `Bearer ${session.access_token}` !== usedAuthorization) return session
+  if (!refreshing) {
+    refreshing = supabase.auth.refreshSession()
+      .then(({ data }) => data?.session || null)
+      .finally(() => { refreshing = null })
+  }
+  return refreshing
+}
+
 // Create axios instance
 const api = axios.create({
   baseURL: `${API_BASE_URL}/api`,
@@ -149,16 +170,11 @@ api.interceptors.response.use(
       }
     }
 
-    // Handle 401 - clear token cache and retry once with fresh token
+    // Handle 401: get a fresh token and try once more
     if (error.response?.status === 401 && config && !config._tokenRefreshAttempted) {
       config._tokenRefreshAttempted = true
-      // Clear token cache to force a fresh token
-      tokenCache = null
-      tokenCacheTime = 0
-
-      // Retry the request with a fresh token
       try {
-        const { data: { session } } = await supabase.auth.getSession()
+        const session = await refreshSessionOnce(config.headers?.Authorization)
         if (session?.access_token) {
           config.headers.Authorization = `Bearer ${session.access_token}`
           return api(config)
@@ -169,7 +185,7 @@ api.interceptors.response.use(
     }
 
     // Retry logic for other errors
-    if (config && !config.skipRetry && isRetryableError(error) && config._retryCount < RETRY_CONFIG.maxRetries) {
+    if (config && !config.skipRetry && isRetryableError(error) && isSafeToRepeat(config, error) && config._retryCount < RETRY_CONFIG.maxRetries) {
       config._retryCount += 1
       const delay = getRetryDelay(config._retryCount - 1)
 
@@ -246,13 +262,13 @@ export const recordingsApi = {
       headers: { 'Content-Type': contentType },
       timeout: 60000,
     }),
-  finish: (meetingId, pieces, gaps) => api.post(`/recordings/${meetingId}/finish`, { pieces, ...gaps }),
+  finish: (meetingId, pieces, gaps) => api.post(`/recordings/${meetingId}/finish`, { pieces, ...gaps }, { safeToRepeat: true }),
   recovery: (meetingId) => {
     cache.invalidate(`/recordings/${meetingId}/recovery`)
     return api.get(`/recordings/${meetingId}/recovery`, { _noCache: true })
   },
   // The recording tab closed before Stop: transcribe the audio that reached the server.
-  salvage: (meetingId) => api.post(`/recordings/${meetingId}/finish`, { salvage: true }),
+  salvage: (meetingId) => api.post(`/recordings/${meetingId}/finish`, { salvage: true }, { safeToRepeat: true }),
   retry: (meetingId) => api.post(`/recordings/${meetingId}/retry`),
   rebuildTranscript: (meetingId) => api.post(`/recordings/${meetingId}/rebuild-transcript`),
   editTranscriptLines: (id, edits) => api.patch(`/recordings/${id}/transcript-repair`, { edits }, { skipRetry: true }),
@@ -335,7 +351,7 @@ export const meetingsApi = {
     return api.get(path)
   },
   // Same, for an upcoming calendar event: { title, attendees, startsAt }
-  carryForwardPreview: (event) => api.post('/meetings/carry-forward', event),
+  carryForwardPreview: (event) => api.post('/meetings/carry-forward', event, { safeToRepeat: true }),
   // Finish pending minutes from the saved transcript and refresh linked work.
   reprocess: async (id) => {
     const result = await api.post(`/meetings/${id}/reprocess`)
@@ -371,7 +387,7 @@ export const meetingsApi = {
   // Follow-up email (Slate C "Letter"). Typed use: components/meetings/FollowUpPanel.tsx
   followUp: (id) => api.get(`/meetings/${id}/follow-up`),
   saveFollowUp: (id, patch) => api.put(`/meetings/${id}/follow-up`, patch),
-  sendFollowUp: (id) => api.post(`/meetings/${id}/follow-up/send`),
+  sendFollowUp: (id) => api.post(`/meetings/${id}/follow-up/send`, undefined, { safeToRepeat: true }),
   stopFollowUp: (id) => api.post(`/meetings/${id}/follow-up/stop`),
   discardFollowUp: (id) => api.post(`/meetings/${id}/follow-up/discard`),
   setFollowUpAutoSend: (enabled) => api.put('/meetings/follow-up/auto-send', { enabled }),
@@ -555,10 +571,10 @@ export const tasksApi = {
 // ========================================
 export const searchApi = {
   // Full text search
-  search: (data) => api.post('/search', data),
+  search: (data) => api.post('/search', data, { safeToRepeat: true }),
 
   // Semantic search
-  semantic: (data) => api.post('/search/semantic', data),
+  semantic: (data) => api.post('/search/semantic', data, { safeToRepeat: true }),
 
   // Ask question across meetings
   ask: (data, config = {}) => api.post('/search/ask', data, config),
@@ -669,7 +685,7 @@ export const searchApi = {
   deleteConversation: (id) => api.delete(`/search/conversations/${id}`),
 
   // One engine for the ⌘K palette and the Search page (services/searchEngine.ts)
-  everything: (data) => api.post('/search/everything', data),
+  everything: (data) => api.post('/search/everything', data, { safeToRepeat: true }),
 
   // Notes column on the Search page (services/searchNotesService.ts)
   getNotes: () => api.get('/search/notes')
@@ -796,7 +812,7 @@ export const calendarApi = {
   setFollowUpPref: (body) => api.put('/calendar/follow-up-pref', body),
   setBotRoom: (workspaceId, eventKey, address) => api.put('/calendar/meeting-room', { workspaceId, eventKey, address }),
   // Check the calendar now (throttled on the server) and read missed meetings; never cached.
-  syncAutoJoin: () => api.post('/calendar/auto-join/sync'),
+  syncAutoJoin: () => api.post('/calendar/auto-join/sync', undefined, { safeToRepeat: true }),
   dismissMissedBot: (key) => api.post('/calendar/auto-join/missed/dismiss', { key }),
 
   // Get user's calendars
@@ -1139,6 +1155,13 @@ export const settingsApi = {
 }
 
 // ========================================
+// WORKSPACE INVITES API
+// ========================================
+export const workspaceInvitesApi = {
+  email: (inviteId) => api.post(`/workspace-invites/${inviteId}/email`),
+}
+
+// ========================================
 // BOTS API (admin only — Recall-managed Meet Mate)
 // ========================================
 export const botsApi = {
@@ -1215,6 +1238,8 @@ export const botsApi = {
   },
   // Write the minutes again from Recall's transcript (a missed or failed ingest).
   retryMinutes: (sessionId) => api.post(`/admin/bots/${sessionId}/ingest`, {}, { skipRetry: true, timeout: 180000 }),
+  // Who an opted-out invitee was in the call: [{ email, speakers }], speakers [] = not there
+  answerOptOuts: (sessionId, choices) => api.post(`/admin/bots/${sessionId}/opt-outs`, { choices }, { skipRetry: true, timeout: 180000 }),
   pause: (sessionId) => api.post(`/admin/bots/${sessionId}/pause`),
   resume: (sessionId) => api.post(`/admin/bots/${sessionId}/resume`),
   // Mark the current moment: { mark }. 503 marks_unavailable until the marks column exists.

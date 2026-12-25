@@ -39,3 +39,20 @@ test('signed-in users are counted separately', async () => {
   await request(app).get('/x').set('x-user', 'b').expect(200);
   await request(app).get('/x').set('x-user', 'a').expect(429);
 });
+
+test('one busy person does not block a colleague at the same address, and Recall is never limited', async () => {
+  const { floodLimiter, apiLimiter } = freshLimiters();
+  const app = express();
+  app.use('/api', floodLimiter);
+  app.use((req, _res, next) => { req.user = { id: req.headers['x-user'] || 'anonymous' }; next(); });
+  app.use('/api', apiLimiter);
+  app.all(/.*/, (req, res) => res.json({ ok: true }));
+  const hit = (path, user) => { const r = request(app)[path.includes('realtime') ? 'post' : 'get'](path); return user ? r.set('x-user', user) : r; };
+  const many = async (n, ...args) => { const codes = []; for (let i = 0; i < n; i++) codes.push((await hit(...args)).status); return codes; };
+  expect(new Set(await many(300, '/api/x', 'alice'))).toEqual(new Set([200]));
+  expect((await hit('/api/x', 'alice')).status).toBe(429);
+  expect((await hit('/api/x', 'bob')).status).toBe(200);
+  await many(100, '/api/x');
+  expect((await hit('/api/x')).status).toBe(429);
+  expect((await hit('/api/admin/bots/realtime/s1?token=t')).status).toBe(200);
+});

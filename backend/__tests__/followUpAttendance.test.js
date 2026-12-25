@@ -25,6 +25,14 @@ describe('who was in the call', () => {
     expect(attendance({ email: 'team@x.org' }, inCall)).toBe('unknown');
   });
 
+  test('short names match, and an unreadable name in the call keeps everyone', () => {
+    expect(attendance({ email: 'robert.jones@x.org' }, ['Bob J'])).toBe('joined');
+    expect(attendance({ name: 'Иван Петров', email: 'ivan.petrov@x.org' }, ['Иван Петров'])).toBe('joined');
+    const list = [{ name: null, email: 'wei.zhang@x.org' }];
+    for (const name of ['张伟', '+1 864-555-0100', 'iPhone']) expect(splitByAttendance(list, ['Bo Lee', name]).leftOut).toEqual([]);
+    expect(splitByAttendance(list, ['Bo Lee']).leftOut).toHaveLength(1);
+  });
+
   test('no participant list leaves everyone in', () => {
     const list = [{ email: 'phyllis@x.org' }];
     expect(splitByAttendance(list, [])).toEqual({ keep: list, leftOut: [] });

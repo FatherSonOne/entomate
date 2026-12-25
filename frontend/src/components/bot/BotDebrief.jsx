@@ -15,7 +15,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import PageSkeleton from '../PageSkeleton'
 import { Link, useNavigate } from 'react-router-dom'
 import { botsApi } from '../../services/api'
-import { Breadcrumbs, Key, Signal, TitleRule } from '../bench'
+import { Breadcrumbs, Key, Select, Signal, TitleRule } from '../bench'
 import { BotPipelineDisplay } from './BotDisplays'
 import TimecodeButton from '../meetings/TimecodeButton'
 import BotLive from './BotLive'
@@ -35,6 +35,34 @@ function recordedFor(view) {
 
 function storage() {
   try { return window.localStorage } catch { return null }
+}
+
+const NOT_THERE = '__not_there__'
+
+/** Who each opted-out invitee was in the call. The minutes wait for this answer. */
+function OptOutQuestion({ question, canAnswer, busy, onAnswer }) {
+  const [picks, setPicks] = useState({})
+  const { emails, speakers } = question
+  const options = [
+    ...speakers.map((name) => ({ value: name, label: name })),
+    { value: NOT_THERE, label: 'They were not in the call' },
+  ]
+  if (!canAnswer) {
+    return <p>Someone opted out of this recording. The minutes are waiting for a workspace admin to say who they were in the call.</p>
+  }
+  return (
+    <div className="bs-optout-question">
+      <p>Someone opted out, and we can’t tell which voice is theirs. Choose their name and their words are left out. Nothing is written until you answer.</p>
+      {emails.map((email) => (
+        <Select key={email} label={`Who was ${email}?`} placeholder={`Who was ${email}?`} options={options}
+          value={picks[email] ?? null} onChange={(v) => setPicks((p) => ({ ...p, [email]: v }))} />
+      ))}
+      <Key variant="primary" disabled={busy || emails.some((e) => !picks[e])}
+        onClick={() => onAnswer(emails.map((email) => ({ email, speakers: picks[email] === NOT_THERE ? [] : [picks[email]] })))}>
+        {busy ? 'Writing the minutes…' : 'Write the minutes without them'}
+      </Key>
+    </div>
+  )
 }
 
 /** The session behind a meeting, re-read every `everyMs` while `poll` says so. */
@@ -209,6 +237,20 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
     }
   }
 
+  const answerOptOuts = async (choices) => {
+    setRetrying(true)
+    setStopError(null)
+    try {
+      await botsApi.answerOptOuts(view.sessionId, choices)
+    } catch {
+      setStopError('The minutes could not be written. Your answer is saved; try again in a few minutes.')
+    } finally {
+      setRetrying(false)
+      await reload()
+      void onReady()
+    }
+  }
+
   const sig = runSignal(view)
   const meta = (
     <>
@@ -225,7 +267,9 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
           : view.phase === 'processing'
             ? <DebriefLoader view={view} />
             : (
-              view.minutesOutcome === 'failed' ? (
+              view.minutesOutcome === 'needs_opt_out' && view.optOutQuestion ? (
+                <OptOutQuestion question={view.optOutQuestion} canAnswer={canControl} busy={retrying} onAnswer={answerOptOuts} />
+              ) : view.minutesOutcome === 'failed' ? (
                 <div className="bs-bot-ended">
                   <p className="bs-h3">{view.failure}</p>
                   <p className="bs-bot-note">

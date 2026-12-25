@@ -4,7 +4,8 @@
  *   - waiting in the lobby for 5+ minutes: ask the host to admit it (once per bot);
  *   - failed or never admitted: what happened, with the bot's receipt (once per bot).
  * The calendar's "no bot was sent" email stays in calendarAutoJoin.js.
- * Each email is marked on bot_sessions.live_state so a retry never sends it twice.
+ * Each email is claimed on bot_sessions.live_state so it is never sent twice; when the
+ * send fails the claim is given back and the next check tries again.
  */
 
 'use strict';
@@ -36,6 +37,15 @@ async function emailOf(userId) {
   }
 }
 
+/**
+ * Send through the same mailer as every other Entomate email (Resend, else SMTP).
+ * Throws when nothing was sent, so the caller can release its claim.
+ */
+async function deliver(msg) {
+  const res = await require('./mailer').send(msg);
+  if (res?.skipped) throw new Error(res.reason || 'no email transport');
+}
+
 /** Claim the right to send one kind of email for this bot. False if already sent. */
 async function claim(session, flag) {
   if (session.live_state?.[flag]) return false;
@@ -48,6 +58,14 @@ async function claim(session, flag) {
   if (error) throw error;
   return Array.isArray(data) ? data.length > 0 : Boolean(data);
 }
+
+/** The email did not go out: give the claim back so the next check tries again. */
+async function release(sessionId, flag, patch = {}) {
+  await require('./botOrchestrator').saveLiveState(sessionId, { [flag]: null, ...patch })
+    .catch((err) => log.warn('[BotAlerts] could not release an unsent alert', { sessionId, flag, error: err.message }));
+}
+
+const FAILURE_RETRY_MS = 2 * 60 * 60 * 1000; // a failure email older than this is no longer useful
 
 const SESSION_FIELDS = 'id, title, platform, meeting_url, status, live_state, events, calendar_event_key, consent_acknowledged_by, created_at, started_at, ended_at, recall_bot_id, failure_reason';
 
@@ -64,9 +82,11 @@ async function sendLobbyAlerts(now = new Date()) {
   for (const s of data || []) {
     const lobbyAt = Date.parse(s.live_state?.lobbyAt);
     if (!Number.isFinite(lobbyAt) || now.getTime() - lobbyAt < LOBBY_ALERT_AFTER_MS || s.live_state?.lobbyEmailedAt) continue;
+    let claimed = false;
     try {
       const to = await emailOf(s.consent_acknowledged_by);
       if (!to || !(await claim(s, 'lobbyEmailedAt'))) continue;
+      claimed = true;
       const mins = Math.round((now.getTime() - lobbyAt) / 60_000);
       const title = titleOf(s);
       const subject = `Your bot is waiting to be admitted to "${title}"`;
@@ -76,10 +96,11 @@ async function sendLobbyAlerts(now = new Date()) {
       const html = `<p><strong>${escapeHtml(BOT_NAME)}</strong> has been waiting in the lobby of <strong>${escapeHtml(title)}</strong> for ${mins} minutes.</p>`
         + `<p>Ask the host to click <strong>Admit</strong> for “${escapeHtml(BOT_NAME)}”. It waits up to 40 minutes in total.</p>`
         + `<p><a href="${appUrl()}/bot">Watch it in Entomate</a></p>`;
-      await require('./emailService').sendEmail({ to, subject, html, text });
+      await deliver({ to, subject, html, text });
       sent += 1;
     } catch (err) {
       log.warn('[BotAlerts] lobby email failed', { sessionId: s.id, error: err.message });
+      if (claimed) await release(s.id, 'lobbyEmailedAt');
     }
   }
   return { sent };
@@ -115,8 +136,34 @@ async function sendFailureAlert(sessionId) {
     + `<table style="border-collapse:collapse;font-size:14px">${rows}</table>`
     + `<p style="color:#666;font-size:12px">From ${escapeHtml(receipt.source)}. Session ${escapeHtml(s.id)}.</p>`
     + `<p><a href="${appUrl()}/bot">Open the receipt in Entomate</a> · <a href="${appUrl()}/meetings">Record from the browser</a></p>`;
-  await require('./emailService').sendEmail({ to, subject, html, text });
+  try {
+    await deliver({ to, subject, html, text });
+  } catch (err) {
+    await release(s.id, 'failEmailedAt', { failEmailRetry: true });
+    throw err;
+  }
   return true;
+}
+
+/** Failure emails that could not be sent the first time, for two hours after the run ended. */
+async function retryFailureAlerts(now = new Date()) {
+  if (!db()) return { sent: 0 };
+  const { data, error } = await db()
+    .from('bot_sessions')
+    .select('id, live_state')
+    .in('status', ['failed', 'timeout'])
+    .gte('ended_at', new Date(now.getTime() - FAILURE_RETRY_MS).toISOString());
+  if (error) throw error;
+  let sent = 0;
+  for (const s of data || []) {
+    if (s.live_state?.failEmailRetry !== true || s.live_state?.failEmailedAt) continue;
+    try {
+      if (await sendFailureAlert(s.id)) sent += 1;
+    } catch (err) {
+      log.warn('[BotAlerts] failure email retry failed', { sessionId: s.id, error: err.message });
+    }
+  }
+  return { sent };
 }
 
 /**
@@ -146,12 +193,13 @@ async function sendSilenceAlerts(now = new Date()) {
     if (ls.recording !== true || ls.captions !== true || ls.pausedByYou || ls.silenceEmailedAt) continue;
     const last = lastSignalAt(s);
     if (last == null || now.getTime() - last < SILENCE_ALERT_AFTER_MS) continue;
+    let claimed = false;
     try {
       const to = await emailOf(s.consent_acknowledged_by);
       if (!to || !(await claim(s, 'silenceEmailedAt'))) continue;
+      claimed = true;
       const mins = Math.round((now.getTime() - last) / 60_000);
       const heardAny = Boolean(ls.heard?.lastAt);
-      await require('./botOrchestrator').logBotEvent(s.id, { event: 'silence_alert', quietMinutes: mins });
       const title = titleOf(s);
       const subject = `Your bot hears nothing in "${title}"`;
       const what = heardAny
@@ -163,10 +211,13 @@ async function sendSilenceAlerts(now = new Date()) {
         + `<p>If people are talking, check that “${escapeHtml(nameOf(s))}” is still in <strong>${escapeHtml(title)}</strong>. `
         + 'Recall keeps recording either way, and the full transcript is made after the call.</p>'
         + `<p><a href="${appUrl()}/bot">Watch it in Entomate</a></p>`;
-      await require('./emailService').sendEmail({ to, subject, html, text });
+      await deliver({ to, subject, html, text });
       sent += 1;
+      claimed = false; // sent: a failure to log it below must not send it again
+      await require('./botOrchestrator').logBotEvent(s.id, { event: 'silence_alert', quietMinutes: mins });
     } catch (err) {
       log.warn('[BotAlerts] silence email failed', { sessionId: s.id, error: err.message });
+      if (claimed) await release(s.id, 'silenceEmailedAt');
     }
   }
   return { sent };
@@ -183,6 +234,7 @@ function initialize(intervalMs = 60 * 1000) {
     try {
       await sendLobbyAlerts();
       await sendSilenceAlerts();
+      await retryFailureAlerts();
     } catch (err) {
       log.warn('[BotAlerts] check failed', { error: err.message });
     } finally {
@@ -196,4 +248,4 @@ function stop() {
   timer = null;
 }
 
-module.exports = { sendLobbyAlerts, sendFailureAlert, sendSilenceAlerts, initialize, stop, LOBBY_ALERT_AFTER_MS, SILENCE_ALERT_AFTER_MS };
+module.exports = { sendLobbyAlerts, sendFailureAlert, sendSilenceAlerts, retryFailureAlerts, initialize, stop, LOBBY_ALERT_AFTER_MS, SILENCE_ALERT_AFTER_MS };

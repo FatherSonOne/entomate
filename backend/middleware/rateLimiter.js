@@ -16,7 +16,7 @@ const keyByUserOrIp = (req) =>
  * Rate Limiter Factory
  * @param {Object} options
  * @param {number} [options.windowMs=60000] - Time window in milliseconds
- * @param {number} [options.max=100] - Maximum requests per window
+ * @param {number|Function} [options.max=100] - Maximum requests per window
  * @param {string} [options.message] - Error message when rate limited
  * @param {Function} [options.keyGenerator] - Function to generate rate limit key
  */
@@ -57,8 +57,24 @@ const rateLimiter = (options = {}) => {
   };
 };
 
-// General API rate limit
-const apiLimiter = rateLimiter({ windowMs: 60000, max: 100, message: 'Too many API requests' });
+// Recall posts live captions and call updates here for every bot at once, from a few
+// addresses. They carry their own signature, so the per-address limits do not apply.
+const isMachinePost = (req) => req.method === 'POST' && /^\/api\/admin\/bots\/(realtime\/[^/]+|recall-webhook)\/?$/.test(req.originalUrl.split('?')[0]);
+const exceptMachinePosts = (limiter) => (req, res, next) => (isMachinePost(req) ? next() : limiter(req, res, next));
+
+// Before the token is checked: stops a flood from one address without punishing an office
+// where several people share it.
+const floodLimiter = exceptMachinePosts(rateLimiter({
+  windowMs: 60000, max: 1000, message: 'Too many API requests', keyGenerator: (req) => `ip:${req.ip}`,
+}));
+
+// General API rate limit, after the token is checked: 300 a minute per signed-in person,
+// 100 per address for everyone else.
+const apiLimiter = exceptMachinePosts(rateLimiter({
+  windowMs: 60000,
+  max: (req) => (req.user?.id && req.user.id !== 'anonymous' ? 300 : 100),
+  message: 'Too many API requests',
+}));
 
 // Stricter limit for authentication endpoints
 const authLimiter = rateLimiter({
@@ -76,6 +92,7 @@ const userLimiter = rateLimiter({ windowMs: 60000, max: 50 });
 
 module.exports = {
   rateLimiter,
+  floodLimiter,
   apiLimiter,
   authLimiter,
   aiLimiter,

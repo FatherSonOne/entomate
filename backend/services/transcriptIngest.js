@@ -23,6 +23,7 @@
 
 const { supabaseAdmin } = require('../config/supabase');
 const log = require('../utils/log');
+const { matchOptOuts } = require('./optOutMatch');
 
 const MAX_TRANSCRIPT_BYTES = 25 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 30 * 1000;
@@ -140,34 +141,34 @@ const REMOVED_TEXT = "[Removed at this participant's request]";
 /**
  * Opt-outs (bot_session_attendees.opted_out_at) are honoured BEFORE anything else reads
  * the transcript: an opted-out attendee's words never reach the AI, the saved text, the
- * search index or the attendee list. Matching is by email (then by that participant's
- * Recall id), which Recall supplies only when participant identification is on; when it
- * is off the transcript cannot be matched, and that is logged rather than guessed at by
- * display name.
+ * search index or the attendee list. Who they are in the call is decided by
+ * services/optOutMatch.js. Someone it cannot place is returned in `unmatched`, and the
+ * caller must not save the transcript until the organizer has said who they are.
  *
  * Each run of removed entries becomes one placeholder line, so the transcript stays
  * honest about a gap instead of silently closing it.
  *
- * @returns {{ entries: unknown[], removed: number, unmatched: boolean }}
+ * @param {unknown[]} raw
+ * @param {Set<string>} optedOutEmails
+ * @param {Record<string, string[]>} [choices]  the organizer's answers (live_state.optOutChoices)
+ * @returns {{ entries: unknown[], removed: number, unmatched: string[] }}
  */
-function redactOptedOut(raw, optedOutEmails) {
-  if (!Array.isArray(raw) || optedOutEmails.size === 0) return { entries: raw, removed: 0, unmatched: false };
-  const emailOf = (entry) =>
-    typeof entry?.participant?.email === 'string' ? entry.participant.email.trim().toLowerCase() : '';
-  // A participant identified once by email is removed everywhere, even on entries
-  // where Recall left the email off.
-  const optedOutIds = new Set();
+function redactOptedOut(raw, optedOutEmails, choices = {}) {
+  if (!Array.isArray(raw) || optedOutEmails.size === 0) return { entries: raw, removed: 0, unmatched: [] };
+  const people = new Map();
   for (const entry of raw) {
-    const id = entry?.participant?.id;
-    if (id !== undefined && id !== null && optedOutEmails.has(emailOf(entry))) optedOutIds.add(id);
+    const p = entry?.participant;
+    if (!p) continue;
+    const key = p.id ?? p.name;
+    const known = people.get(key);
+    people.set(key, { id: p.id, name: speakerFor(p), email: p.email || known?.email || null });
   }
+  const { isOptedOut, unmatched } = matchOptOuts(optedOutEmails, [...people.values()], choices);
   let removed = 0;
-  let sawEmail = false;
   const entries = [];
   for (const entry of raw) {
-    const email = emailOf(entry);
-    if (email) sawEmail = true;
-    if ((email && optedOutEmails.has(email)) || optedOutIds.has(entry?.participant?.id)) {
+    const p = entry?.participant;
+    if (p && isOptedOut({ id: p.id, name: speakerFor(p), email: p.email })) {
       removed += 1;
       const prev = entries[entries.length - 1];
       if (prev?.participant?.name === REMOVED_SPEAKER && prev.__removed) continue;
@@ -181,7 +182,7 @@ function redactOptedOut(raw, optedOutEmails) {
     }
     entries.push(entry);
   }
-  return { entries, removed, unmatched: !sawEmail };
+  return { entries, removed, unmatched };
 }
 
 async function optedOutEmailsFor(sessionId) {
@@ -233,7 +234,7 @@ async function downloadTranscript(url) {
  *
  * @param {string} sessionId  bot_sessions.id
  * @param {{ transcriptUrl: string }} opts  A fresh download URL from Recall.
- * @returns {Promise<{status: 'ingested'|'already_ingested'|'empty'|'not_found'|'conflict', meetingId?: string, segments?: number}>}
+ * @returns {Promise<{status: 'ingested'|'already_ingested'|'empty'|'needs_opt_out'|'not_found'|'conflict', meetingId?: string, segments?: number}>}
  */
 /**
  * When the call began. A bot booked ahead (Recall scheduled join) is created
@@ -286,18 +287,22 @@ async function ingestBotTranscript(sessionId, { transcriptUrl } = {}) {
 
   const downloaded = await downloadTranscript(transcriptUrl);
   const optedOut = await optedOutEmailsFor(sessionId);
-  const { entries: raw, removed, unmatched } = redactOptedOut(downloaded, optedOut);
-  if (optedOut.size > 0 && unmatched) {
-    log.warn('Transcript ingest: attendees opted out but Recall sent no participant emails; nothing could be removed', {
-      sessionId, optedOut: optedOut.size,
-    });
-  } else if (removed > 0) {
-    log.info('Transcript ingest: removed opted-out attendees', { sessionId, entries: removed });
-  }
+  const { entries: raw, removed, unmatched } = redactOptedOut(downloaded, optedOut, session.live_state?.optOutChoices);
+  if (removed > 0) log.info('Transcript ingest: removed opted-out attendees', { sessionId, entries: removed });
   const segments = parseRecallTranscript(raw);
   if (segments.length === 0) {
     log.info('Transcript ingest: no speech in transcript', { sessionId });
     return { status: 'empty', meetingId: session.meeting_id };
+  }
+  if (unmatched.length > 0) {
+    // Someone opted out and nobody in the call is clearly them. Nothing is saved or sent
+    // to the AI until the organizer says who they are (POST /admin/bots/:id/opt-outs).
+    log.warn('Transcript ingest: held, an opted-out attendee could not be placed', { sessionId, optedOut: unmatched.length });
+    return {
+      status: 'needs_opt_out',
+      meetingId: session.meeting_id,
+      optOut: { emails: unmatched, speakers: attendeesFromTranscript(raw).map((a) => a.name).slice(0, 50) },
+    };
   }
   const title = meetingTitle(session);
   const attendees = attendeesFromTranscript(raw);
@@ -470,6 +475,7 @@ async function purgeMeetingTranscript(orgId, meetingId) {
 }
 
 module.exports = {
+  isStale,
   purgeMeetingTranscript,
   ingestBotTranscript,
   purgeSessionTranscript,

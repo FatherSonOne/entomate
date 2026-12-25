@@ -34,7 +34,7 @@ function sessionPhase(session, meeting, now = Date.now()) {
   if (!meeting) {
     const minutes = minutesOf(session);
     if (minutes?.state === 'nothing_heard') return 'stopped';
-    if (minutes?.state === 'failed') return 'failed';
+    if (['failed', 'needs_opt_out'].includes(minutes?.state)) return 'failed';
     if (minutes?.state === 'retrying') return 'processing';
     // Ingest makes the meeting within a minute or two. A bot that never got into the
     // call has nothing to write up. One that recorded is "processing" until the
@@ -58,12 +58,14 @@ function wasInCall(session) {
 
 /**
  * What became of the minutes when there is no meeting: nothing_heard (the bot recorded
- * but nobody spoke), failed (they could not be written; Try again), retrying, or null.
+ * but nobody spoke), needs_opt_out (held until the organizer says who opted out),
+ * failed (they could not be written; Try again), retrying, or null.
  */
 function minutesOutcome(session, meeting, phase) {
   if (meeting) return null;
   const m = minutesOf(session);
   if (m?.state === 'nothing_heard') return 'nothing_heard';
+  if (m?.state === 'needs_opt_out') return 'needs_opt_out';
   if (m?.state === 'retrying') return 'retrying';
   if (phase === 'failed' && wasInCall(session) && !['failed', 'timeout'].includes(session?.status)) return 'failed';
   return null;
@@ -106,6 +108,7 @@ const STEP_WORDS = {
   minutes_nothing_heard: 'Nobody spoke',
   minutes_retry: 'Retrying the minutes',
   minutes_failed: 'Minutes failed',
+  minutes_needs_opt_out: 'Waiting for you: opt-out',
   stopped: 'Stopped'
 };
 function timeline(session) {
@@ -225,10 +228,14 @@ function buildBotView({ session, meeting = null, actionItems = [], attendees = [
     // Recall said the bot is in the meeting's lobby and nobody has admitted it yet.
     botName: session.live_state?.botName || 'Meet Mate',
     lobbySince: phase === 'joining' && session.live_state?.lobbyAt ? session.live_state.lobbyAt : null,
-    // Why there is no meeting after a recorded call: nothing_heard, failed (Try again), retrying.
+    // Why there is no meeting after a recorded call: nothing_heard, needs_opt_out, failed (Try again), retrying.
     minutesOutcome: outcome,
+    // { emails, speakers }: who opted out, and the names in the call to choose from.
+    optOutQuestion: outcome === 'needs_opt_out' ? minutesOf(session).optOut || null : null,
     failure: phase === 'failed'
-      ? (outcome === 'failed' ? 'The bot recorded the call, but Entomate could not write the minutes.' : friendlyFailure(session.failure_reason))
+      ? (outcome === 'failed' ? 'The bot recorded the call, but Entomate could not write the minutes.'
+        : outcome === 'needs_opt_out' ? 'Someone opted out. Say who they were, and the minutes are written without them.'
+          : friendlyFailure(session.failure_reason))
       : null,
     meetingReady: Boolean(meeting),
     marks: (Array.isArray(session.marks) ? session.marks : []).map((m) => ({
@@ -262,6 +269,7 @@ function friendlyFailure(reason) {
   if (r.includes('invalid') && r.includes('url')) return 'The meeting link did not work.';
   if (r.includes('meeting_not_found') || r.includes('not found') || r.includes('ended')) return 'The meeting had ended or the link expired.';
   if (r.includes('timeout')) return 'The bot waited too long to be let in.';
+  if (r.includes('launch_interrupted')) return 'The server restarted while sending the bot. Send it again.';
   if (r.includes('recall_launch_failed')) return 'The bot could not be started. Try again in a minute.';
   return 'The bot could not finish this meeting.';
 }

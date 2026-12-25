@@ -35,22 +35,33 @@ function isConfigured() {
 }
 
 /**
- * @param {{ to: string|string[], subject: string, html: string, text?: string, replyTo?: string|null }} msg
+ * @param {{ to: string|string[], subject: string, html: string, text?: string, replyTo?: string|null, idempotencyKey?: string|null }} msg
+ *   idempotencyKey: the same key within 24 hours never sends twice (Resend only)
  * @returns {Promise<{ id?: string, transport?: string, skipped?: boolean, reason?: string }>}
  */
-async function send({ to, subject, html, text, replyTo }) {
+async function send({ to, subject, html, text, replyTo, idempotencyKey }) {
   const apiKey = process.env.RESEND_API_KEY;
   if (apiKey) {
     const body = { from: process.env.RESEND_FROM || DEFAULT_FROM, to, subject, html, text };
     if (replyTo) body.reply_to = replyTo;
     const res = await fetch(RESEND_ENDPOINT, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
       body: JSON.stringify(body),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw new Error(`Resend ${res.status}: ${detail.slice(0, 300)}`);
+      // The key was used before with slightly different content: that email already went out.
+      if (idempotencyKey && res.status === 409 && detail.includes('invalid_idempotent_request')) {
+        return { transport: 'resend', alreadySent: true };
+      }
+      const err = new Error(`Resend ${res.status}: ${detail.slice(0, 300)}`);
+      err.status = res.status;
+      throw err;
     }
     const json = await res.json().catch(() => ({}));
     return { id: json.id, transport: 'resend' };

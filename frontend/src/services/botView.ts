@@ -58,7 +58,9 @@ export interface BotSessionView {
   botName?: string
   failure: string | null
   /** Why a recorded call has no meeting: nobody spoke, the minutes failed (Try again), or a retry is running. */
-  minutesOutcome?: 'nothing_heard' | 'failed' | 'retrying' | null
+  minutesOutcome?: 'nothing_heard' | 'needs_opt_out' | 'failed' | 'retrying' | null
+  /** Who opted out but could not be matched to a voice, and the names to choose from. */
+  optOutQuestion?: { emails: string[]; speakers: string[] } | null
   meetingReady: boolean
   marks: BotMark[]
   debrief: BotDebrief | null
@@ -116,6 +118,7 @@ export function phaseSignal(phase: BotPhase, inLobby = false): { tone: SignalTon
 /** LED tone + word for one run, saying why a recorded call has no minutes. */
 export function runSignal(view: Pick<BotSessionView, 'phase' | 'lobbySince' | 'minutesOutcome'>): { tone: SignalTone; word: string } {
   if (view.minutesOutcome === 'nothing_heard') return { tone: 'off', word: 'Nobody spoke' }
+  if (view.minutesOutcome === 'needs_opt_out') return { tone: 'brand', word: 'Needs you' }
   if (view.minutesOutcome === 'failed') return { tone: 'brand', word: 'Minutes failed' }
   if (view.minutesOutcome === 'retrying') return { tone: 'ai', word: 'Retrying minutes' }
   return phaseSignal(view.phase, Boolean(view.lobbySince))

@@ -1,9 +1,10 @@
 'use strict';
 
-const mockSend = jest.fn(() => Promise.resolve({ ok: true }));
-jest.mock('../services/emailService', () => ({ sendEmail: (...a) => mockSend(...a) }));
+const mockSend = jest.fn(() => Promise.resolve({ id: 'e1', transport: 'resend' }));
+jest.mock('../services/mailer', () => ({ ...jest.requireActual('../services/mailer'), send: (...a) => mockSend(...a) }));
 jest.mock('../utils/log', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
-jest.mock('../services/botOrchestrator', () => ({ getRecallBotState: jest.fn(() => Promise.reject(new Error('no key'))), logBotEvent: jest.fn(() => Promise.resolve()) }));
+jest.mock('../services/botOrchestrator', () => ({ getRecallBotState: jest.fn(() => Promise.reject(new Error('no key'))), logBotEvent: jest.fn(() => Promise.resolve()),
+  saveLiveState: jest.fn((id, patch) => { const r = mockRows.find((x) => x.id === id); r.live_state = { ...r.live_state, ...patch }; return Promise.resolve(); }) }));
 
 let mockRows = [];
 const mockUpdates = [];
@@ -63,6 +64,15 @@ test('a failed bot emails its receipt once', async () => {
   expect(mail.html).toMatch(/Why it left: Nobody admitted it from the lobby/);
   expect(await alerts.sendFailureAlert('s-1')).toBe(false);
   expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+test('an email that fails or is skipped is not marked sent, and goes out on the next check', async () => {
+  mockRows = [{ ...base, status: 'joining', live_state: { lobbyAt: '2026-11-30T14:03:00Z' } }];
+  mockSend.mockRejectedValueOnce(new Error('Resend 500'));
+  expect(await alerts.sendLobbyAlerts(NOW)).toEqual({ sent: 0 });
+  mockSend.mockResolvedValueOnce({ skipped: true });
+  expect(await alerts.sendLobbyAlerts(NOW)).toEqual({ sent: 0 });
+  expect(await alerts.sendLobbyAlerts(NOW)).toEqual({ sent: 1 });
 });
 
 describe('silence alerts', () => {

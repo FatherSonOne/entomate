@@ -191,6 +191,7 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
       <span className="bs-lbl">Meeting time</span>
     </div>
     {captions.missedLines && <p className="bs-bot-note">Some earlier captions are outside the live buffer or were missed during reconnection.</p>}
+    {captions.optOutsNotPlaced > 0 && <p className="bs-bot-note">{captions.optOutsNotPlaced === 1 ? 'One person' : `${captions.optOutsNotPlaced} people`} opted out and we haven’t recognised their voice yet, so their live captions may show. The saved transcript waits for your answer.</p>}
     {captions.optOutsHidden && <p className="bs-bot-note">Captions from opted-out participants are hidden.</p>}
     {!lines.length && <p className="bs-room-empty" role="status">{empty}</p>}
     <ol className="bs-room-caption-lines" ref={feed}>

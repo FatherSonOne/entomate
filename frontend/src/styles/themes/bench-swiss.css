@@ -1794,6 +1794,7 @@ html[data-motion="reduce"] :is(.bs-tabs [role="tab"]::after, .bs-tape-head) { tr
 .bs-today-disp-keys { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 18px; }
 
 /* Latest meeting, when nothing is live or next (plain type, no display) */
+.bs-today-stale { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0; font-size: 14px; color: var(--bs-ink2); }
 .bs-today-latest { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 18px; border-bottom: 1px solid var(--bs-rule); }
 .bs-today-latest-title { color: var(--bs-ink); text-decoration: none; overflow-wrap: anywhere; }
 .bs-today-latest-sum { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.6; color: var(--bs-ink2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -2750,6 +2751,8 @@ a.bs-proj-pt:focus-visible { outline: 2px solid var(--bs-brand); outline-offset:
 .bs-bot-days button[aria-pressed=true]:enabled { background: var(--bs-brand-edge); color: white; }
 .bs-bot-days button:focus-visible { outline: 2px solid var(--bs-brand); outline-offset: -2px; }
 .bs-bot-hint { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--bs-muted); max-width: 62ch; }
+.bs-optout-question { display: grid; justify-items: start; gap: 14px; max-width: 62ch; }
+.bs-optout-question p { margin: 0; }
 .bs-bot-note { margin: 10px 0 0; font-size: 13px; line-height: 1.55; color: var(--bs-ink2); max-width: 62ch; }
 .bs-bot-err { color: var(--bs-brand); }
 .bs-bot-more, .bs-bot-why { font-size: 13px; color: var(--bs-ink2); }

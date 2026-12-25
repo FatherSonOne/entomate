@@ -59,6 +59,9 @@ export default function Today() {
   const [agentPreferences, setAgentPreferences] = useState(null)
   const [loading, setLoading] = useState(true)
   const [hasLoaded, setHasLoaded] = useState(false)
+  // Regions whose last load failed. What was there before stays; a region never loaded shows dashes, not zeros.
+  const [stale, setStale] = useState(() => new Set())
+  const [everLoaded, setEverLoaded] = useState(() => new Set())
   const [completing, setCompleting] = useState(() => new Set())
   const [briefOpen, setBriefOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
@@ -67,29 +70,31 @@ export default function Today() {
     setLoading(true)
     // Each region degrades on its own; say which ones failed instead of showing empty data as real.
     const failed = []
-    const track = (label, fallback) => (err) => {
+    const track = (label) => (err) => {
       failed.push(label)
       console.warn(`Today: ${label} failed to load`, err)
-      return fallback
+      return null
     }
     const [mtgs, actions, tasks, status, next] = await Promise.all([
-      meetingsApi.list({ limit: 20 }).catch(track('meetings', { meetings: [], count: 0 })),
-      dashboardApi.getActionItems({ status: 'all', sort: 'due_date', limit: 100 }).catch(track('action items', { actionItems: [] })),
-      tasksApi.list({ limit: 1, status: 'open' }).catch(track('tasks', { count: 0 })),
+      meetingsApi.list({ limit: 20 }).catch(track('meetings')),
+      dashboardApi.getActionItems({ status: 'all', sort: 'due_date', limit: 100 }).catch(track('action items')),
+      tasksApi.list({ limit: 1, status: 'open' }).catch(track('tasks')),
       calendarApi.getStatus().catch(() => null),
-      calendarApi.getUpcoming(2).catch(() => ({ upcoming: [] })),
+      calendarApi.getUpcoming(2).catch(() => null),
     ])
-    if (failed.length) toast.info('Some regions are out of date', `Couldn't refresh: ${failed.join(', ')}.`)
-
-    setMeetings(mtgs.meetings || [])
-    setMeetingTotal(mtgs.count || (mtgs.meetings || []).length)
-    setItems(actions.actionItems || actions.data?.actionItems || [])
-    setTaskCount(tasks.count || 0)
-    setCalendarOn(status ? Boolean(status.connected) : null)
-    setUpcoming(next.upcoming || next.data?.upcoming || [])
+    if (mtgs) {
+      setMeetings(mtgs.meetings || [])
+      setMeetingTotal(mtgs.count || (mtgs.meetings || []).length)
+    }
+    if (actions) setItems(actions.actionItems || actions.data?.actionItems || [])
+    if (tasks) setTaskCount(tasks.count || 0)
+    if (status) setCalendarOn(Boolean(status.connected))
+    if (next) setUpcoming(next.upcoming || next.data?.upcoming || [])
+    setStale(new Set(failed))
+    setEverLoaded((seen) => new Set([...seen, ...['meetings', 'action items', 'tasks'].filter((label) => !failed.includes(label))]))
     setHasLoaded(true)
     setLoading(false)
-  }, [toast])
+  }, [])
 
   useEffect(() => { loadData() }, [loadData, outlet?.recordingVersion])
   useEffect(() => {
@@ -188,11 +193,14 @@ export default function Today() {
 
   if (!hasLoaded) return <PageSkeleton page="today" />
 
+  const noMeetings = !everLoaded.has('meetings')
+  const noItems = !everLoaded.has('action items')
+
   // ── Title rule ──────────────────────────────────────────────
   const dateWord = now.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })
   const meta = (
     <>
-      <b>{dateWord}</b> · {todayCount} {todayCount === 1 ? 'meeting' : 'meetings'} today · {due.open} open {due.open === 1 ? 'action' : 'actions'}
+      <b>{dateWord}</b> {!noMeetings && <> · {todayCount} {todayCount === 1 ? 'meeting' : 'meetings'} today</>}{!noItems && <> · {due.open} open {due.open === 1 ? 'action' : 'actions'}</>}
     </>
   )
   const actions = (
@@ -286,6 +294,17 @@ export default function Today() {
         </div>
       )
     }
+    if (noMeetings) {
+      return (
+        <div className="bs-today-latest">
+          <Signal tone="brand">Not loaded</Signal>
+          <p className="bs-h3">Your meetings could not be loaded. The server is not answering right now.</p>
+          <div className="bs-title-keys">
+            <Key onClick={loadData} disabled={loading}>{loading ? 'Trying…' : 'Try again'}</Key>
+          </div>
+        </div>
+      )
+    }
     return (
       <div className="bs-today-latest">
         <Signal tone="off">Nothing recorded yet</Signal>
@@ -302,20 +321,20 @@ export default function Today() {
   const readouts = [
     live && next
       ? <Readout key="next" label={`Next · ${clock(next.at)}`} value={hms(next.at.getTime() - now.getTime())} context={next.title} />
-      : <Readout key="week" label="Meetings this week" value={weekMeetings.length} context={`${decisions.length} ${decisions.length === 1 ? 'decision' : 'decisions'} · ${meetingTotal} in all`} />,
+      : <Readout key="week" label="Meetings this week" value={noMeetings ? '–' : weekMeetings.length} context={noMeetings ? 'Not loaded' : `${decisions.length} ${decisions.length === 1 ? 'decision' : 'decisions'} · ${meetingTotal} in all`} />,
     <Readout
       key="due"
       label="Due today"
-      value={due.dueToday}
-      context={due.overdue > 0 ? <Signal tone="brand">{due.overdue} overdue</Signal> : 'Nothing overdue'}
+      value={noItems ? '–' : due.dueToday}
+      context={noItems ? 'Not loaded' : due.overdue > 0 ? <Signal tone="brand">{due.overdue} overdue</Signal> : 'Nothing overdue'}
     />,
     <Readout
       key="calls"
       label="Agent calls today"
-      value={callsToday.today}
-      context={callsToday.suggested > 0
+      value={noItems ? '–' : callsToday.today}
+      context={noItems ? 'Not loaded' : callsToday.suggested > 0
         ? <Signal tone="ai">{callsToday.suggested} need your OK</Signal>
-        : <span>{taskCount} open {taskCount === 1 ? 'task' : 'tasks'} · <Link to="/tasks" className="bs-today-link">Tasks</Link></span>}
+        : <span>{everLoaded.has('tasks') && <>{taskCount} open {taskCount === 1 ? 'task' : 'tasks'} · </>}<Link to="/tasks" className="bs-today-link">Tasks</Link></span>}
     />,
   ]
 
@@ -404,6 +423,13 @@ export default function Today() {
   return (
     <div className="bs-today">
       <TitleRule title="Today" meta={meta} actions={actions} />
+      {stale.size > 0 && (
+        <p className="bs-today-stale" role="status">
+          <Signal tone="brand">Out of date</Signal>
+          <span>Couldn’t refresh {[...stale].join(', ')}.</span>
+          <Key size="sm" onClick={loadData} disabled={loading}>{loading ? 'Trying…' : 'Try again'}</Key>
+        </p>
+      )}
 
       <Grid>
         <Cell span={8}>{renderTop()}</Cell>
@@ -429,7 +455,7 @@ export default function Today() {
             groups={groups.map((g) => ({ key: g.key, label: g.label, count: g.total, rows: g.rows }))}
             rowKey={(item) => item.id}
             onRowClick={(item) => item.meeting_id && navigate(`/meetings/${item.meeting_id}`)}
-            empty="No open action items. New ones arrive after each meeting."
+            empty={noItems ? 'Your action items could not be loaded.' : 'No open action items. New ones arrive after each meeting.'}
           />
           <div className="bs-today-foot">
             <Key size="sm" onClick={() => navigate('/tasks')}>All work</Key>
@@ -439,7 +465,7 @@ export default function Today() {
         <Cell span={4} rule>
           <Section number="02" title="Agents" aside="Latest calls" />
           {calls.length === 0 && pendingPreferences === 0 ? (
-            <p className="bs-today-empty">No agent calls yet. After a meeting, agents set each item’s priority, due date and owner, and say why.</p>
+            <p className="bs-today-empty">{noItems ? 'Agent calls could not be loaded.' : 'No agent calls yet. After a meeting, agents set each item’s priority, due date and owner, and say why.'}</p>
           ) : (
             <ul className="bs-rows">
               {calls.slice(0, CALL_ROWS).map((c) => (
@@ -475,9 +501,9 @@ export default function Today() {
         </Cell>
 
         <Cell span={8}>
-          <Section number="03" title="Decided this week" aside={`${decisions.length} ${decisions.length === 1 ? 'decision' : 'decisions'}`} />
+          <Section number="03" title="Decided this week" aside={noMeetings ? 'Not loaded' : `${decisions.length} ${decisions.length === 1 ? 'decision' : 'decisions'}`} />
           {decisions.length === 0 ? (
-            <p className="bs-today-empty">No decisions recorded since Monday.</p>
+            <p className="bs-today-empty">{noMeetings ? 'Decisions could not be loaded.' : 'No decisions recorded since Monday.'}</p>
           ) : (
             <ul className="bs-rows">
               {decisions.slice(0, DECISION_ROWS).map((d) => (

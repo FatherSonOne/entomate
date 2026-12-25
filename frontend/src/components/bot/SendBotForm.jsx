@@ -195,7 +195,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
 
         <details className="bs-bot-more">
           <summary>Invitees (optional){invitees.length > 0 && ` · ${invitees.length}`}</summary>
-          <p className="bs-bot-hint">Each gets an email before the call with a link to opt out. People who opt out are left out of the captions and the transcript.</p>
+          <p className="bs-bot-hint">Each gets an email before the call with a link to opt out. People who opt out are left out of the captions and the transcript. If we can’t tell which voice is theirs, we ask you before anything is saved.</p>
           <TextArea
             rows={3}
             placeholder="dana@acme.com, sam@acme.com"

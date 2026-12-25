@@ -16,7 +16,7 @@ import type { AuthCtx, OrgCtx, OrgInvite, OrgMember, OrgRole } from './settingsT
 
 interface OrgService {
   getOrgInvites: (orgId: string) => Promise<OrgInvite[]>
-  inviteMember: (orgId: string, email: string, role: OrgRole, options?: { orgName?: string; inviterName?: string }) => Promise<OrgInvite>
+  inviteMember: (orgId: string, email: string, role: OrgRole) => Promise<OrgInvite & { emailed: boolean }>
   revokeInvite: (id: string) => Promise<void>
   updateMemberRole: (memberId: string, role: OrgRole) => Promise<OrgMember>
   removeMember: (memberId: string) => Promise<void>
@@ -42,6 +42,7 @@ export default function TeamSettings({ inviteOpen, onInviteOpen }: TeamSettingsP
   const admin = canAdmin(myRole)
   const [invites, setInvites] = useState<OrgInvite[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<'member' | 'admin'>('member')
@@ -71,6 +72,7 @@ export default function TeamSettings({ inviteOpen, onInviteOpen }: TeamSettingsP
   const run = async (key: string, fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(key)
     setError(null)
+    setNotice(null)
     try { await fn(); return true } catch (err) {
       setError(err instanceof Error ? err.message : 'That didn’t work. Try again.')
       return false
@@ -79,8 +81,13 @@ export default function TeamSettings({ inviteOpen, onInviteOpen }: TeamSettingsP
 
   const sendInvite = async (): Promise<void> => {
     if (!org?.id || !EMAIL_RE.test(email.trim())) { setError('Enter an email address.'); return }
-    const ok = await run('invite', () => svc.inviteMember(org.id, email, role, { orgName: org.name, inviterName: user?.name ?? undefined }))
-    if (ok) { setEmail(''); setRole('member'); onInviteOpen(false); await loadInvites() }
+    let emailed = false
+    const ok = await run('invite', async () => { emailed = (await svc.inviteMember(org.id, email, role)).emailed })
+    if (!ok) return
+    setNotice(emailed
+      ? `Invite sent to ${email.trim()}.`
+      : `${email.trim()} is invited, but the email could not be sent. Ask them to sign in to Entomate with that address: the invite is waiting there.`)
+    setEmail(''); setRole('member'); onInviteOpen(false); await loadInvites()
   }
 
   if (!org) return <p className="bs-set-note">Join or create a workspace to invite your team.</p>
@@ -142,6 +149,7 @@ export default function TeamSettings({ inviteOpen, onInviteOpen }: TeamSettingsP
           </li>
         ))}
       </ul>
+      {notice && !error && <p className="bs-set-note" role="status">{notice}</p>}
       {error && <p className="bs-set-note bs-set-err" role="alert">{error}</p>}
 
       <Drawer

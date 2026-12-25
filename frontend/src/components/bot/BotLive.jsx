@@ -18,7 +18,7 @@ const POLL_MS = 2000
 
 const EMPTY_CAPTIONS = {
   lines: [], seq: 0, paused: false, pausedByYou: false, lastLineAt: null, watchingSince: null,
-  captionsOn: null, heard: null, rejectedAt: null, optOutsHidden: false, available: false, interrupted: false, missedLines: false,
+  captionsOn: null, heard: null, rejectedAt: null, optOutsHidden: false, optOutsNotPlaced: 0, available: false, interrupted: false, missedLines: false,
 }
 
 /** Poll serially. Full-page rooms retain all captions received while open. */
@@ -62,6 +62,7 @@ export function useBotCaptions(sessionId, active, history = false) {
             heard: res?.heard && typeof res.heard === 'object' ? res.heard : null,
         rejectedAt: typeof res?.rejectedAt === 'string' ? res.rejectedAt : null,
             optOutsHidden: Boolean(res?.optOutsHidden),
+            optOutsNotPlaced: Number(res?.optOutsNotPlaced) || 0,
             available: current.available || seq > 0,
             interrupted: false,
             missedLines: current.missedLines || Boolean(restarted && previous.seq) ||

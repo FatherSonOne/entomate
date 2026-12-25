@@ -13,6 +13,7 @@
  */
 
 const express = require('express');
+const { z } = require('zod');
 const { authenticate, authorizeOrgRole } = require('../middleware/auth');
 const { supabaseAdmin } = require('../config/supabase');
 const orchestrator = require('../services/botOrchestrator');
@@ -24,6 +25,13 @@ const { calendarEventId, getCalendarProfile, validateProfileChoice } = require('
 const log = require('../utils/log');
 
 const router = express.Router();
+
+const optOutChoicesSchema = z.object({
+  choices: z.array(z.object({
+    email: z.string().trim().email().max(320),
+    speakers: z.array(z.string().trim().min(1).max(160)).max(20),
+  })).min(1).max(50),
+});
 
 const ADMIN_ROLES = ['owner', 'admin'];
 // Anyone in the workspace may read how a bot meeting went; only owners and admins send or stop bots.
@@ -403,8 +411,10 @@ router.get('/:sessionId/captions', authenticate, authorizeOrgRole(MEMBER_ROLES, 
     const after = Math.max(0, Number(req.query.after) || 0);
     const optedOut = await optedOutFor(req.params.sessionId);
     const out = captions.linesAfter(req.params.sessionId, after, {
-      optOutsHidden: optedOut.size > 0, history: req.query.history === 'true',
+      optOutsHidden: optedOut.size > 0 && captions.optOutsNotPlaced(req.params.sessionId, optedOut) === 0,
+      history: req.query.history === 'true',
     });
+    out.optOutsNotPlaced = captions.optOutsNotPlaced(req.params.sessionId, optedOut);
     // Recording state survives a restart on the session row (bots.live_state); captions do not.
     const { data: session } = supabaseAdmin
       ? await supabaseAdmin.from('bot_sessions').select('live_state').eq('id', req.params.sessionId).maybeSingle()
@@ -644,6 +654,23 @@ router.post('/:sessionId/ingest', authenticate, authorizeOrgRole(ADMIN_ROLES, or
   } catch (err) {
     log.error('Bot transcript ingest failed', { sessionId: req.params.sessionId, error: err.message });
     res.status(502).json({ error: 'Transcript ingest failed', message: err.message });
+  }
+});
+
+/**
+ * POST /api/admin/bots/:sessionId/opt-outs  { choices: [{ email, speakers: string[] }] }
+ * The organizer says who an opted-out invitee was in the call (speakers: [] = they were
+ * not there). Those words are removed, then the minutes are written.
+ */
+router.post('/:sessionId/opt-outs', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromSession), async (req, res) => {
+  const parsed = optOutChoicesSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Choose who opted out.' });
+  try {
+    const choices = Object.fromEntries(parsed.data.choices.map((c) => [c.email.trim().toLowerCase(), c.speakers]));
+    res.json(await orchestrator.answerOptOuts(req.params.sessionId, choices));
+  } catch (err) {
+    log.error('Opt-out answer failed', { sessionId: req.params.sessionId, error: err.message });
+    res.status(502).json({ error: 'The minutes could not be written. Try again in a few minutes.' });
   }
 });
 

@@ -52,9 +52,14 @@ function isTemporaryRecallError(err) {
   return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(code) || /ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(m);
 }
 
-/** Same meeting link, ignoring case, query string and trailing slash. */
+/** Same meeting link, ignoring case, query string, trailing slash and Zoom's regional host (us02web.). */
+function meetingUrlKey(u) {
+  const url = String(u || '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const zoom = url.match(/^https?:\/\/(?:[a-z0-9-]+\.)*zoom\.us\/(?:j|w|wc\/join|wc)\/(\d+)/);
+  return zoom ? `zoom:${zoom[1]}` : url;
+}
 function sameMeetingUrl(a, b) {
-  const norm = (u) => String(u || '').trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const norm = meetingUrlKey;
   return Boolean(norm(a)) && norm(a) === norm(b);
 }
 
@@ -75,6 +80,24 @@ async function findActiveBotForUrl(workspaceId, meetingUrl, now = Date.now()) {
     return at <= now + 15 * 60_000 && at >= now - 3 * 60 * 60_000;
   }) || null;
 }
+
+/**
+ * Runs `fn` alone for one workspace + meeting link, so two sends at the same moment
+ * cannot both find "no bot yet". In-process: the backend is a single instance.
+ */
+const launchLocks = new Map();
+async function withLaunchLock(workspaceId, meetingUrl, fn) {
+  const key = `${workspaceId}|${meetingUrlKey(meetingUrl)}`;
+  const before = launchLocks.get(key) || Promise.resolve();
+  const run = before.catch(() => {}).then(fn);
+  launchLocks.set(key, run);
+  try {
+    return await run;
+  } finally {
+    if (launchLocks.get(key) === run) launchLocks.delete(key);
+  }
+}
+
 // Deepgram Nova-3 language for bot transcripts. 'multi' follows the speakers
 // across English, Spanish, French, German, Hindi, Russian, Portuguese, Japanese,
 // Italian and Dutch, including switches mid-call (surface audit 2026-11-22, gap 2).
@@ -327,53 +350,57 @@ async function launchBotSession(p) {
 
   await assertBotHoursLeft(workspaceId);
 
+  const sessionId = crypto.randomUUID();
+  let announcementMessage;
+
   // One bot per meeting: a resend while the first one waits in the lobby only
   // adds a second knock the host has to deal with.
-  if (!requireScheduled && !(joinAt && Date.parse(joinAt) > Date.now() + 15 * 60_000)) {
-    const existing = await findActiveBotForUrl(workspaceId, meetingUrl);
-    if (existing) {
-      const err = new Error(existing.status === 'in_call'
-        ? 'A bot is already in this meeting.'
-        : 'A bot is already on its way to this meeting. If it is waiting in the lobby, ask the host to admit it, or stop it before sending another.');
-      err.code = 'bot_already_sent';
-      err.sessionId = existing.id;
-      throw err;
+  await withLaunchLock(workspaceId, meetingUrl, async () => {
+    if (!requireScheduled && !(joinAt && Date.parse(joinAt) > Date.now() + 15 * 60_000)) {
+      const existing = await findActiveBotForUrl(workspaceId, meetingUrl);
+      if (existing) {
+        const err = new Error(existing.status === 'in_call'
+          ? 'A bot is already in this meeting.'
+          : 'A bot is already on its way to this meeting. If it is waiting in the lobby, ask the host to admit it, or stop it before sending another.');
+        err.code = 'bot_already_sent';
+        err.sessionId = existing.id;
+        throw err;
+      }
     }
-  }
 
-  const sessionId = crypto.randomUUID();
-  const announcementMessage = await resolveAnnouncementMessage(
-    workspaceId, consentAcknowledgedByName || null
-  );
+    announcementMessage = await resolveAnnouncementMessage(
+      workspaceId, consentAcknowledgedByName || null
+    );
 
-  const insertRow = {
-    id: sessionId,
-    org_id: workspaceId,
-    meeting_id: meetingId,
-    platform,
-    status: 'pending',
-    meeting_url: meetingUrl,
-    callback_token_hash: 'recall' // legacy column; not used in Recall path
-  };
-  if (consentAcknowledgedBy) {
-    insertRow.consent_acknowledged_at = new Date().toISOString();
-    insertRow.consent_acknowledged_by = consentAcknowledgedBy;
-  }
-  if (calendarEventKey) insertRow.calendar_event_key = calendarEventKey;
-  if (intelligenceProfileId) insertRow.intelligence_profile_id = intelligenceProfileId;
-  if (title) insertRow.title = String(title).slice(0, 200);
-  if (joinAt) insertRow.join_at = joinAt;
-  insertRow.events = [{
-    event: 'sent',
-    receivedAt: new Date().toISOString(),
-    by: calendarEventKey ? 'calendar' : 'manual',
-    ...(joinAt ? { joinAt } : {})
-  }];
+    const insertRow = {
+      id: sessionId,
+      org_id: workspaceId,
+      meeting_id: meetingId,
+      platform,
+      status: 'pending',
+      meeting_url: meetingUrl,
+      callback_token_hash: 'recall' // legacy column; not used in Recall path
+    };
+    if (consentAcknowledgedBy) {
+      insertRow.consent_acknowledged_at = new Date().toISOString();
+      insertRow.consent_acknowledged_by = consentAcknowledgedBy;
+    }
+    if (calendarEventKey) insertRow.calendar_event_key = calendarEventKey;
+    if (intelligenceProfileId) insertRow.intelligence_profile_id = intelligenceProfileId;
+    if (title) insertRow.title = String(title).slice(0, 200);
+    if (joinAt) insertRow.join_at = joinAt;
+    insertRow.events = [{
+      event: 'sent',
+      receivedAt: new Date().toISOString(),
+      by: calendarEventKey ? 'calendar' : 'manual',
+      ...(joinAt ? { joinAt } : {})
+    }];
 
-  const { error: insertErr } = await db()
-    .from('bot_sessions')
-    .insert(insertRow);
-  if (insertErr) throw new Error(`bot_sessions insert failed: ${insertErr.message}`);
+    const { error: insertErr } = await db()
+      .from('bot_sessions')
+      .insert(insertRow);
+    if (insertErr) throw new Error(`bot_sessions insert failed: ${insertErr.message}`);
+  });
 
   const nameInMeeting = sanitizeBotName(botName) || await resolveBotName(workspaceId);
   const recallPayload = {
@@ -791,11 +818,18 @@ async function rescheduleBotSession(session, joinAt, change) {
 async function stopBotSession(sessionId, reason = 'manual_stop') {
   const { data: session, error } = await db()
     .from('bot_sessions')
-    .select('recall_bot_id, status, join_at')
+    .select('recall_bot_id, status, join_at, created_at')
     .eq('id', sessionId)
     .single();
   if (error || !session) throw new Error(`Session not found: ${sessionId}`);
-  if (!session.recall_bot_id) throw new Error(`Session ${sessionId} has no recall_bot_id`);
+  if (!session.recall_bot_id) {
+    // The server stopped partway through sending it: there is no bot to call back.
+    if (Date.now() - Date.parse(session.created_at) < LAUNCH_INTERRUPTED_MS) {
+      throw new Error('This bot is still being sent. Try again in a few minutes.');
+    }
+    await closeInterruptedLaunch(sessionId, reason);
+    return { ok: true };
+  }
 
   let recallStatus = null;
   let undispatched = false;
@@ -1195,7 +1229,8 @@ async function handleRecallWebhook(payload) {
       .then((r) => afterIngest(sessionId, r))
       .catch((err) => {
         log.error('Transcript ingest failed', { sessionId, error: err.message });
-        recordMinutesOutcome(sessionId, 'failed', { error: err.message });
+        // 'retrying': the watchdog (rescueStuckMinutes) asks Recall again, up to 3 times.
+        recordMinutesOutcome(sessionId, 'retrying', { error: err.message });
         backupTakesOver(sessionId);
       });
   } else if ((event === 'bot.done' && !update.transcript_url) || ['failed', 'timeout'].includes(statusUpdate.status)) {
@@ -1215,6 +1250,17 @@ async function handleRecallWebhook(payload) {
 const FORGOTTEN_IN_CALL_MS = 4 * 60 * 60 * 1000; // no word from Recall for 4 h while "in call"
 const FORGOTTEN_JOINING_MS = 2 * 60 * 60 * 1000; // still "joining" 2 h after it should have arrived
 const GIVE_UP_MS = 12 * 60 * 60 * 1000; // Recall unreachable: close it after 12 h
+
+const LAUNCH_INTERRUPTED_MS = 5 * 60 * 1000; // a launch takes seconds; older with no Recall bot = the server stopped midway
+
+/** Close a run that was saved but never reached Recall. */
+async function closeInterruptedLaunch(sessionId, reason) {
+  const { error } = await db().from('bot_sessions')
+    .update({ status: 'failed', ended_at: new Date().toISOString(), failure_reason: 'launch_interrupted' })
+    .eq('id', sessionId).is('recall_bot_id', null);
+  if (error) throw error;
+  await logBotEvent(sessionId, { event: 'launch_failed', message: 'The server restarted while sending the bot.', reason });
+}
 
 /** The newest time we heard anything about a session (events, captions, launch). */
 function lastWordAt(session) {
@@ -1243,6 +1289,16 @@ async function closeForgottenRuns(now = new Date()) {
     .in('status', ['in_call', 'joining', 'launching']);
   if (error) throw error;
   const out = { checked: 0, replayed: 0, closed: 0 };
+  const { data: unsent, error: unsentErr } = await db()
+    .from('bot_sessions')
+    .select('id, recall_bot_id')
+    .eq('status', 'pending')
+    .lte('created_at', new Date(nowMs - LAUNCH_INTERRUPTED_MS).toISOString());
+  if (unsentErr) throw unsentErr;
+  for (const s of (unsent || []).filter((row) => !row.recall_bot_id)) {
+    await closeInterruptedLaunch(s.id, 'launch_interrupted');
+    out.closed += 1;
+  }
   for (const s of data || []) {
     const quiet = nowMs - lastWordAt(s);
     const limit = s.status === 'in_call' ? FORGOTTEN_IN_CALL_MS : FORGOTTEN_JOINING_MS;
@@ -1280,6 +1336,7 @@ function afterIngest(sessionId, result) {
   }
   if (result?.status === 'empty') recordMinutesOutcome(sessionId, 'nothing_heard');
   if (result?.status === 'no_transcript') recordMinutesOutcome(sessionId, 'failed', { error: 'no_transcript' });
+  if (result?.status === 'needs_opt_out') recordMinutesOutcome(sessionId, 'needs_opt_out', { optOut: result.optOut });
   if (['empty', 'no_transcript'].includes(result?.status)) backupTakesOver(sessionId);
   return result;
 }
@@ -1287,7 +1344,8 @@ function afterIngest(sessionId, result) {
 /**
  * Why a finished bot run has no meeting, saved on the session so the app can say so
  * instead of waiting: nothing_heard (nobody spoke), failed (the minutes could not be
- * written), or retrying (the watchdog is trying again). Fire-and-forget safe.
+ * written), retrying (the watchdog is trying again), or needs_opt_out (held until the
+ * organizer says who an opted-out invitee was). Fire-and-forget safe.
  */
 async function recordMinutesOutcome(sessionId, state, extra = {}) {
   try {
@@ -1299,6 +1357,7 @@ async function recordMinutesOutcome(sessionId, state, extra = {}) {
     await logBotEvent(sessionId, { event: `minutes_${state}`, ...(extra.error ? { error: String(extra.error).slice(0, 300) } : {}) });
     if (state === 'nothing_heard') void require('./botPush').notifyBot(sessionId, 'nothing_heard');
     if (state === 'failed') void require('./botPush').notifyBot(sessionId, 'minutes_failed');
+    if (state === 'needs_opt_out') void require('./botPush').notifyBot(sessionId, 'needs_opt_out');
   } catch (err) {
     log.warn('Could not save the minutes outcome', { sessionId, state, error: err.message });
   }
@@ -1309,9 +1368,26 @@ const STUCK_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const MAX_MINUTES_ATTEMPTS = 3;
 const IN_CALL_EVENT_NAMES = ['in_call_not_recording', 'in_call_recording'];
 
+/** The watchdog's last word: saved as failed, and a meeting still "writing" says so too (its page then offers Try again). */
+async function giveUpOnMinutes(session, reason) {
+  await recordMinutesOutcome(session.id, 'failed', { error: reason });
+  const { data: meeting } = await db().from('meetings').select('id, recording_job').eq('id', session.meeting_id).maybeSingle();
+  if (meeting?.recording_job?.status !== 'transcribing') return;
+  await db().from('meetings').update({
+    recording_job: { ...meeting.recording_job, status: 'failed', stage: null, stageAt: null, error: 'The minutes could not be written.', updatedAt: new Date().toISOString() }
+  }).eq('id', meeting.id);
+}
+
+/** A bot's minutes job that failed, or that nothing has touched for 20+ minutes. */
+function minutesStopped(job, sessionId, nowMs) {
+  if (job?.source !== 'bot' || job.botSessionId !== sessionId) return false;
+  return job.status === 'failed' || (job.status === 'transcribing' && transcriptIngest().isStale(job, nowMs));
+}
+
 /**
  * Watchdog for minutes that never arrived: a bot that was in the call, ended 10+ min
- * ago, has no meeting and no saved outcome. Ask Recall for the transcript again (up to
+ * ago, and has no saved outcome, with either no meeting, or a meeting whose minutes
+ * failed or stopped partway (the server restarted while writing them). Ask Recall for the transcript again (up to
  * 3 tries, one per cron run); after that, or without a Recall key, mark it failed so
  * the app shows "Try again" instead of "taking longer than expected" forever.
  */
@@ -1328,16 +1404,16 @@ async function rescueStuckMinutes(now = new Date()) {
   const out = { checked: 0, retried: 0, failed: 0 };
   for (const s of data || []) {
     const minutes = s.live_state?.minutes || {};
-    if (['nothing_heard', 'failed'].includes(minutes.state)) continue;
+    if (['nothing_heard', 'failed', 'needs_opt_out'].includes(minutes.state)) continue;
     const events = Array.isArray(s.events) ? s.events : [];
     const wasInCall = events.some((e) => IN_CALL_EVENT_NAMES.includes(e?.event)) || Boolean(s.live_state?.recordingAt);
     if (!wasInCall || !s.meeting_id) continue;
-    const { data: meeting } = await db().from('meetings').select('id').eq('id', s.meeting_id).maybeSingle();
-    if (meeting) continue;
+    const { data: meeting } = await db().from('meetings').select('id, recording_job').eq('id', s.meeting_id).maybeSingle();
+    if (meeting && !minutesStopped(meeting.recording_job, s.id, nowMs)) continue;
     out.checked += 1;
     const attempts = Number(minutes.attempts) || 0;
     if (attempts >= MAX_MINUTES_ATTEMPTS || !process.env.RECALL_API_KEY || !s.recall_bot_id) {
-      await recordMinutesOutcome(s.id, 'failed', { error: minutes.error || (process.env.RECALL_API_KEY ? 'gave_up' : 'no_recall_key') });
+      await giveUpOnMinutes(s, minutes.error || (process.env.RECALL_API_KEY ? 'gave_up' : 'no_recall_key'));
       out.failed += 1;
       continue;
     }
@@ -1345,11 +1421,11 @@ async function rescueStuckMinutes(now = new Date()) {
     await logBotEvent(s.id, { event: 'minutes_retry', attempt: attempts + 1 });
     out.retried += 1;
     try {
-      await ingestSessionTranscript(s.id);
+      await ingestSessionTranscript(s.id, { saveOutcome: false });
     } catch (err) {
       log.warn('Stuck minutes: retry failed', { sessionId: s.id, attempt: attempts + 1, error: err.message });
       if (attempts + 1 >= MAX_MINUTES_ATTEMPTS) {
-        await recordMinutesOutcome(s.id, 'failed', { error: err.message });
+        await giveUpOnMinutes(s, err.message);
         out.failed += 1;
       } else {
         await saveLiveState(s.id, { minutes: { ...minutes, state: 'retrying', attempts: attempts + 1, error: String(err.message).slice(0, 300), at: now.toISOString() } })
@@ -1381,8 +1457,9 @@ function transcriptIngest() {
  * bot again, because the stored transcript_url is pre-signed and may have expired.
  *
  * @param {string} sessionId
+ * @param {{ saveOutcome?: boolean }} [opts]  false when the caller records the failure itself
  */
-async function ingestSessionTranscript(sessionId) {
+async function ingestSessionTranscript(sessionId, { saveOutcome = true } = {}) {
   const { data: session, error } = await db()
     .from('bot_sessions')
     .select('id, recall_bot_id, retention_deleted_at')
@@ -1400,9 +1477,27 @@ async function ingestSessionTranscript(sessionId) {
     if (!transcriptUrl) return afterIngest(sessionId, { status: 'no_transcript' });
     return afterIngest(sessionId, await transcriptIngest().ingestBotTranscript(sessionId, { transcriptUrl }));
   } catch (err) {
-    await recordMinutesOutcome(sessionId, 'failed', { error: err.message });
+    if (saveOutcome) await recordMinutesOutcome(sessionId, 'failed', { error: err.message });
     throw err;
   }
+}
+
+/**
+ * The organizer's answer to "who was this opted-out person in the call?". Saved, then
+ * the held minutes are written without those people's words.
+ *
+ * @param {string} sessionId
+ * @param {Record<string, string[]>} choices  email -> names in the call ([] = not there)
+ */
+async function answerOptOuts(sessionId, choices) {
+  const { data, error } = await db().from('bot_sessions').select('live_state').eq('id', sessionId).maybeSingle();
+  if (error) throw error;
+  if (!data) return { status: 'not_found' };
+  await saveLiveState(sessionId, {
+    optOutChoices: { ...(data.live_state?.optOutChoices || {}), ...choices },
+    minutes: { attempts: 0, state: 'retrying', at: new Date().toISOString() }
+  });
+  return ingestSessionTranscript(sessionId);
 }
 
 module.exports = {
@@ -1418,6 +1513,7 @@ module.exports = {
   getRecallBotState,
   handleRecallWebhook,
   ingestSessionTranscript,
+  answerOptOuts,
   resolveAttendeeFromToken,
   recordAttendeeOptOut,
   logBotEvent,

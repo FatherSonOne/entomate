@@ -27,6 +27,7 @@
 
 'use strict';
 
+const { randomUUID } = require('crypto');
 const mailer = require('./mailer');
 const prefs = require('./followUpPrefs');
 const { splitByAttendance } = require('./followUpAttendance');
@@ -37,6 +38,11 @@ const HOLD_MS = 2 * 60 * 60 * 1000; // after the meeting ends
 const MIN_REVIEW_MS = 15 * 60 * 1000; // always at least this long to stop it
 const FRESH_MS = 6 * 60 * 60 * 1000; // only meetings this recent are drafted by the job
 const MAX_RECIPIENTS = 20;
+const MAX_SEND_ATTEMPTS = 3; // the job's tries before it gives up and tells the owner
+const RETRY_MS = 10 * 60 * 1000;
+const STUCK_SENDING_MS = 10 * 60 * 1000; // a send takes seconds; longer means the server stopped midway
+const EARLY_START_MS = 10 * 60 * 1000; // recordings may begin this long before the event
+const NO_END_MS = 45 * 60 * 1000;
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const DONE = new Set(['done', 'completed', 'complete', 'cancelled', 'canceled']);
 const DEFAULT_INCLUDE = Object.freeze({ decisions: true, items: true, next: true, summary: false, copy: true });
@@ -101,8 +107,17 @@ function whenLabel(iso) {
   return m[4] ? `${day}, ${m[4]}:${m[5]}` : day;
 }
 
+/** A stored UTC time as the organizer's calendar day: an evening call is not tomorrow's. */
+function localDay(iso) {
+  const at = new Date(iso || NaN);
+  if (Number.isNaN(at.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: process.env.TIMEZONE || 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(at);
+}
+
 function defaultSubject(meeting, startIso) {
-  const date = whenLabel(startIso || meeting?.start_time || meeting?.created_at).replace(/^\w+ /, '').replace(/,.*$/, '');
+  const date = whenLabel(startIso || localDay(meeting?.start_time || meeting?.created_at)).replace(/^\w+ /, '').replace(/,.*$/, '');
   const title = String(meeting?.title || 'our meeting').trim();
   return `Follow-up: ${title}${date ? ` (${date})` : ''}`;
 }
@@ -226,7 +241,11 @@ function render(row, minutes, ownerName) {
   return { subject: String(row.subject || '').trim() || 'Follow-up', html: html.join(''), text: text.join('\n') };
 }
 
-/** The calendar event behind a meeting: the event id in `key`, else the closest start within 45 minutes. */
+/**
+ * The calendar event behind a meeting: the event id in `key`, else the one the
+ * recording began during (from 10 minutes early to its end), closest start
+ * first. Never a merely nearby event: its guests would get someone else's minutes.
+ */
 function pickEvent(events, meeting, key) {
   const list = asList(events).filter((ev) => ev?.start?.dateTime && ev.status !== 'cancelled');
   const id = key ? String(key).split('@')[0] : null;
@@ -236,10 +255,13 @@ function pickEvent(events, meeting, key) {
   }
   const at = new Date(meeting?.start_time || meeting?.created_at || 0).getTime();
   let best = null;
-  let bestGap = 45 * 60 * 1000;
+  let bestGap = Infinity;
   for (const ev of list) {
-    const gap = Math.abs(new Date(ev.start.dateTime).getTime() - at);
-    if (gap <= bestGap) { best = ev; bestGap = gap; }
+    const start = new Date(ev.start.dateTime).getTime();
+    const end = ev.end?.dateTime ? new Date(ev.end.dateTime).getTime() : start + NO_END_MS;
+    if (at < start - EARLY_START_MS || at >= end) continue;
+    const gap = Math.abs(start - at);
+    if (gap < bestGap) { best = ev; bestGap = gap; }
   }
   return best;
 }
@@ -389,6 +411,20 @@ async function fromBot(meetingId) {
 }
 
 /**
+ * Is anyone on the list there only because a task was assigned to their email?
+ * The AI can mishear or guess that address, so unless it belongs to the
+ * workspace a person must read the draft before it goes out.
+ */
+async function hasUnconfirmedAddress(orgId, recipients) {
+  const guessed = recipients.filter((r) => r.source === 'owner').map((r) => r.email.toLowerCase());
+  if (!guessed.length) return false;
+  const { data, error } = await db().from('org_members').select('user_email').eq('org_id', orgId);
+  if (error) return true;
+  const members = new Set(asList(data).map((m) => String(m.user_email || '').toLowerCase()).filter(Boolean));
+  return guessed.some((e) => !members.has(e));
+}
+
+/**
  * The follow-up for a meeting, drafted on first ask.
  * @param {string} meetingId
  * @param {{ userId?: string|null, now?: Date }} [opts] userId: the person asking (owner when the meeting has none)
@@ -418,7 +454,8 @@ async function getOrCreate(meetingId, { userId = null, now = new Date() } = {}) 
   // Invitees we can recognise who never joined the call are left out (shown so they can be added back).
   const { keep, leftOut } = splitByAttendance(cleanRecipients(pool, [me.email, ...bot.optedOut]), bot.participants);
   const recipients = keep;
-  const autoSendOk = shouldAutoSend({ autoSend: pref ? pref.mode === 'auto' : settings.autoSend, recipients, p, meeting, now });
+  const autoSendOk = shouldAutoSend({ autoSend: pref ? pref.mode === 'auto' : settings.autoSend, recipients, p, meeting, now })
+    && !(await hasUnconfirmedAddress(meeting.org_id, recipients));
   const status = prefs.startStatus({ pref, fromCalendar: Boolean(bot.key || cal.eventKey), autoSendOk });
   const row = {
     org_id: meeting.org_id,
@@ -459,7 +496,8 @@ async function update(meetingId, patch, { now = new Date(), minutes = null } = {
   const { data: row } = await db().from('follow_ups').select('*').eq('meeting_id', meetingId).maybeSingle();
   if (!row) return { error: 'not_found' };
   if (!EDITABLE.has(row.status)) return { error: 'locked', status: row.status };
-  const next = { edited_at: now.toISOString() };
+  // A changed letter is a new email: it must not reuse the last send's key.
+  const next = { edited_at: now.toISOString(), send_key: null, send_attempts: 0 };
   if (patch.recipients !== undefined) {
     next.recipients = cleanRecipients(patch.recipients.map((r) => ({ ...r, source: r.source || 'added' })));
     // Someone added back is no longer "left out".
@@ -543,7 +581,7 @@ async function send(meetingId, { now = new Date(), dueOnly = false } = {}) {
   // after the job read the queue holds it (status -> draft) and wins.
   let claim = db()
     .from('follow_ups')
-    .update({ status: 'sending', error: null })
+    .update({ status: 'sending', error: null, sending_at: now.toISOString() })
     .eq('meeting_id', meetingId);
   claim = dueOnly
     ? claim.eq('status', 'scheduled').lte('send_at', now.toISOString())
@@ -552,12 +590,29 @@ async function send(meetingId, { now = new Date(), dueOnly = false } = {}) {
   if (claimError) throw claimError;
   if (!claimed) return { error: dueOnly ? 'Held or already sent.' : 'Already sent or being sent.', status: 409 };
 
+  // One key per letter, reused by every retry, so a try that did go out is never sent twice.
+  const sendKey = claimed.send_key || randomUUID();
+  const attempts = (Number(claimed.send_attempts) || 0) + 1;
+  const { error: keyError } = await db().from('follow_ups').update({ send_key: sendKey, send_attempts: attempts }).eq('id', claimed.id);
+
   const fail = async (message, status = 502) => {
-    await db().from('follow_ups').update({ status: 'failed', error: message.slice(0, 500) }).eq('id', claimed.id);
+    // The job tries a temporary failure again; a person pressing Send sees it at once.
+    if (dueOnly && status >= 500 && attempts < MAX_SEND_ATTEMPTS) {
+      await db().from('follow_ups')
+        .update({ status: 'scheduled', send_at: new Date(now.getTime() + RETRY_MS).toISOString(), error: null })
+        .eq('id', claimed.id);
+      return { error: message, status, retrying: true };
+    }
+    await db().from('follow_ups').update({ status: 'failed', error: message.slice(0, 500), send_attempts: 0 }).eq('id', claimed.id);
+    if (dueOnly) tellOwner(claimed);
     return { error: message, status };
   };
 
-  const recipients = cleanRecipients(claimed.recipients);
+  if (keyError) return fail('The email could not be sent. Try again in a minute.');
+  // Someone may have opted out after this was drafted. A person typed in by hand stays.
+  const optedOut = new Set((await fromBot(meetingId)).optedOut.map((e) => String(e).toLowerCase()));
+  const recipients = cleanRecipients(claimed.recipients)
+    .filter((r) => r.source === 'added' || !optedOut.has(r.email.toLowerCase()));
   if (!recipients.length) return fail('Add at least one person to send it to.', 422);
   if (!mailer.isConfigured()) return fail('Email is not set up on the server.', 422);
   const loaded = await loadMeeting(meetingId);
@@ -565,21 +620,9 @@ async function send(meetingId, { now = new Date(), dueOnly = false } = {}) {
   const me = await identity(claimed.owner_id);
   const minutes = parts(loaded.meeting, loaded.items);
   const msg = render(claimed, minutes, me.name);
+  let res;
   try {
-    const res = await mailer.send({ to: recipients.map((r) => r.email), replyTo: me.email, ...msg });
-    if (res.skipped) return fail('Email is not set up on the server.', 422);
-    if (claimed.include?.copy !== false && me.email) {
-      await mailer.send({ to: me.email, ...msg, subject: `Copy: ${msg.subject}` }).catch((err) => log.warn('[FollowUp] copy failed', { meetingId, error: err.message }));
-    }
-    const { data } = await db()
-      .from('follow_ups')
-      // body is frozen to what went out, so later edits to the minutes do not rewrite it.
-      .update({ status: 'sent', sent_at: now.toISOString(), sent_to: recipients, provider_id: res.id || null, error: null, send_at: null, body: content(claimed, minutes) })
-      .eq('id', claimed.id)
-      .select('*')
-      .single();
-    log.info('[FollowUp] sent', { meetingId, to: recipients.length });
-    return { row: data };
+    res = await mailer.send({ to: recipients.map((r) => r.email), replyTo: me.email, idempotencyKey: sendKey, ...msg });
   } catch (err) {
     log.warn('[FollowUp] send failed', { meetingId, error: err.message });
     const sandbox = /resend\.dev|only send testing emails|verify a domain/i.test(err.message);
@@ -587,6 +630,58 @@ async function send(meetingId, { now = new Date(), dueOnly = false } = {}) {
     return sandbox
       ? fail('Email can only reach your own address until a sending domain is verified in Resend.', 422)
       : fail('The email could not be sent. Try again in a minute.');
+  }
+  if (res.skipped) return fail('Email is not set up on the server.', 422);
+  if (claimed.include?.copy !== false && me.email) {
+    await mailer.send({ to: me.email, idempotencyKey: `${sendKey}:copy`, ...msg, subject: `Copy: ${msg.subject}` })
+      .catch((err) => log.warn('[FollowUp] copy failed', { meetingId, error: err.message }));
+  }
+  log.info('[FollowUp] sent', { meetingId, to: recipients.length });
+  const sent = {
+    status: 'sent', sent_at: now.toISOString(), sent_to: recipients, provider_id: res.id || null, error: null, send_at: null,
+    send_key: null, send_attempts: 0,
+    // body is frozen to what went out, so later edits to the minutes do not rewrite it.
+    body: content(claimed, minutes),
+  };
+  for (let i = 0; i < 3; i += 1) {
+    const { data, error } = await db().from('follow_ups').update(sent).eq('id', claimed.id).select('*').single();
+    if (!error) return { row: data };
+    log.warn('[FollowUp] sent, but not saved as sent', { meetingId, error: error.message });
+  }
+  // It went out. rescueStuckSends finishes the record; the same key stops a second email.
+  return { row: { ...claimed, ...sent } };
+}
+
+/** The job gave up on a follow-up: say so on the owner's devices. Never throws. */
+function tellOwner(row) {
+  if (!row.owner_id) return;
+  Promise.resolve(require('./botPush').notifyUser(row.owner_id, {
+    title: 'Follow-up not sent',
+    body: `"${row.subject || 'Your follow-up'}" could not be sent. Open it to try again.`,
+    url: `/meetings/${row.meeting_id}?tab=followup`,
+  })).catch((err) => log.warn('[FollowUp] owner not told', { error: err.message }));
+}
+
+/**
+ * Rows left on 'sending' because the server stopped midway go back in the queue.
+ * Only Resend can promise the same letter is not sent twice, so without it the
+ * row is marked failed for a person to check.
+ */
+async function rescueStuckSends(now) {
+  const { data, error } = await db().from('follow_ups')
+    .select('id, meeting_id, owner_id, subject, send_key')
+    .eq('status', 'sending')
+    .lte('sending_at', new Date(now.getTime() - STUCK_SENDING_MS).toISOString())
+    .limit(20);
+  if (error) throw error;
+  for (const row of asList(data)) {
+    const safe = Boolean(process.env.RESEND_API_KEY) || !row.send_key;
+    await db().from('follow_ups')
+      .update(safe
+        ? { status: 'scheduled', send_at: now.toISOString() }
+        : { status: 'failed', error: 'Sending was interrupted. Check whether it arrived before you send it again.' })
+      .eq('id', row.id).eq('status', 'sending');
+    if (!safe) tellOwner(row);
   }
 }
 
@@ -633,6 +728,7 @@ async function runFollowUps(now = new Date()) {
       try { if (await getOrCreate(id, { now })) out.drafted += 1; } catch (err) { log.warn('[FollowUp] draft failed', { meetingId: id, error: err.message }); }
     }
   }
+  await rescueStuckSends(now).catch((err) => log.warn('[FollowUp] stuck sends not checked', { error: err.message }));
   const { data: due } = await db()
     .from('follow_ups')
     .select('meeting_id')

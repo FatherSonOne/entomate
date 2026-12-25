@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { workspaceInvitesApi } from './api'
 import { TENANT_PLAN_AI_LIMITS } from '../constants/plans'
 
 // ============================================
@@ -209,72 +210,34 @@ async function createOrgViaRpc(name, slug, plan = 'free') {
 
 // --- Member Management ---
 
-async function sendOrgInviteEmail(email, token, options = {}) {
-  const { orgName = 'your team', inviterName, personalMessage } = options
-
-  try {
-    const { error } = await supabase.functions.invoke('send-email', {
-      body: {
-        to: email,
-        subject: `You're invited to join ${orgName} on Entomate`,
-        html: `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 520px; margin: 0 auto;">
-            <div style="background: linear-gradient(135deg, #FF2D6B, #FF6B8A); padding: 32px; border-radius: 12px 12px 0 0; text-align: center;">
-              <h1 style="color: white; margin: 0; font-size: 22px;">Entomate</h1>
-              <p style="color: rgba(255,255,255,0.85); margin: 8px 0 0; font-size: 14px;">AI-Powered Meeting Intelligence</p>
-            </div>
-            <div style="background: #1a1a2e; padding: 32px; border-radius: 0 0 12px 12px; color: #e0e0e0;">
-              <h2 style="color: #fff; margin: 0 0 16px; font-size: 18px;">You've been invited!</h2>
-              <p style="margin: 0 0 12px; line-height: 1.6;">
-                ${inviterName ? `<strong style="color: #FF6B8A;">${inviterName}</strong> has` : 'You have been'}
-                invited you to join <strong style="color: #FF6B8A;">${orgName}</strong> on Entomate.
-              </p>
-              ${personalMessage ? `<p style="margin: 0 0 12px; padding: 12px; background: rgba(255,45,107,0.08); border-radius: 8px; font-style: italic; color: #ccc;">"${personalMessage}"</p>` : ''}
-              <a href="${typeof window !== 'undefined' ? window.location.origin : ''}/auth/callback?invite=${token}"
-                 style="display: inline-block; background: #FF2D6B; color: white; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; margin: 16px 0;">
-                Accept Invitation
-              </a>
-              <p style="margin: 16px 0 0; font-size: 12px; color: #888;">
-                This invite expires in 7 days. If you didn't expect this, you can ignore it.
-              </p>
-            </div>
-          </div>
-        `,
-      },
-    })
-    if (error) console.warn('Invite email sending failed (non-fatal):', error.message)
-  } catch (err) {
-    console.warn('Invite email sending failed (non-fatal):', err.message)
-  }
-}
-
-async function inviteMember(orgId, email, role, options = {}) {
+/** Creates the invite, then emails it. `emailed` is false when the email did not go out. */
+async function inviteMember(orgId, email, role) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Not authenticated')
+
+  const address = email.toLowerCase().trim()
+
+  // An invite that ran out still counts as waiting until it is closed.
+  await supabase.from('org_invites').update({ status: 'expired' })
+    .eq('org_id', orgId).eq('email', address).eq('status', 'pending').lt('expires_at', new Date().toISOString())
 
   const { data, error } = await supabase
     .from('org_invites')
     .insert({
       org_id: orgId,
-      email: email.toLowerCase().trim(),
+      email: address,
       role,
       invited_by: user.id,
     })
     .select()
     .single()
 
+  if (error?.code === '23505') throw new Error('They already have an invite waiting. Cancel it first to send a new one.')
   if (error) throw error
 
   const invite = mapDbToInvite(data)
-
-  // Best-effort email sending
-  await sendOrgInviteEmail(invite.email, invite.token, {
-    orgName: options.orgName,
-    inviterName: options.inviterName,
-    personalMessage: options.personalMessage,
-  })
-
-  return invite
+  const emailed = await workspaceInvitesApi.email(invite.id).then((r) => Boolean(r?.sent), () => false)
+  return { ...invite, emailed }
 }
 
 async function getOrgInvites(orgId) {
@@ -297,40 +260,11 @@ async function revokeInvite(inviteId) {
   if (error) throw error
 }
 
+/** Joins the workspace. The database checks the invite, its date and who it was sent to. */
 async function acceptInvite(token) {
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) throw new Error('Not authenticated')
-
-  const { data: invite, error: findError } = await supabase
-    .from('org_invites')
-    .select('*')
-    .eq('token', token)
-    .eq('status', 'pending')
-    .single()
-
-  if (findError || !invite) throw new Error('Invalid or expired invite')
-
-  if (new Date(invite.expires_at) < new Date()) {
-    await supabase.from('org_invites').update({ status: 'expired' }).eq('id', invite.id)
-    throw new Error('This invite has expired')
-  }
-
-  const { data: member, error: memberError } = await supabase
-    .from('org_members')
-    .insert({
-      org_id: invite.org_id,
-      user_id: user.id,
-      role: invite.role,
-      invited_by: invite.invited_by,
-    })
-    .select()
-    .single()
-
-  if (memberError) throw memberError
-
-  await supabase.from('org_invites').update({ status: 'accepted' }).eq('id', invite.id)
-
-  return mapDbToMember(member)
+  const { data, error } = await supabase.rpc('accept_org_invite', { p_token: token })
+  if (error) throw error
+  return data
 }
 
 async function updateMemberRole(memberId, newRole) {
@@ -450,7 +384,7 @@ async function getPendingInviteForUser() {
   const { data, error } = await supabase
     .from('org_invites')
     .select('*')
-    .eq('email', user.email)
+    .eq('email', user.email.toLowerCase())
     .eq('status', 'pending')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false })

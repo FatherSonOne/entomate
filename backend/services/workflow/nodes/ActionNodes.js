@@ -5,6 +5,7 @@
  */
 
 const BaseNode = require('./BaseNode');
+const { fetchPublic } = require('../../publicFetch');
 const { supabase } = require('../../../config/supabase');
 const log = require('../../../utils/log');
 
@@ -59,7 +60,7 @@ class HttpRequestNode extends BaseNode {
         fetchOptions.body = JSON.stringify(resolvedBody);
       }
 
-      const response = await fetch(fullUrl, fetchOptions);
+      const response = await fetchPublic(fullUrl, fetchOptions);
       clearTimeout(timeoutId);
 
       // Parse response
@@ -490,56 +491,23 @@ class SendEmailNode extends BaseNode {
 
     log.info(`[SendEmailNode] Sending email to: ${resolvedTo}`);
 
-    try {
-      const emailService = require('../../emailService');
-      await emailService.send({
-        to: resolvedTo,
-        subject: resolvedSubject,
-        body: resolvedBody,
-        html
-      });
+    const mailer = require('../../mailer');
+    const result = await mailer.send({
+      to: resolvedTo,
+      subject: resolvedSubject,
+      html: html ? resolvedBody : `<div style="white-space:pre-wrap">${mailer.escapeHtml(resolvedBody)}</div>`,
+      text: html ? undefined : resolvedBody
+    });
+    // A step that did not send must fail the run, not pass quietly.
+    if (result.skipped) throw new Error('Email is not set up on the server.');
 
-      return {
-        output: 'main',
-        data: {
-          ...inputData,
-          email: { success: true, to: resolvedTo, subject: resolvedSubject }
-        }
-      };
-    } catch (err) {
-      log.warn('[SendEmailNode] Email service error:', err.message);
-
-      // Fallback to SendGrid if configured
-      if (process.env.SENDGRID_API_KEY) {
-        const sgMail = require('@sendgrid/mail');
-        sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-
-        await sgMail.send({
-          to: resolvedTo,
-          from: process.env.SENDGRID_FROM_EMAIL || 'noreply@entomate.com',
-          subject: resolvedSubject,
-          text: html ? undefined : resolvedBody,
-          html: html ? resolvedBody : undefined
-        });
-
-        return {
-          output: 'main',
-          data: {
-            ...inputData,
-            email: { success: true, to: resolvedTo }
-          }
-        };
+    return {
+      output: 'main',
+      data: {
+        ...inputData,
+        email: { success: true, to: resolvedTo, subject: resolvedSubject }
       }
-
-      log.warn('[SendEmailNode] No email service configured, logging');
-      return {
-        output: 'main',
-        data: {
-          ...inputData,
-          email: { success: false, logged: true }
-        }
-      };
-    }
+    };
   }
 }
 
@@ -557,9 +525,11 @@ class CreateTaskNode extends BaseNode {
 
     log.info(`[CreateTaskNode] Creating task: ${resolvedTitle}`);
 
-    // TODO(S1c/S8): stamp org_id once the workflow engine threads org context
-    // through inputData. This node is part of the half-done workflow-executor
-    // refactor. After org_id is NOT NULL, an un-stamped insert fails closed.
+    // The workspace always comes from the workflow itself, never from the data
+    // flowing through it: a webhook caller controls that data.
+    const orgId = context?.context?.workflow?.org_id || context?.workflow?.org_id;
+    if (!orgId) throw new Error('This automation has no workspace, so it cannot create tasks.');
+
     const { data: task, error } = await supabase
       .from('tasks')
       .insert({
@@ -569,7 +539,7 @@ class CreateTaskNode extends BaseNode {
         due_date: resolvedDueDate,
         assigned_to: resolvedAssignedTo,
         project_id: projectId || inputData.project_id,
-        org_id: inputData.org_id || null,
+        org_id: orgId,
         status: 'open',
         created_at: new Date().toISOString()
       })

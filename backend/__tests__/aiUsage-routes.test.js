@@ -1,7 +1,7 @@
 /**
  * EAI-07: every route that answers a user's AI question is metered, so the
  * monthly limit cannot be passed by calling a fallback route directly.
- * Reads each router's own middleware list (no request is sent).
+ * Runs the middleware between authenticate and the handler (no request is sent).
  */
 
 'use strict';
@@ -27,12 +27,16 @@ const METERED = [
   ['../routes/search', '/ask/follow-up'],
 ];
 
-test.each(METERED)('%s POST %s runs meterAi before the handler', (file, path) => {
+test.each(METERED)('%s POST %s runs meterAi before the handler', async (file, path) => {
+  meterAi.mockClear();
   const router = require(file);
   const layer = router.stack.find((l) => l.route?.path === path && l.route.methods.post);
   expect(layer).toBeDefined();
   const handles = layer.route.stack.map((s) => s.handle);
-  const at = handles.indexOf(meterAi);
-  expect(at).toBeGreaterThan(0); // after authenticate
-  expect(at).toBeLessThan(handles.length - 1); // before the handler
+  // Search wraps meterAi (meterAsk) to charge some questions to a chosen workspace,
+  // so run what sits between authenticate and the handler and see that it meters.
+  const req = { body: { question: 'What did we decide?' }, user: { id: 'u1' }, orgIds: ['o1'] };
+  const res = { status: () => res, json: () => res };
+  for (const mw of handles.slice(1, -1)) await new Promise((next) => { mw(req, res, next); });
+  expect(meterAi).toHaveBeenCalledTimes(1);
 });

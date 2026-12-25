@@ -832,11 +832,8 @@ router.put('/auto-join/override', authenticate, validate(schemas.autoJoinOverrid
     const { eventKey, decision } = req.body;
     const nextJson = await updateCalendarSettings(req.user.id, (json) => {
       if (!json.tokens) return null;
-      const overrides = { ...autoJoin.normalizeSettings(json.auto_join).overrides };
-      for (const key of [eventKey, ...(req.body.copyKeys || [])]) {
-        if (decision) overrides[key] = decision;
-        else delete overrides[key];
-      }
+      let { overrides } = autoJoin.normalizeSettings(json.auto_join);
+      for (const key of [eventKey, ...(req.body.copyKeys || [])]) overrides = autoJoin.withOverride(overrides, key, decision);
       return { ...json, auto_join: { ...json.auto_join, overrides: autoJoin.normalizeOverrides(overrides) } };
     });
     if (!nextJson) {

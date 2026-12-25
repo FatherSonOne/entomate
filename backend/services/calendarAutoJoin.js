@@ -155,7 +155,7 @@ function targetArrival(event, settings) {
   return new Date(startOf(event).getTime() - settings.lead_minutes * 60_000);
 }
 
-/** Event id + start, so a moved event counts as a new one. */
+/** Event id + start: one bot per occurrence time. A person's skip/join choice follows the event (overrideFor). */
 function eventKey(event) {
   const start = startOf(event);
   return `${event.id}@${start ? start.toISOString() : 'none'}`;
@@ -252,22 +252,39 @@ function normalizeSettings(raw, now = new Date()) {
 
 const OVERRIDES = ['skip', 'join'];
 const MAX_OVERRIDES = 300;
+const OVERRIDE_KEEP_MS = 30 * 24 * 60 * 60 * 1000; // past the original start, so a skip survives a move to a later week
 /** Reasons a person may overrule with 'join'. */
 const JOINABLE = ['not_organizer', 'no_invitees'];
 
-/** Valid entries only; drops meetings that started more than a day ago. */
+/** Valid entries only; drops choices for meetings whose original start is over 30 days ago. */
 function normalizeOverrides(raw, now = new Date()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const cutoff = now.getTime() - 24 * 60 * 60 * 1000;
-  const out = {};
-  for (const [key, v] of Object.entries(raw)) {
-    if (!OVERRIDES.includes(v) || typeof key !== 'string' || key.length > 300) continue;
-    const at = Date.parse(key.slice(key.lastIndexOf('@') + 1));
-    if (Number.isFinite(at) && at < cutoff) continue;
-    out[key] = v;
-    if (Object.keys(out).length >= MAX_OVERRIDES) break;
-  }
-  return out;
+  const cutoff = now.getTime() - OVERRIDE_KEEP_MS;
+  const startOfKey = (key) => Date.parse(key.slice(key.lastIndexOf('@') + 1));
+  return Object.fromEntries(Object.entries(raw)
+    .filter(([key, v]) => OVERRIDES.includes(v) && key.length <= 300 && !(startOfKey(key) < cutoff))
+    .slice(-MAX_OVERRIDES)); // the newest choices
+}
+
+/**
+ * The choice saved for this event. Exact time first, then the same event at an
+ * earlier time: a meeting someone skipped stays skipped when it is moved. (Each
+ * week of a series has its own event id, so one skip never covers the others.)
+ */
+function overrideFor(event, overrides = {}) {
+  const exact = [eventKey(event), ...(event.copyKeys || [])];
+  const hit = exact.map((k) => overrides[k]).find(Boolean);
+  if (hit) return hit;
+  const ids = new Set(exact.map(eventIdOf).filter(Boolean));
+  return Object.entries(overrides).filter(([k]) => ids.has(eventIdOf(k))).pop()?.[1] || null;
+}
+
+/** `overrides` with this event's choice set, or cleared at every time it has had. Pure. */
+function withOverride(overrides, key, decision) {
+  const id = eventIdOf(key);
+  const next = Object.fromEntries(Object.entries(overrides || {}).filter(([k]) => k !== key && (!id || eventIdOf(k) !== id)));
+  if (decision) next[key] = decision;
+  return next;
 }
 
 /**
@@ -276,7 +293,7 @@ function normalizeOverrides(raw, now = new Date()) {
  */
 function decide(event, { scope = 'organized', now = new Date(), lookaheadMs = LOOKAHEAD_MS, overrides = {} } = {}) {
   const q = qualifies(event, { scope, now, lookaheadMs });
-  const override = overrides[eventKey(event)] || event.copyKeys?.map(k => overrides[k]).find(Boolean) || null;
+  const override = overrideFor(event, overrides);
   if (q.join) {
     if (override === 'skip') return { join: false, reason: 'skipped', link: q.link, override, canJoin: true };
     return { ...q, override: null, canJoin: true };
@@ -872,30 +889,48 @@ function missedEvents(events, sessions, scope, now = new Date(), overrides = {},
  */
 async function recordHealth(userId, missed, now, me) {
   let fresh = [];
+  let unsent = [];
   const saved = await updateCalendarSettings(userId, (json) => {
     if (!json.tokens) return null;
     const prev = json.auto_join_health || {};
     const known = new Map((Array.isArray(prev.missed) ? prev.missed : []).map((m) => [m.key, m]));
     fresh = missed.filter((m) => !known.has(m.key));
-    for (const m of fresh) known.set(m.key, { ...m, notedAt: now.toISOString() });
+    // A bot that was sent and failed gets its own email, with the receipt (services/botAlerts.js).
+    for (const m of fresh) known.set(m.key, { ...m, notedAt: now.toISOString(), ...(m.reason !== 'failed' ? { emailPending: true } : {}) });
     const keep = [...known.values()]
       .filter((m) => now.getTime() - Date.parse(m.start) < 24 * 60 * 60 * 1000)
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))
       .slice(0, MAX_MISSED);
+    unsent = keep.filter((m) => m.emailPending && !m.dismissedAt);
     return { ...json, auto_join_health: { ...prev, lastRunAt: now.toISOString(), missed: keep } };
   }, { client: db() });
   if (!saved) return null;
-  if (fresh.length && me?.email) {
-    // A bot that was sent and failed gets its own email, with the receipt (services/botAlerts.js).
-    for (const m of fresh.filter((x) => x.reason !== 'failed')) {
-      await notifyMissed(me.email, m).catch((err) => log.warn('[AutoJoin] missed-bot email failed', { userId, error: err.message }));
+  if (!unsent.length || !me?.email) return saved.auto_join_health;
+  // Still pending after a failed send: the next run tries again.
+  const sent = new Set();
+  for (const m of unsent) {
+    try {
+      await notifyMissed(me.email, m);
+      sent.add(m.key);
+    } catch (err) {
+      log.warn('[AutoJoin] missed-bot email failed', { userId, error: err.message });
     }
   }
-  return saved.auto_join_health;
+  if (!sent.size) return saved.auto_join_health;
+  const marked = await updateCalendarSettings(userId, (json) => {
+    const health = json.auto_join_health;
+    if (!Array.isArray(health?.missed)) return null;
+    const missedNow = health.missed.map((m) => {
+      if (!sent.has(m.key)) return m;
+      const { emailPending: _sent, ...rest } = m;
+      return rest;
+    });
+    return { ...json, auto_join_health: { ...health, missed: missedNow } };
+  }, { client: db() });
+  return (marked || saved).auto_join_health;
 }
 
 async function notifyMissed(to, m) {
-  const email = require('./emailService');
   const base = (process.env.FRONTEND_URL || 'https://entomate.app').replace(/\/$/, '');
   const when = new Date(m.start).toUTCString().replace(/:00 GMT$/, ' UTC');
   const why = m.reason === 'failed' ? 'The bot was sent but could not get in.' : 'No bot was sent.';
@@ -903,7 +938,8 @@ async function notifyMissed(to, m) {
   const text = `${why} "${m.title}" started ${when} and Entomate is not recording it.\n\nSend the bot now from ${base}/bot, or record it in the browser from ${base}/meetings.`;
   const html = `<p>${escapeHtml(why)} <strong>${escapeHtml(m.title)}</strong> started ${escapeHtml(when)} and Entomate is not recording it.</p>`
     + `<p><a href="${base}/bot">Send the bot now</a> or <a href="${base}/meetings">record it in the browser</a>.</p>`;
-  return email.sendEmail({ to, subject, html, text });
+  const res = await require('./mailer').send({ to, subject, html, text });
+  if (res?.skipped) throw new Error(res.reason || 'no email transport');
 }
 
 function escapeHtml(v) {
@@ -1156,6 +1192,8 @@ module.exports = {
   calendarRoomConflict,
   otherInvitees,
   eventKey,
+  overrideFor,
+  withOverride,
   qualifies,
   decide,
   normalizeSettings,

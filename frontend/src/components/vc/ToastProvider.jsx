@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react'
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { VCToast } from './index'
 import { X } from 'lucide-react'
@@ -75,7 +75,9 @@ export function ToastProvider({ children }) {
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [pause, resume])
 
-  const toast = {
+  // One stable object: pages list `toast` in effect and callback deps, so a new one per toast
+  // would run them again (Today reloaded forever while the server was failing).
+  const toast = useMemo(() => ({
     show: addToast,
     success: (title, message) => addToast({ title, message, color: 'mint' }),
     // error(title, messageOrError): known causes (signed out, offline, no access,
@@ -102,7 +104,7 @@ export function ToastProvider({ children }) {
     warning: (title, message) => addToast({ title, message, color: 'amber' }),
     info: (title, message) => addToast({ title, message, color: 'phosphor' }),
     dismiss
-  }
+  }), [addToast, dismiss])
 
   return (
     <ToastContext.Provider value={toast}>

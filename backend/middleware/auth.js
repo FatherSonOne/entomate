@@ -7,6 +7,16 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_KEY
 );
 
+/** Supabase could not be asked, as opposed to saying the token is bad. */
+const isAuthOutage = (error) => Boolean(error) && (
+  error.name === 'AuthRetryableFetchError' || error.name === 'TypeError' || error.status === 0 || error.status >= 500 || error.status === 429);
+
+/** 503, not 401: a 401 tells the app the person is signed out. */
+const authUnavailable = (res) => res.status(503).json({
+  error: 'Service unavailable',
+  message: 'Sign-in could not be checked. Try again in a moment.'
+});
+
 /**
  * Authentication Middleware
  * Verifies Supabase JWT access token
@@ -31,7 +41,9 @@ const authenticate = async (req, res, next) => {
     const token = authHeader.split(' ')[1];
 
     // Verify the JWT and get user from Supabase
-    const { data: { user }, error } = await supabase.auth.getUser(token);
+    const { data, error } = await supabase.auth.getUser(token);
+    const user = data?.user;
+    if (isAuthOutage(error)) return authUnavailable(res);
 
     if (error || !user) {
       return res.status(401).json({
@@ -52,6 +64,7 @@ const authenticate = async (req, res, next) => {
     next();
   } catch (error) {
     log.error('Authentication error:', error.message);
+    if (isAuthOutage(error)) return authUnavailable(res);
     return res.status(401).json({
       error: 'Unauthorized',
       message: 'Invalid or expired token'
