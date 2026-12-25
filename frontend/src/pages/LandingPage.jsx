@@ -165,7 +165,7 @@ export default function LandingPage() {
           <div className="lc-sh">
             <span className="lc-n">05</span>
             <h2 id="lc-capture-h">Let Meet Mate take minutes.</h2>
-            <p>Workspace owners and admins can send Meet Mate to Google Meet, Zoom or Microsoft Teams, or set it to join eligible calls from a connected Google Calendar.</p>
+            <p>Workspace owners and admins can send Meet Mate to Google Meet, Zoom or Microsoft Teams, or set it to join eligible calls from a connected Google or Outlook calendar.</p>
           </div>
           <ul className="lc-agents lc-agents--live">
             {CAPTURE.map((c) => (

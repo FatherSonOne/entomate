@@ -527,7 +527,7 @@ export const guideSections = [
     summary: 'Your calendar for the next 60 days, and which meetings the bot will join. Replaces the old Calendar page.',
     steps: [
       'Open Meetings and choose Upcoming.',
-      'Connect your calendar if you have not. Entomate reads your primary calendar and never changes your events.',
+      'Connect Google Calendar or Outlook if you have not. Entomate reads your primary calendar and never changes your events.',
       'Meetings are listed by day. Each says what the bot will do, Bot joins or No bot, and why.',
       'Press Skip on a meeting to keep the bot out, or Join to send it to one auto-join would skip. Press it again to undo.',
       'Click a meeting to see its people, what is still open from last time, and a link to it in your calendar.',
@@ -994,6 +994,7 @@ export const guideSections = [
         steps: [
           'The status of each service: AI, database, calendar, Logos Vision, Pulse and Slack.',
           'Press Test all to check them at once, or Set up / Manage on one.',
+          'Google Calendar and Outlook: Entomate uses one at a time, and connecting the other replaces it and turns auto-join off. If a work Outlook account needs admin approval, press Copy admin approval link and send it to your Microsoft 365 admin.',
           'Claude and ChatGPT: press Connect, copy the address and add it as a custom connector in either app, then choose Allow when Entomate asks. They can read your minutes, transcripts, action items, tasks and projects, and cannot change anything. Disconnect them in the same place.',
           'Two-way Slack is on hold until each workspace can connect its own Slack.',
         ],

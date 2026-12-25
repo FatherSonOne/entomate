@@ -111,7 +111,7 @@ export const MODULES = [
     features: [
       ['Slack: post recaps and alerts', 'ship'],
       ['HubSpot or Salesforce: push tasks, pull deals and contacts', 'ship'],
-      ['Google Calendar with OAuth', 'ship'],
+      ['Google Calendar and Outlook calendar', 'ship'],
       ['Email, and webhooks in and out', 'ship'],
       ['Logos Vision and Pulse bridge, when connected', 'ship'],
       ['Microsoft Teams app integration', 'plan'],
