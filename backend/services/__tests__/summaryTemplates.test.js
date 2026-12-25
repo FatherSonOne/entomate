@@ -56,6 +56,7 @@ describe('normalizeSections', () => {
 
 describe('summaryFields', () => {
   it('defaults safely when the AI step failed', () => {
-    expect(t.summaryFields({})).toEqual({ summary_template: 'general', summary_sections: [] });
+    expect(t.summaryFields({})).toEqual({ summary_template: 'general', summary_sections: [], meeting_held: null });
+    expect(t.summaryFields({ meetingHeld: false }).meeting_held).toBe(false);
   });
 });

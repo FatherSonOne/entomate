@@ -6,8 +6,8 @@ const { supabaseAdmin } = require('../config/supabase');
 const mailer = require('../services/mailer');
 const followUp = require('../services/followUp');
 
-// Verified against production information_schema.columns on 2026-11-23.
-const MEETING_COLUMNS = new Set(['id', 'org_id', 'title', 'summary', 'decisions', 'attendees', 'start_time', 'end_time', 'duration_minutes', 'created_at', 'created_by']);
+// Verified against production information_schema.columns on 2026-11-23; meeting_held added 2026-12-25.
+const MEETING_COLUMNS = new Set(['id', 'org_id', 'title', 'summary', 'decisions', 'meeting_held', 'attendees', 'start_time', 'end_time', 'duration_minutes', 'created_at', 'created_by']);
 let meeting;
 let readError;
 let queries;
@@ -50,6 +50,18 @@ test('loads the real meeting schema and reuses the draft without writes or sendi
   expect(queries.find(q => q.table === 'action_items').filters).toEqual([['meeting_id', 'm1'], ['org_id', 'org-a']]);
   expect(insert).not.toHaveBeenCalled();
   expect(mailer.send).not.toHaveBeenCalled();
+});
+
+test('a call with only background talk gets no follow-up, even with a summary', async () => {
+  meeting = { ...meeting, summary: 'No meeting took place. Background talk was recorded.', decisions: [], meeting_held: false };
+  supabaseAdmin.from.mockImplementation(((real) => (table) => {
+    const q = real(table);
+    if (table === 'follow_ups') q.maybeSingle = () => Promise.resolve({ data: null, error: null });
+    return q;
+  })(supabaseAdmin.from.getMockImplementation()));
+  const result = await followUp.getOrCreate('m1');
+  expect(result.row).toBeNull();
+  expect(insert).not.toHaveBeenCalled();
 });
 
 test('a missing meeting returns null without reading drafts', async () => {

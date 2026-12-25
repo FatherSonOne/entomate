@@ -310,6 +310,56 @@ describe('ingestBotTranscript', () => {
     expect(meeting.transcript_segments).toHaveLength(3);
   });
 
+  describe('a call where no meeting took place', () => {
+    const noise = {
+      meetingHeld: false, summary: 'Background household talk was recorded.',
+      keyPoints: ['Errands'], decisions: ['Someone will run errands'], topics: ['Errands'],
+      nextSteps: ['Pick up'], sections: [{ title: 'Wins', items: ['x'] }], sentiment: 'Neutral', sentimentScore: 0.5,
+    };
+    const saved = () => mockDb.meetings.find((m) => m.id === BOT_MEETING);
+    const run = async (summary) => {
+      ai.generateSummary.mockResolvedValueOnce(summary);
+      mockFetchJson(RECALL_TRANSCRIPT);
+      await ingest.ingestBotTranscript(SESSION, { transcriptUrl: 'https://recall.example/t.json' });
+      await flush();
+    };
+
+    test('drops the decisions and tasks the AI wrote anyway, and tells nobody', async () => {
+      await run(noise);
+      expect(saved()).toMatchObject({
+        meeting_held: false, decisions: [], key_points: [], topics: [],
+        summary: 'No meeting took place. Background household talk was recorded.',
+      });
+      expect(saved().transcript_segments).toHaveLength(3);
+      expect(ai.extractActionItems).not.toHaveBeenCalled();
+      expect(mockDb.action_items).toHaveLength(0);
+      expect(meetingEvents.handleMeetingProcessed).not.toHaveBeenCalled();
+      expect(require('../services/hubEventPublisher').meetingCompleted).not.toHaveBeenCalled();
+    });
+
+    test('a missing answer counts as a meeting', async () => {
+      await run({ ...noise, meetingHeld: undefined });
+      expect(saved()).toMatchObject({ meeting_held: true, decisions: ['Someone will run errands'] });
+      expect(mockDb.action_items).toHaveLength(1);
+      expect(meetingEvents.handleMeetingProcessed).toHaveBeenCalled();
+    });
+
+    test('"It was a meeting" writes the full minutes and is not questioned again', async () => {
+      await run(noise);
+      const app = express().use(express.json()).use('/api/meetings', require('../routes/meetings'));
+      const post = (body) => request(app).post('/api/meetings/' + BOT_MEETING + '/reprocess').set('x-test-user', MEMBER).send(body);
+      expect((await post({}).expect(200)).body.alreadyProcessed).toBe(true);
+      expect(saved().meeting_held).toBe(false);
+
+      ai.generateSummary.mockResolvedValueOnce({ ...noise, summary: 'They planned the week.' });
+      await post({ confirmedMeeting: true }).expect(200);
+      await flush();
+      expect(saved()).toMatchObject({ meeting_held: true, summary: 'They planned the week.', decisions: ['Someone will run errands'] });
+      expect(mockDb.action_items).toHaveLength(1);
+      expect(ai.generateSummary.mock.lastCall[1].addon).not.toContain('DID A MEETING TAKE PLACE');
+    });
+  });
+
   test('a failed action batch keeps the bot transcript and can finish from the meeting page', async () => {
     mockFetchJson(RECALL_TRANSCRIPT);
     mockActionInsertError = { code: '23514', message: 'action write failed' };

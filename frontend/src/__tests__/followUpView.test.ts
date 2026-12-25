@@ -118,3 +118,8 @@ describe('editing the letter', () => {
     expect(isCorrection(reply({ status: 'sent', history: [{ sent_at: null }] }).row)).toBe(false)
   })
 })
+
+it('says there is no follow-up when no meeting took place, instead of waiting', () => {
+  expect(sendingView(normalizeFollowUp({ followUp: null, noMeeting: true })).word).toBe('No follow-up')
+  expect(sendingView(normalizeFollowUp({ followUp: null })).word).toBe('Waiting for the minutes')
+})

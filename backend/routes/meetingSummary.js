@@ -15,6 +15,7 @@ const { authenticate } = require('../middleware/auth');
 const log = require('../utils/log');
 const { attachOrgIds } = require('../utils/orgContext');
 const summaryTemplates = require('../services/summaryTemplates');
+const meetingHeld = require('../services/meetingHeld');
 const { loadProfile, profileGuidance } = require('../services/meetingIntelligenceProfile');
 const transcriptMoments = require('../services/transcriptMoments');
 const recapReview = require('../services/recapReview');
@@ -121,7 +122,12 @@ router.post('/:id/regenerate', authenticate, async (req, res) => {
 
     // Regenerate summary using AI
     const { summaryAddon, sections } = profileGuidance(await loadProfile(id), template);
-    const summaryData = await ai.generateSummary(meeting.transcript, { addon: summaryAddon });
+    // Once it counts as a meeting, a rewrite does not question that again.
+    const confirmed = meeting.meeting_held === true;
+    const summaryData = meetingHeld.applyCheck(
+      await ai.generateSummary(meeting.transcript, { addon: meetingHeld.summaryRules({ confirmed }) + summaryAddon }),
+      { confirmed },
+    );
     if (typeof summaryData?.summary !== 'string' || !summaryData.summary.trim()) {
       throw new Error('Meeting summary was empty');
     }
@@ -131,7 +137,7 @@ router.post('/:id/regenerate', authenticate, async (req, res) => {
 
     // Extract next steps from action items or generate them
     let nextSteps = summaryData.nextSteps || [];
-    if (nextSteps.length === 0) {
+    if (nextSteps.length === 0 && summaryData.meetingHeld) {
       // Get high priority action items as next steps
       const { data: highPriorityItems } = await supabase
         .from('action_items')

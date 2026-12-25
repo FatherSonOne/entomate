@@ -349,7 +349,7 @@ async function fromCalendar(meeting, ownerId, calendarJson, botKey) {
 async function loadMeeting(meetingId) {
   const { data: meeting, error } = await db()
     .from('meetings')
-    .select('id, org_id, title, summary, decisions, attendees, start_time, end_time, duration_minutes, created_at, created_by')
+    .select('id, org_id, title, summary, decisions, meeting_held, attendees, start_time, end_time, duration_minutes, created_at, created_by')
     .eq('id', meetingId)
     .maybeSingle();
   if (error) throw error;
@@ -438,6 +438,8 @@ async function getOrCreate(meetingId, { userId = null, now = new Date() } = {}) 
   if (existing) return { row: existing, meeting, parts: p };
   // Nothing to say until the minutes land; drafting now would freeze an empty letter.
   if (!p.summary && !p.decisions.length && !p.items.length) return { row: null, meeting, parts: p };
+  // Only background talk was recorded: there is nothing to follow up on (services/meetingHeld.js).
+  if (meeting.meeting_held === false) return { row: null, meeting, parts: p };
 
   const ownerId = ownerOf(meeting, userId);
   const [me, settings, bot] = await Promise.all([identity(ownerId), ownerSettings(ownerId), fromBot(meetingId)]);
@@ -617,6 +619,11 @@ async function send(meetingId, { now = new Date(), dueOnly = false } = {}) {
   if (!mailer.isConfigured()) return fail('Email is not set up on the server.', 422);
   const loaded = await loadMeeting(meetingId);
   if (!loaded) return fail('The meeting is gone.', 404);
+  // The minutes were rewritten after this was scheduled and no meeting took place: a person decides.
+  if (dueOnly && loaded.meeting.meeting_held === false) {
+    await db().from('follow_ups').update({ status: 'draft', send_at: null }).eq('id', claimed.id);
+    return { error: 'No meeting took place.', status: 409 };
+  }
   const me = await identity(claimed.owner_id);
   const minutes = parts(loaded.meeting, loaded.items);
   const msg = render(claimed, minutes, me.name);
@@ -715,12 +722,12 @@ async function runFollowUps(now = new Date()) {
   const since = new Date(now.getTime() - FRESH_MS).toISOString();
   const { data: recent, error } = await db()
     .from('meetings')
-    .select('id, summary')
+    .select('id, summary, meeting_held')
     .gte('created_at', since)
     .not('summary', 'is', null)
     .limit(50);
   if (error) throw error;
-  const ids = asList(recent).filter((m) => String(m.summary || '').trim()).map((m) => m.id);
+  const ids = asList(recent).filter((m) => String(m.summary || '').trim() && m.meeting_held !== false).map((m) => m.id);
   if (ids.length) {
     const { data: have } = await db().from('follow_ups').select('meeting_id').in('meeting_id', ids);
     const done = new Set(asList(have).map((r) => r.meeting_id));

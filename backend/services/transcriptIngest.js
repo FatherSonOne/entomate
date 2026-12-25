@@ -405,7 +405,7 @@ async function ingestBotTranscript(sessionId, { transcriptUrl } = {}) {
   }
 
   meetingFinish().publishMinutes(saved, minutes, savedActions, { userId });
-  void require('./botPush').notifyBot(sessionId, 'minutes_ready');
+  void require('./botPush').notifyBot(sessionId, saved.meeting_held === false ? 'no_meeting' : 'minutes_ready');
   log.info('Transcript ingested', { sessionId, meetingId: saved.id, segments: saved.transcript_segments.length });
   return { status: 'ingested', meetingId: saved.id, segments: saved.transcript_segments.length };
 }

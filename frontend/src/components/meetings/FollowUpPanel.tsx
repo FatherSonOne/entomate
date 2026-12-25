@@ -7,7 +7,7 @@ import { useToast } from '../vc/ToastProvider'
 import { Key, Led, Section, Signal, Toggle } from '../bench'
 import {
   addRecipients, canEdit, draftFrom, isCorrection, letterParts, normalizeFollowUp, patchFrom, recipientLabel,
-  sendBlocker, sendingView, SOURCE_LABEL,
+  NO_MEETING_FOLLOW_UP, sendBlocker, sendingView, SOURCE_LABEL,
   type FollowUpData, type FollowUpInclude, type FollowUpItem, type LetterDraft, type Recipient,
 } from '../../services/followUpView'
 
@@ -417,7 +417,7 @@ export function FollowUpLetter({ state }: { state: FollowUpState }): React.React
   if (!data?.row && loadStatus) return loadStatus
   if (!data) return <SkeletonRows label="Loading follow-up" shape="text" count={3} />
   const row = data.row
-  if (!row) return <p className="bs-sub bs-fu-wait">The follow-up is drafted as soon as the minutes are ready.</p>
+  if (!row) return <p className="bs-sub bs-fu-wait">{data.noMeeting ? NO_MEETING_FOLLOW_UP : 'The follow-up is drafted as soon as the minutes are ready.'}</p>
   const editable = canEdit(data)
   const p = letterParts(data)
   const inc = row.include

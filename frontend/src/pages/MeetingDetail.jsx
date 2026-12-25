@@ -322,6 +322,20 @@ export default function MeetingDetail() {
     }).finally(() => setWritingLiveMinutes(false))
   }, [id, meeting?.id, meeting?.summary, meeting?.transcript, refreshMeeting, shouldWrite, toast])
 
+  // Overrule "No meeting": the minutes are written in full from the saved transcript.
+  const confirmMeeting = async () => {
+    setWritingLiveMinutes(true)
+    try {
+      await meetingsApi.reprocess(id, { confirmedMeeting: true })
+      await refreshMeeting()
+      void followUp.retry()
+    } catch {
+      toast.error('Minutes not written', 'The transcript is safe. Try again in a minute.')
+    } finally {
+      setWritingLiveMinutes(false)
+    }
+  }
+
   const saveTask = async (event) => {
     event.preventDefault()
     if (!task?.title.trim() || taskSaving) return
@@ -999,6 +1013,13 @@ export default function MeetingDetail() {
       <div className="bs-mtg-status-row">
         {writingLiveMinutes ? <Signal tone="brand">Writing meeting minutes</Signal>
           : <RecordingStatus meetingId={meeting.id} recordingJob={meeting.recording_job} recoveryUserId={liveRoomHostId} onRefresh={refreshMeeting} hasSummary={!!meeting.summary} hasTranscript={!!meeting.transcript} title={meeting.title} attendees={meeting.attendees} />}
+        {meeting.meeting_held === false && !writingLiveMinutes && (
+          <div className="bs-recstat">
+            <Signal tone="off">No meeting</Signal>
+            <p className="bs-recstat-text">Entomate heard only background talk, so it wrote no decisions, action items or follow-up email. The transcript is kept.</p>
+            <Key onClick={confirmMeeting}>It was a meeting</Key>
+          </div>
+        )}
         {showRebuildCompletion && (
           <div className="bs-recstat" data-tone="live">
             <div role="status"><Signal tone="live">Transcript rebuilt · {transcriptSegments.length.toLocaleString()} {transcriptSegments.length === 1 ? 'line' : 'lines'}</Signal></div>

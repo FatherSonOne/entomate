@@ -23,6 +23,8 @@ export interface MeetingRow {
   transcript_segments?: unknown
   recording_job?: unknown
   chat_posted?: boolean | null
+  /** False when the recording held only background talk; null or missing when never checked. */
+  meeting_held?: boolean | null
   /** From GET /api/meetings: open action items and how many are on the caller. */
   action_counts?: unknown
 }
@@ -49,6 +51,7 @@ export function meetingStatus(m: MeetingRow, now = Date.now()): MeetingStatus {
   if (job && (job.status === 'failed' || job.status === 'transcribing')) return { key: 'attention', tone: 'brand', word: 'Retry' }
   if (job?.status === 'done' && job.summaryError && !m.summary) return { key: 'attention', tone: 'brand', word: 'No summary' }
   if (m.chat_posted) return { key: 'posted', tone: 'mint', word: 'Posted' }
+  if (m.summary && m.meeting_held === false) return { key: 'ready', tone: 'off', word: 'No meeting' }
   if (m.summary) return { key: 'ready', tone: 'mint', word: 'Ready' }
   return { key: 'empty', tone: 'off', word: 'No summary' }
 }

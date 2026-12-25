@@ -160,6 +160,8 @@ function summaryFields(summaryData) {
   return {
     summary_template: summaryData?.template || DEFAULT_ID,
     summary_sections: Array.isArray(summaryData?.sections) ? summaryData.sections : [],
+    // Null when there is no summary to go with it (services/meetingHeld.js).
+    meeting_held: typeof summaryData?.meetingHeld === 'boolean' ? summaryData.meetingHeld : null,
   };
 }
 

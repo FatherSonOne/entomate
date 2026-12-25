@@ -69,6 +69,8 @@ export interface FollowUpParts {
 }
 
 export interface FollowUpData {
+  /** Only background talk was recorded, so nothing is drafted. */
+  noMeeting?: boolean
   row: FollowUpRow | null
   parts: FollowUpParts
   autoSend: boolean
@@ -78,6 +80,7 @@ export interface FollowUpData {
 
 export const DEFAULT_INCLUDE: FollowUpInclude = { decisions: true, items: true, next: true, summary: false, copy: true }
 export const MAX_RECIPIENTS = 20
+export const NO_MEETING_FOLLOW_UP = 'No meeting took place, so there is no follow-up email.'
 const STATUSES: ReadonlyArray<FollowUpStatus> = ['draft', 'scheduled', 'sending', 'sent', 'stopped', 'failed']
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
 
@@ -146,6 +149,7 @@ export function normalizeFollowUp(reply: unknown): FollowUpData {
   return {
     row: toRow(o.followUp),
     parts: toParts(o.parts),
+    noMeeting: o.noMeeting === true,
     autoSend: o.autoSend !== false,
     mailReady: o.mailReady === true,
     canSend: o.canSend === true,
@@ -189,6 +193,9 @@ export interface SendingView {
 /** What the Sending block says for this follow-up. Pure. */
 export function sendingView(data: FollowUpData, timeZone?: string): SendingView {
   const row = data.row
+  if (!row && data.noMeeting) {
+    return { tone: 'off', word: 'No follow-up', time: '', sub: NO_MEETING_FOLLOW_UP, canStop: false, tabWord: '' }
+  }
   if (!row) {
     return { tone: 'off', word: 'Waiting for the minutes', time: '', sub: 'The follow-up is drafted as soon as the minutes are ready.', canStop: false, tabWord: '' }
   }

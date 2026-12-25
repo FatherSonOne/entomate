@@ -353,8 +353,9 @@ export const meetingsApi = {
   // Same, for an upcoming calendar event: { title, attendees, startsAt }
   carryForwardPreview: (event) => api.post('/meetings/carry-forward', event, { safeToRepeat: true }),
   // Finish pending minutes from the saved transcript and refresh linked work.
-  reprocess: async (id) => {
-    const result = await api.post(`/meetings/${id}/reprocess`)
+  // confirmedMeeting: the person said a call marked "No meeting" was one, so write it up in full.
+  reprocess: async (id, { confirmedMeeting = false } = {}) => {
+    const result = await api.post(`/meetings/${id}/reprocess`, confirmedMeeting ? { confirmedMeeting } : undefined)
     invalidateActionItemViews()
     return result
   },

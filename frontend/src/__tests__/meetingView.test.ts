@@ -52,3 +52,12 @@ describe('isAutoTitle', () => {
     expect(isAutoTitle('Zoom meeting with Dana')).toBe(false)
   })
 })
+
+import { matchesFilter, meetingStatus } from '../services/meetingView'
+
+it('marks a call with only background talk as No meeting, without asking for attention', () => {
+  const m = { id: 'm', created_at: '2026-12-18', summary: 'No meeting took place.' }
+  expect(meetingStatus({ ...m, meeting_held: false })).toEqual({ key: 'ready', tone: 'off', word: 'No meeting' })
+  expect(matchesFilter({ ...m, meeting_held: false }, 'attention')).toBe(false)
+  expect(meetingStatus({ ...m, meeting_held: null }).word).toBe('Ready')
+})

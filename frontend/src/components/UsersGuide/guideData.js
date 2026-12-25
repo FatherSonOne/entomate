@@ -34,6 +34,7 @@ export const GUIDE_CHANGES = [
   { date: '2026-11-29', section: 'settings', text: 'Settings opens as a full page. Profile supports a photo and Appearance has a logo motion gallery.' },
   { date: '2026-11-25', section: 'settings', text: 'Settings now has a grouped sidebar on desktop and a directory on phones. Profile can upload, replace or remove your photo.' },
   { date: '2026-11-23', section: 'ento-assistant', text: 'History in Ask Entomate: View all conversations opens a page with every chat, search and delete.' },
+  { date: '2026-12-25', section: 'meeting-details', text: 'A call with only background talk is marked No meeting: no decisions, action items or follow-up email. Press It was a meeting to write it up anyway.' },
   { date: '2026-12-04', section: 'meeting-details', text: 'Follow-up tab: Edit fixes any part of the email before it goes, and a sent one can be corrected and sent again. It now sends on its own 2 hours after the meeting, not 20 minutes.' },
   { date: '2026-11-23', section: 'meeting-details', text: 'Follow-up tab: an email to the people who were there, sent on its own 20 minutes after the meeting unless you edit or stop it.' },
   { date: '2026-11-23', section: 'upcoming', text: 'Upcoming in Meetings replaces Calendar: 60 days, a month calendar and Skip or Join per meeting.' },
@@ -410,6 +411,14 @@ export const guideSections = [
         steps: [
           'Press Edit on the summary or key points (one key point per line), then Save.',
           'To rename the meeting, open More actions \u203a Rename.',
+        ],
+      },
+      {
+        id: 'md-no-meeting',
+        title: 'When no meeting took place',
+        steps: [
+          'If the recording holds only background talk, such as someone waiting for others to join, the meeting is marked No meeting. Entomate writes no decisions or action items, and drafts no follow-up email. The transcript is kept.',
+          'If that is wrong, press It was a meeting. Entomate writes the full minutes from the transcript.',
         ],
       },
       {

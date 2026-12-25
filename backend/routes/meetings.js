@@ -18,6 +18,7 @@ const meetingNotes = require('../services/meetingNotesService');
 const meetingEvents = require('../services/meetingEvents');
 const transcriptMoments = require('../services/transcriptMoments');
 const summaryTemplates = require('../services/summaryTemplates');
+const meetingHeld = require('../services/meetingHeld');
 const { loadProfile, profileGuidance } = require('../services/meetingIntelligenceProfile');
 const speakerNames = require('../services/speakerNames');
 const actionItemNudge = require('../services/actionItemNudge');
@@ -1038,13 +1039,20 @@ async function runAIPipeline(transcript, title, opts = {}) {
   // Summary template per meeting type: chosen on the meeting page, else guessed from title/attendees.
   const template = summaryTemplates.detectTemplate({ title, attendees: opts.attendees, chosen: opts.template });
   const { actionAddon, summaryAddon, sections } = profileGuidance(await loadProfile(opts.meetingId), template);
-  const summaryData = await ai.generateSummary(transcript, { addon: summaryAddon });
+  // confirmedMeeting: a person said this was a meeting, so it is not judged again.
+  const confirmed = opts.confirmedMeeting === true;
+  const summaryData = meetingHeld.applyCheck(
+    await ai.generateSummary(transcript, { addon: meetingHeld.summaryRules({ confirmed }) + summaryAddon }),
+    { confirmed },
+  );
   if (typeof summaryData?.summary !== 'string' || !summaryData.summary.trim()) {
     throw new Error('Meeting summary was empty');
   }
   summaryData.template = template;
   summaryData.sections = summaryTemplates.normalizeSections(summaryData.sections, template, sections);
-  const actionItems = opts.extractActions === false ? [] : await ai.extractActionItems(transcript, { addon: actionAddon });
+  const actionItems = opts.extractActions === false || !summaryData.meetingHeld
+    ? []
+    : await ai.extractActionItems(transcript, { addon: meetingHeld.ACTION_RULES + actionAddon });
 
   let embedding = null;
   try {
@@ -1146,6 +1154,9 @@ function firePostProcessing(savedMeeting, summaryData, savedActionItems, ctx = {
     } catch (embeddingError) {
       log.warn('Embedding generation failed:', embeddingError.message);
     }
+
+    // Only background talk was recorded: nothing to post, sync or automate.
+    if (savedMeeting.meeting_held === false) return;
 
     try {
       const bridge = await getEcosystemBridge();
@@ -1313,8 +1324,12 @@ router.post('/:id/reprocess', userOrServiceAuth, async (req, res) => {
       return res.status(404).json({ error: 'Meeting not found' });
     }
 
+    // "It was a meeting": a person overrules the check, so the minutes are written in full.
+    const confirmedMeeting = !req.isServiceRequest && req.body?.confirmedMeeting === true;
+    const overruled = confirmedMeeting && meeting.meeting_held === false;
+
     // A completed extraction can legitimately have no key points or actions.
-    if (meeting.summary && !meeting.recording_job?.summaryError) {
+    if (meeting.summary && !meeting.recording_job?.summaryError && !overruled) {
       return res.json({ success: true, alreadyProcessed: true, meetingId: id });
     }
 
@@ -1353,6 +1368,7 @@ router.post('/:id/reprocess', userOrServiceAuth, async (req, res) => {
       attendees: meeting.attendees, template: meeting.summary_template,
       extractActions: meeting.action_items_require_approval !== true,
       meetingId: id,
+      confirmedMeeting: confirmedMeeting || meeting.meeting_held === true,
     });
     const segments = Array.isArray(meeting.transcript_segments) ? meeting.transcript_segments : null;
     const actionItems = transcriptMoments.withActionItemMoments(segments, rawActionItems);
@@ -1480,9 +1496,10 @@ const followUp = require('../services/followUp');
 
 /** What the Follow-up tab needs, in one shape. */
 async function followUpPayload(req, result, orgId) {
-  const { row, parts } = result;
+  const { row, parts, meeting } = result;
   return {
     followUp: row,
+    noMeeting: meeting?.meeting_held === false,
     parts,
     autoSend: await followUp.autoSendFor(req.user.id),
     mailReady: require('../services/mailer').isConfigured(),
