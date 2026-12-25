@@ -6,8 +6,9 @@ export const CALENDAR_NAME: Record<CalendarProvider, string> = { google: 'Google
 
 export const readProvider = (raw: unknown): CalendarProvider | null => (raw === 'google' || raw === 'microsoft' ? raw : null)
 
-/** Providers the server is set up for. An older server that sends no list offers Google only. */
+/** Providers the server is set up for. An older server that sends no list offers Google only, as does one with neither set up. */
 export function offered(providers: CalendarProviders | null | undefined): CalendarProvider[] {
   if (!providers) return ['google']
-  return (['google', 'microsoft'] as const).filter((p) => providers[p] === true)
+  const ready = (['google', 'microsoft'] as const).filter((p) => providers[p] === true)
+  return ready.length ? ready : ['google']
 }

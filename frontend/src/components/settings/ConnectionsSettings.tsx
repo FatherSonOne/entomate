@@ -78,20 +78,20 @@ export default function ConnectionsSettings({ drawer, onDrawer, onCalendarChange
   )
   const st = (raw: unknown): ServiceState => (data ? serviceState(raw) : 'unknown')
 
-  // Name the calendar in use; with none connected, name Google only when it is the only choice.
-  const calProvider = data?.cal?.connected ? readProvider(data.cal.provider) : null
-  const calName = calProvider ? CALENDAR_NAME[calProvider]
-    : offered(data?.cal?.providers).length > 1 ? 'Google or Outlook calendar' : CALENDAR_NAME.google
+  // One row per calendar the server supports, so Outlook is not hidden behind a connected Google.
+  const calProvider = data?.cal?.connected ? readProvider(data.cal.provider) ?? 'google' : null
+  const calRows: Row[] = offered(data?.cal?.providers).map((p) => ({
+    key: `cal-${p}`, name: CALENDAR_NAME[p], what: 'Upcoming meetings, briefings and bot scheduling',
+    // With the other calendar in use this one is a choice, not a fault.
+    state: calProvider && p !== calProvider ? 'hold' : st(data?.cal ? data.cal.connected : undefined),
+    word: calProvider && p !== calProvider ? 'Not in use' : data?.cal?.configured && !data.cal.connected ? 'Not connected' : '',
+    action: { label: p === calProvider ? 'Manage' : 'Connect', onClick: () => onDrawer('calendar') },
+  }))
 
   const base: Row[] = [
     { key: 'lv', name: 'Logos Vision', what: 'CRM task sync through the ecosystem bridge', state: st(data?.eco?.logosVision), word: '', action: { label: 'Manage', onClick: () => onDrawer('ecosystem') } },
     { key: 'pulse', name: 'Pulse', what: 'Team recaps and alerts through the ecosystem bridge', state: st(data?.eco?.pulse), word: '', action: { label: 'Manage', onClick: () => onDrawer('ecosystem') } },
-    {
-      key: 'cal', name: calName, what: 'Upcoming meetings, briefings and bot scheduling',
-      state: st(data?.cal ? data.cal.connected : undefined),
-      word: data?.cal?.configured && !data.cal.connected ? 'Not connected' : '',
-      action: { label: 'Manage', onClick: () => onDrawer('calendar') },
-    },
+    ...calRows,
     { key: 'ai-apps', name: 'Claude and ChatGPT', what: 'Ask them about your meetings, read only', state: 'hold' as ServiceState, word: 'Optional', action: { label: 'Connect', onClick: () => onDrawer('ai-apps') } },
     { key: 'ai', name: aiName, what: 'Transcription and analysis', state: st(ai?.status), word: '' },
     { key: 'db', name: 'Database', what: 'Supabase · live query', state: st(db), word: '' },
