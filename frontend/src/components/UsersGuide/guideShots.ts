@@ -24,7 +24,7 @@ export const GUIDE_SHOTS: Readonly<Record<string, GuideShot>> = {
   },
   meetings: {
     caption: 'Start is where you record, set up a room, or send a bot. Open Meeting workspace for saved meetings.',
-    alt: 'Meetings Start with shortcuts for Record, Recording options, Start live room and Send a bot, above recent sample meetings.',
+    alt: 'Meetings Start with shortcuts for recording, live rooms and sending a bot, above recent sample meetings.',
     w: 1200, h: 669,
   },
   'mtg-mic-check': {

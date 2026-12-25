@@ -37,6 +37,8 @@ const PublicUserGuide = React.lazy(() => import('./pages/PublicUserGuide'))
 const PrivacyPolicy = React.lazy(() => import('./pages/PrivacyPolicy'))
 const Terms = React.lazy(() => import('./pages/Terms'))
 const OptOut = React.lazy(() => import('./pages/OptOut'))
+const SharedMeeting = React.lazy(() => import('./pages/SharedMeeting'))
+const ConnectApp = React.lazy(() => import('./pages/ConnectApp'))
 const DataDeletion = React.lazy(() => import('./pages/DataDeletion'))
 const NotFound = React.lazy(() => import('./pages/NotFound'))
 
@@ -82,6 +84,7 @@ export default function App() {
           <Route path="/auth/callback" element={<AuthCallback />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/meet/:id" element={<LiveMeetingRoom guest />} />
+          <Route path="/shared/:token" element={<SharedMeeting />} />
 
           <Route path="*" element={<NotFound />} />
         </Route>
@@ -125,6 +128,8 @@ export default function App() {
         {/* Workflow builder - full screen, outside Layout */}
         <Route element={<ProtectedRoute><StandaloneRoute /></ProtectedRoute>}>
           <Route path="workflows/:id" element={<WorkflowBuilder />} />
+          {/* An AI app asks to read this person's meetings (Settings › Connections). */}
+          <Route path="connect-app" element={<ConnectApp />} />
         </Route>
       </Routes>
     </BrowserRouter>

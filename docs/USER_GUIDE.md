@@ -207,13 +207,13 @@ Where you land: the live call or next meeting, open action items, agent calls, t
 
 Start a recording or live room, review saved meetings, and manage upcoming calls from Meetings.
 
-1. Open Meetings from the rail. Start gives you Recording options, Start live room, and recent meetings.
+1. Open Meetings from the rail. Start gives you Record, Send or schedule bot, and recent meetings. More ways holds Recording options and Start live room.
 2. Open Meeting workspace to search and filter saved meetings. Select a row to preview it, then open the full meeting.
 3. Open Upcoming to see your connected calendar and control where the bot joins.
 
 ### Recording in this browser
 
-1. On Meetings › Start, choose Recording options. Enter a meeting title and choose what to record.
+1. On Meetings › Start, choose More ways › Recording options. Enter a meeting title and choose what to record.
 2. Use your microphone for an in-person meeting or share a browser tab with audio for an online call. You can include your microphone with tab audio and save separate source tracks.
 3. Get everyone’s consent, then choose Start recording. During capture you can pause, resume, or pop out the recorder while you navigate.
 4. Choose Stop recording and wait for the remaining audio to save. Open the saved meeting for processing status, minutes, and transcript.
@@ -271,7 +271,7 @@ Each summary is written for the kind of meeting it was.
 
 Host a call inside Entomate and invite guests by link. Choose whether to save minutes and record participant audio.
 
-1. Open Meetings › Start › Start live room. Enter a meeting title and choose audio-only mode if you want it.
+1. Open Meetings › Start › More ways › Start live room. Enter a meeting title and choose audio-only mode if you want it.
 2. Turn on Transcribe the call and save minutes or Enable participant audio recording as needed, then choose Create room.
 3. Choose Copy guest link and share it with attendees.
 4. Check your mic and camera before entering. When participant audio recording is enabled, choose Start audio recording after everyone is ready.
@@ -336,9 +336,14 @@ One meeting: its minutes, transcript, notes and action items, with the recording
 ### Export or share the recap
 
 1. Press Export to download the recap or transcript as a PDF or Word document.
-2. Press Share recap to post to a chat channel. Email the people who were there opens the Follow-up tab.
-3. Send to CRM pushes the action items to Logos Vision.
-4. More actions › Add to calendar puts the meeting and its summary on your Google Calendar.
+2. Press Share recap, then Create link, to give anyone a read-only page of the minutes. The transcript stays off it unless you include it, and Turn off link ends access.
+3. Share recap also posts to a chat channel. Email the people who were there opens the Follow-up tab.
+4. Send to CRM pushes the action items to Logos Vision.
+5. More actions › Add to calendar puts the meeting and its summary on your Google Calendar.
+
+### Talk time
+
+1. Talk time shows each person’s share of the talking, worked out from the transcript. It appears once two or more voices are told apart: beside the minutes on desktop, under them on phone.
 
 ### Action items
 
@@ -366,7 +371,7 @@ Listen to the recorded conversation and review when people spoke, when audio dro
 
 ### Build an adjusted recap mix
 
-1. In a supported cloud recording, open Recap mixer. Make manual volume changes or choose Balance voices.
+1. In a supported cloud recording, open Audio tools, then Recap mixer. Make manual volume changes or choose Balance voices.
 2. Switch between Original Combined and the adjusted preview to hear the difference.
 3. Choose Save adjusted mix. Download the saved mix when you need a copy.
 
@@ -374,7 +379,7 @@ Listen to the recorded conversation and review when people spoke, when audio dro
 
 ### Save a private clip
 
-1. In a supported cloud recording, use Recap clips to set a start and end time or select a range on the waveform.
+1. In a supported cloud recording, open Audio tools, then use Recap clips to set a start and end time or select a range on the waveform.
 2. Choose Preview clip, then give it a name and save it.
 3. Select the saved clip to copy its link or download it from an available audio source. Link recipients need access to the meeting.
 
@@ -406,6 +411,8 @@ Your calendar for the next 60 days, and which meetings the bot will join. Replac
 2. Choose which meetings: the ones you organise, or every meeting with a video link.
 3. Entomate checks your calendar every 10 minutes and books the bot ahead of each meeting.
 4. With auto-join off, the bot only goes where you send it.
+5. The host has to let the bot in. Open a meeting and press Get the message for a short note you can send them beforehand.
+6. If the bot waits in the lobby for more than two minutes, press Record here instead to record on this device.
 
 > **Note:** Only owners and admins can send the bot or turn on auto-join.
 
@@ -525,14 +532,14 @@ Recipes that run after a meeting, on a schedule or from a webhook. Workflows and
 1. Open 05 Automations from the rail.
 2. Automations are grouped: After a meeting, and On a schedule or webhook.
 3. Use the toggle on a row to turn it on or off.
-4. Press New automation, or Browse recipes and pick one.
+4. Press New automation and pick a recipe. It turns on as soon as you add it.
 5. Click a row to rename it, see its runs, open it in the builder or delete it.
 
 ### The builder
 
 A full-screen visual editor for the steps of an automation.
 
-1. Press Open in builder, or Blank in the builder from the templates.
+1. Press Open in builder, or choose Build from scratch from the ⋯ menu.
 2. Drag steps onto the canvas and connect them.
 3. Use Test (dry run) to check what it would do before turning it on.
 4. Version history lets you roll back to an earlier version.
@@ -734,7 +741,8 @@ Settings groups Personal, Meetings & integrations, and Workspace.
 
 1. The status of each service: AI, database, Google Calendar, Logos Vision, Pulse and Slack.
 2. Press Test all to check them at once, or Set up / Manage on one.
-3. Two-way Slack is on hold until each workspace can connect its own Slack.
+3. Claude and ChatGPT: press Connect, copy the address and add it as a custom connector in either app, then choose Allow when Entomate asks. They can read your minutes, transcripts, action items, tasks and projects, and cannot change anything. Disconnect them in the same place.
+4. Two-way Slack is on hold until each workspace can connect its own Slack.
 
 ### Workspace
 
@@ -889,6 +897,8 @@ Common issues, fixes, and frequently asked questions.
 
 ## 22. What's new
 
+- **December 25, 2026** (Meetings): Share recap can make a read-only link to the minutes, and each meeting shows who talked for how long.
+- **December 25, 2026** (Settings): Settings › Integrations can connect Claude and ChatGPT, so you can ask them about your meetings. They can read, not change.
 - **November 29, 2026** (Meetings): Meetings has a Start screen and saved workspace. The browser recorder adds a private mic check, noise reduction, Auto mic level, and speaker echo warnings.
 - **November 29, 2026** (Live rooms): Host a live room with a guest link, optional transcription, live summary and task approval, and participant audio recording where available.
 - **November 29, 2026** (Recording playback, mixes & clips): Review gaps and possible echo, listen to aligned participant tracks, adjust a recap mix, and save private audio clips.
@@ -898,6 +908,7 @@ Common issues, fixes, and frequently asked questions.
 - **November 29, 2026** (Settings): Settings opens as a full page. Profile supports a photo and Appearance has a logo motion gallery.
 - **November 25, 2026** (Settings): Settings now has a grouped sidebar on desktop and a directory on phones. Profile can upload, replace or remove your photo.
 - **November 23, 2026** (Ask Entomate): History in Ask Entomate: View all conversations opens a page with every chat, search and delete.
+- **December 4, 2026** (Meeting Details): Follow-up tab: Edit fixes any part of the email before it goes, and a sent one can be corrected and sent again. It now sends on its own 2 hours after the meeting, not 20 minutes.
 - **November 23, 2026** (Meeting Details): Follow-up tab: an email to the people who were there, sent on its own 20 minutes after the meeting unless you edit or stop it.
 - **November 23, 2026** (Upcoming meetings): Upcoming in Meetings replaces Calendar: 60 days, a month calendar and Skip or Join per meeting.
 - **November 23, 2026** (Today): Today rewritten for the current page: action items, agents, decisions and schedule.

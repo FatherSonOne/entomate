@@ -5,7 +5,7 @@ import { settingsApi, workflowsApi } from '../services/api'
 import cache from '../services/apiCache'
 import { useOrg } from '../contexts/OrgContext'
 import {
-  Cell, Drawer, GroupHead, Grid, Key, Section, Signal, Switch, TextInput, TitleRule, Toggle,
+  Cell, Drawer, GroupHead, Grid, Key, Menu, Section, Signal, Switch, TextInput, TitleRule, Toggle,
 } from '../components/bench'
 import { useConfirm } from '../components/vc/ConfirmDialog'
 import { useToast } from '../components/vc/ToastProvider'
@@ -141,8 +141,10 @@ export default function Automations() {
         meta={loading ? <SkeletonBar className="en-skel-meta" /> : meta}
         actions={(
           <>
-            <Key onClick={() => setParam('new', '1')}>Browse recipes</Key>
-            <Key variant="primary" onClick={newBlank}>New automation</Key>
+            <Menu label="More automation actions" entries={[
+              { key: 'builder', label: 'Build from scratch', hint: 'Advanced', onSelect: newBlank },
+            ]} />
+            <Key variant="primary" onClick={() => setParam('new', '1')}>New automation</Key>
           </>
         )}
       />
@@ -159,7 +161,7 @@ export default function Automations() {
           {!unavailable && !loading && described.length === 0 && (
             <div className="bs-auto-empty">
               <p>No automations yet. Start with a meeting recipe: it runs every time a meeting is processed.</p>
-              <Key onClick={() => setParam('new', '1')}>Browse recipes</Key>
+              <Key onClick={() => setParam('new', '1')}>Pick a recipe</Key>
             </div>
           )}
 
@@ -524,13 +526,13 @@ function RecipesDrawer({ open, onClose, onCreated, onBlank, toast }) {
   }
 
   return (
-    <Drawer open={open} onClose={onClose} label="Recipes">
+    <Drawer open={open} onClose={onClose} label="New automation">
       <GroupHead label="After a meeting" count={meeting.length} />
       <ul className="bs-auto-tpls">{meeting.map(row)}</ul>
       <GroupHead label="On a schedule" count={other.length} />
       <ul className="bs-auto-tpls">{other.map(row)}</ul>
       <div className="bs-auto-dsec">
-        <Key onClick={onBlank}>Blank in the builder</Key>
+        <Key size="sm" onClick={onBlank}>Build from scratch</Key>
       </div>
       <p className="bs-auto-fold">A recipe turns on as soon as you add it. CRM recipes return when your workspace connects its own CRM.</p>
     </Drawer>

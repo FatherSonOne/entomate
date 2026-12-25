@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Display, Key, Led } from '../bench'
-import { askHostMessage, botNameOf, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
+import { askHostMessage, botNameOf, LOBBY_LONG_MS, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now())
@@ -34,13 +34,13 @@ function countdown(ms) {
  * before. Presentational: keys come in as `keys`, captions as `captions`.
  * `compact` is the pop-out window's layout.
  */
-export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null, captions = null, paused = false, compact = false, footer = null }) {
+export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHere = null, keys = null, captions = null, paused = false, compact = false, footer = null }) {
   const live = view.phase === 'live'
   const inLobby = view.phase === 'joining' && Boolean(view.lobbySince)
   const joinAt = Date.parse(view.joinAt)
   // The server can report "joining" in the minute before the scheduled arrival.
   const timed = Number.isFinite(joinAt) && !inLobby && (view.phase === 'scheduled' || view.phase === 'joining')
-  const now = useNow(live || timed)
+  const now = useNow(live || timed || inLobby)
   const countingDown = timed && (view.phase === 'scheduled' || joinAt > now)
   // Paused by you, or in the call without recording (e.g. a Zoom host has not allowed it):
   // never REC unless Recall says it is recording.
@@ -80,6 +80,12 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, keys = null
         </p>
       )}
       {inLobby && <AskHostKey view={view} />}
+      {inLobby && onRecordHere && now - Date.parse(view.lobbySince) >= LOBBY_LONG_MS && (
+        <div className="bs-bot-askhost">
+          <p className="bs-bot-disp-note">Still waiting. If you are in the meeting, record it on this device so nothing is lost. If the bot gets in later, both go to the same meeting.</p>
+          <Key size="sm" variant="primary" onDisplay onClick={onRecordHere}>Record here instead</Key>
+        </div>
+      )}
       {live && !paused && (refused || quiet) && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">{refused || quiet}</p>
       )}
@@ -131,9 +137,13 @@ const ago = (ms) => {
  * sheet where there is one (text, WhatsApp, Slack...), the clipboard otherwise.
  */
 export function AskHostKey({ view }) {
+  return <SendToHostKey onDisplay text={askHostMessage(view)}>Ask the host to admit it</SendToHostKey>
+}
+
+/** Shares or copies a ready-made message for the host. Entomate never sends it itself. */
+export function SendToHostKey({ text, children, onDisplay = false }) {
   const [done, setDone] = useState(null)
   const ask = async () => {
-    const text = askHostMessage(view)
     try {
       if (typeof navigator.share === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
         await navigator.share({ text })
@@ -149,8 +159,8 @@ export function AskHostKey({ view }) {
   }
   return (
     <div className="bs-bot-askhost">
-      <Key size="sm" onDisplay onClick={ask}>Ask the host to admit it</Key>
-      {done && <p className="bs-bot-disp-note" role="status">{done}</p>}
+      <Key size="sm" onDisplay={onDisplay} onClick={ask}>{children}</Key>
+      {done && <p className={onDisplay ? 'bs-bot-disp-note' : 'bs-sub'} role="status">{done}</p>}
     </div>
   )
 }

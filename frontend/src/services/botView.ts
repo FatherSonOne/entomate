@@ -146,6 +146,14 @@ export function askHostMessage(view: BotSessionView): string {
   return `Hi! My notetaker "${botNameOf(view)}" is waiting in the lobby${view.title ? ` of ${view.title}` : ''}. Could you click Admit? It takes notes for me. Thanks!`
 }
 
+/** A message to send before the meeting, so the host expects the bot and lets it in. */
+export function hostHeadsUp(title: string, botName?: string | null): string {
+  return `Hi! My notetaker "${botName || BOT_DISPLAY_NAME}" will join ${title ? `"${title}"` : 'our meeting'} to take notes for me. If it lands in the waiting room, could you click Admit? If you would rather not have it there, just tell me. Thanks!`
+}
+
+/** After this long in the lobby the host has probably not noticed: offer to record here instead. */
+export const LOBBY_LONG_MS = 2 * 60 * 1000
+
 export const isActive = (phase: BotPhase): boolean => phase === 'live' || phase === 'joining'
 
 /** "23:41", or "1:02:05" past an hour. */

@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useOutletContext } from 'react-router-dom'
 import { botsApi } from '../../services/api'
 import { Key, Led, useMediaQuery, PHONE_QUERY } from '../bench'
 import { BotLiveDisplay } from './BotDisplays'
@@ -144,6 +145,7 @@ function showDebriefReady(win) {
 
 export default function BotLive({ view, canControl, onStop, stopping, room = false }) {
   const isPhone = useMediaQuery(PHONE_QUERY)
+  const openRecorder = useOutletContext()?.openRecorder ?? null
   const live = view.phase === 'live'
   const [captions, setCaptions] = useBotCaptions(view.sessionId, live || (room && view.phase === 'joining'), room)
   const [busy, setBusy] = useState(null)
@@ -257,6 +259,9 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
   return (
     <>
       {room ? <>
+        {view.phase === 'joining' && view.lobbySince && (
+          <BotLiveDisplay view={view} canControl={false} onRecordHere={openRecorder} />
+        )}
         {canControl && (live || view.phase === 'joining') && <div className="bs-live-controls">
           {live && keys}
           <Key variant="danger" onClick={onStop} disabled={stopping || Boolean(busy)}>
@@ -270,6 +275,7 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
         canControl={canControl}
         onStop={onStop}
         stopping={stopping}
+        onRecordHere={openRecorder}
         keys={keys}
         captions={captions}
         paused={paused}

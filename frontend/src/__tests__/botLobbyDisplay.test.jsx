@@ -33,6 +33,21 @@ test('counts down to the current reservation through joining, then shows elapsed
 })
 
 describe('BotLiveDisplay lobby state', () => {
+  test('offers to record here only after two minutes in the lobby', () => {
+    vi.useFakeTimers()
+    try {
+      const onRecordHere = vi.fn()
+      render(<BotLiveDisplay view={{ ...view, lobbySince: new Date().toISOString() }} canControl={false} onRecordHere={onRecordHere} />)
+      act(() => vi.advanceTimersByTime(119_000))
+      expect(screen.queryByRole('button', { name: 'Record here instead' })).toBeNull()
+      act(() => vi.advanceTimersByTime(2_000))
+      screen.getByRole('button', { name: 'Record here instead' }).click()
+      expect(onRecordHere).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('a bot in the lobby says so and names who to admit', () => {
     render(<BotLiveDisplay view={{ ...view, lobbySince: '2026-11-30T14:20:50Z' }} canControl={false} />)
     expect(screen.getByText(/Waiting to be admitted/)).toBeTruthy()

@@ -118,6 +118,10 @@ if (process.env.NODE_ENV !== 'test') {
   ));
 }
 
+// AI apps (Claude, ChatGPT) connect here with their own tokens and rate limits, so this
+// sits ahead of the /api limiter and the Supabase session check.
+app.use(require('./routes/mcp'));
+
 // Per address, before the token check
 app.use('/api', floodLimiter);
 
@@ -239,6 +243,7 @@ app.get('/api/health', async (req, res) => {
 // Meetings
 // Notes first: its own router, scoped to one meeting (private-or-team rule in the service).
 app.use('/api/meetings/:meetingId/notes', require('./routes/meetingNotes'));
+app.use('/api/meetings/:meetingId/share-link', require('./routes/meetingShare'));
 app.use('/api/meetings', require('./routes/meetings'));
 app.use('/api/live-meeting-rooms', require('./routes/liveMeetingRooms'));
 // In-browser recorder (no bot): audio pieces in, transcript out.
@@ -338,6 +343,12 @@ app.use('/api/push', require('./routes/push'));
 
 // Workspace invite emails
 app.use('/api/workspace-invites', require('./routes/workspaceInvites'));
+
+// Shared minutes: the token in the address is the permission
+app.use('/api/shared', require('./routes/shared'));
+
+// AI app connections of the signed-in person
+app.use('/api/mcp-connections', require('./routes/mcpConnections'));
 
 // Public consent / opt-out endpoints (P1.7 Slice 2). Token-authenticated;
 // no Supabase JWT required. See backend/routes/consent.js.

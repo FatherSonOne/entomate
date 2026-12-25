@@ -267,6 +267,7 @@ describe('RecordingPlayer', () => {
       const original = await screen.findByTestId('recording-player') as HTMLAudioElement
       Object.defineProperty(original, 'duration', { value: 60 })
       fireEvent.loadedMetadata(original)
+      fireEvent.click(screen.getByRole('button', { name: 'Audio tools' }))
       fireEvent.click(screen.getByRole('button', { name: 'Recap mixer' }))
       const balance = screen.getByRole('button', { name: 'Balance voices' })
       await waitFor(() => expect(balance).toBeEnabled())
@@ -303,6 +304,7 @@ describe('RecordingPlayer', () => {
         audioTracks={{ p1: { pieces: 1, durationMs: 60_000, label: 'Host' }, p2: { pieces: 1, durationMs: 60_000, label: 'Guest' } }} />)
       const source = screen.getByRole('combobox', { name: 'Audio source' })
       expect(source).toHaveValue('')
+      fireEvent.click(screen.getByRole('button', { name: 'Audio tools' }))
       fireEvent.click(screen.getByRole('button', { name: 'Recap mixer' }))
       const scan = screen.getByRole('button', { name: 'Find mic bleed from playhead' })
       await waitFor(() => expect(scan).toBeEnabled())
@@ -449,6 +451,7 @@ describe('RecordingPlayer', () => {
       render(<RecordingPlayer meetingId={MEETING} durationMs={60_000}
         audioTracks={{ mic: { pieces: 2, durationMs: 60_000 }, tab: { pieces: 2, durationMs: 60_000 } }}
         echoRanges={[{ startMs: 7240, endMs: 11_550 }]} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Audio tools' }))
       const open = screen.getByRole('button', { name: 'Review echo repair' })
       fireEvent.click(open)
       const panel = within(screen.getByRole('region', { name: 'Echo repair' }))

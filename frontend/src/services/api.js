@@ -1501,6 +1501,21 @@ async function entoAiAction(method, path, body, root = 'actions') {
   return { ...(data || {}), ok: response.ok && data?.ok !== false, status: response.status }
 }
 
+// Read-only link to a meeting's minutes
+export const shareLinkApi = {
+  get: (meetingId) => api.get(`/meetings/${meetingId}/share-link`, { _noCache: true }),
+  save: (meetingId, includeTranscript) => api.put(`/meetings/${meetingId}/share-link`, { includeTranscript }),
+  revoke: (meetingId) => api.delete(`/meetings/${meetingId}/share-link`),
+}
+
+// AI apps (Claude, ChatGPT) that may read this person's meetings
+export const aiAppsApi = {
+  list: () => api.get('/mcp-connections', { _noCache: true }),
+  request: (clientId, redirectUri) => api.get('/mcp-connections/request', { params: { client_id: clientId, redirect_uri: redirectUri }, _noCache: true }),
+  approve: (request) => api.post('/mcp-connections/approve', request, { skipRetry: true }),
+  disconnect: (id) => api.delete(`/mcp-connections/${id}`),
+}
+
 // Create default export with all APIs
 const apiClient = {
   // Base axios instance

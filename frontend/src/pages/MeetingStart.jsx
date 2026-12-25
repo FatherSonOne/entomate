@@ -10,6 +10,7 @@ import { liveRoomsApi, meetingsApi } from '../services/api'
 import { formatLength, meetingDate, meetingLengthMs, meetingStatus } from '../services/meetingView'
 
 export default function MeetingStart() {
+  const [moreWays, setMoreWays] = useState(false)
   const { openRecorder, quickRecord, recorderActive, recordingVersion } = useOutletContext()
   const [recent, setRecent] = useState([])
   const [rooms, setRooms] = useState([])
@@ -42,9 +43,11 @@ export default function MeetingStart() {
           <Key onDisplay variant="primary" aria-describedby="meeting-record-confirmation" onClick={recorderActive ? openRecorder : quickRecord} icon={<Mic aria-hidden="true" />}>
             {recorderActive ? 'Open recorder' : 'Record'}
           </Key>
-          {!recorderActive && <Key onDisplay onClick={openRecorder}>Recording options</Key>}
-          <Link className="bs-key on-display" to={ROOM}><Video aria-hidden="true" />Start live room</Link>
-          <SendBotKey />
+          <SendBotKey onDisplay />
+          {moreWays ? <>
+            {!recorderActive && <Key onDisplay onClick={openRecorder}>Recording options</Key>}
+            <Link className="bs-key on-display" to={ROOM}><Video aria-hidden="true" />Start live room</Link>
+          </> : <Key onDisplay aria-expanded={false} onClick={() => setMoreWays(true)}>More ways</Key>}
         </div>
       </Display>
       <BotNow />

@@ -255,4 +255,4 @@ function generateMeetingDocument(meeting, { actionItems = [], timeZone, kind, fo
   return format === 'docx' ? renderDocx(model) : renderPDF(model);
 }
 
-module.exports = { generateMeetingDocument };
+module.exports = { meetingAttendees, generateMeetingDocument };

@@ -14,6 +14,8 @@ import { TranscriptRepair } from '../components/meetings/TranscriptRepair'
 import { RecapReview } from '../components/meetings/RecapReview'
 import { MeetingNavigation, WORKSPACE } from '../components/meetings/MeetingNavigation'
 import { subscribeTrail, trailFor, trailVersion } from '../services/navTrail'
+import TalkTime from '../components/meetings/TalkTime'
+import ShareLink from '../components/meetings/ShareLink'
 import TimecodeButton from '../components/meetings/TimecodeButton'
 import CarryForward from '../components/meetings/CarryForward'
 import RecordingStatus from '../components/meetings/RecordingStatus'
@@ -931,6 +933,7 @@ export default function MeetingDetail() {
     <div className="bs-mtg-context">
       {askbox}
       <CarryForward data={carryForward} title="From earlier meetings" />
+      <TalkTime segments={transcriptSegments} />
       {/* Transcript and sync stay in view while the minutes scroll (desktop). */}
       <div className="bs-mtg-follow">
       <section id="meeting-transcript" className="bs-mtg-transcript" aria-labelledby="meeting-transcript-heading">
@@ -1210,6 +1213,7 @@ export default function MeetingDetail() {
                 <Section id="meeting-notes-heading" title="Notes" level={3} aside="Private unless you share with the team" />
                 <div className="bs-skin bs-mtg-notes"><MeetingNotesPanel meetingId={id} /></div>
               </section>
+              {isPhone && <TalkTime segments={transcriptSegments} />}
               {/* The context column is hidden on phone; its one-line sync status sits here instead. */}
               {isPhone && <div className="bs-mtg-sync"><EcosystemSyncStatus meetingId={id} /></div>}
             </TabPanel>
@@ -1296,12 +1300,13 @@ export default function MeetingDetail() {
       >
         <div className="bs-mtg-share">
           <h2 className="bs-h2">{meeting.title}</h2>
-          <p className="bs-sub">Posts the summary, decisions and action items to a team chat channel. Private notes are never included.</p>
+          <ShareLink key={meeting.id} meetingId={meeting.id} hasTranscript={Boolean(transcriptSegments)} />
           {meeting.chat_posted && (
             <Signal tone="mint">Posted to {meeting.posted_to_channels?.join(', ') || 'chat'}</Signal>
           )}
           <div className="bs-mtg-share-field">
-            <span className="bs-lbl">Channel</span>
+            <span className="bs-lbl">Post to team chat</span>
+            <p className="bs-sub">Posts the summary, decisions and action items to a channel. Private notes are never included.</p>
             <div className="bs-skin">
               <ChatChannelSelector
                 selectedChannel={selectedChannel}

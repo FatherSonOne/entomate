@@ -25,6 +25,13 @@ const PUBLIC = {
   'consent.js': ['GET /opt-out/:token', 'POST /opt-out/:token'], // emailed opt-out links
   'dataDeletion.js': ['POST /'], // public GDPR request form
   'liveMeetingRooms.js': ['POST /daily-recording-webhook'], // Daily's HMAC signature checked in the handler
+  'mcp.js': [
+    'GET /.well-known/oauth-protected-resource,/.well-known/oauth-protected-resource/mcp', // OAuth discovery
+    'GET /.well-known/oauth-authorization-server', // OAuth discovery
+    'POST /oauth/register', 'POST /oauth/token', // OAuth: apps register, then swap a one-time code
+    '_ALL /mcp', // 405 for anything but POST, which needs a token
+  ],
+  'shared.js': ['GET /:token'], // read-only minutes; the unguessable token is the permission
   'slack.js': ['GET /status'],
   'templates.js': ['GET /', 'GET /categories', 'GET /:id', 'GET /:id/preview', 'GET /stats/popular'], // public catalog
   'webhooks.js': ['_ALL /:webhookIdentifier'], // per-webhook auth (validateAuthentication)

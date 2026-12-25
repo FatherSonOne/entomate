@@ -7,6 +7,8 @@ import BriefControls from './BriefControls'
 import MeetingProfileField from '../intelligence/MeetingProfileField'
 import UpcomingFollowUp from './UpcomingFollowUp'
 import { BookingStatus, ManualBooking, arrivalLabel, roomLabel } from '../bot/Booking'
+import { SendToHostKey } from '../bot/BotDisplays'
+import { hostHeadsUp } from '../../services/botView'
 import { calendarApi, entoAiApi, meetingsApi } from '../../services/api'
 import { tokensMatch, type EntoProposal } from '../EntoAssistant/ProposalCard'
 import { requestMeetingBrief, requestThread } from '../EntoAssistant/threadSignal'
@@ -399,7 +401,7 @@ function UpcomingProfile({ workspaceId, eventKey }: { workspaceId: string; event
 }
 
 function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, onFollowUp, openAssistant }: { event: UpcomingEvent; autoJoinOn: boolean; busy: boolean; onDecide: (e: UpcomingEvent, d: 'skip' | 'join' | null) => void; defaultLead: number; onBooked: () => void; onFollowUp: (e: UpcomingEvent, pref: FollowUpPref | null) => void; openAssistant?: () => void }): React.ReactElement {
-  const workspace = useOrgSafe() as { org: { id: string } | null; myRole: string | null } | null
+  const workspace = useOrgSafe() as { org: { id: string; settings?: { bot_name?: string } } | null; myRole: string | null } | null
   const [carry, setCarry] = useState<CarryForwardData | null>(null)
   const plan = botPlan(event, autoJoinOn)
   const d = startDate(event)
@@ -439,6 +441,13 @@ function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, onFoll
           {['in_call', 'joining'].includes(event.botStatus ?? '') && <Link className="bs-key sm" to={`/bot/live/${event.botSessionId}`}>Open live room</Link>}
           {event.botMeetingId && <Link className="bs-key sm" to={`/meetings/${event.botMeetingId}`}>{event.botStatus === 'completed' ? 'Open the minutes' : 'Open meeting'}</Link>}
         </p>
+      )}
+      {plan.goes && plan.tone !== 'live' && d.getTime() > Date.now() && event.organizer !== 'you' && (
+        <section className="bs-up-prep-sec">
+          <Section title="Tell the host" level={3} />
+          <p className="bs-up-prep-people">The host has to let the bot in. A short message beforehand saves waiting in the lobby.</p>
+          <SendToHostKey text={hostHeadsUp(event.title, workspace?.org?.settings?.bot_name)}>Get the message</SendToHostKey>
+        </section>
       )}
       {plan.goes && event.joinAt && ['owner', 'admin'].includes(workspace?.myRole ?? '') && <section className="bs-bot-field">
         <strong>{arrivalLabel(event.joinAt)}</strong>

@@ -57,9 +57,6 @@ function Room({ sessionId, orgId }) {
         {bot.phase === 'live' && <RoomClock bot={bot} />}</div>} />
     {error && <p className="bs-bot-note" role="status">{error}</p>}
     {bot.failure && <p className="bs-bot-note" role="status">{bot.failure}</p>}
-    {bot.phase === 'joining' && bot.lobbySince && <p className="bs-bot-note" role="status">
-      Waiting since {stamp(bot.lobbySince)}. Ask the host to admit {botName}.
-    </p>}
     {bot.phase === 'scheduled' && bot.joinAt && <p className="bs-bot-note">Scheduled for {arrivalLabel(bot.joinAt)}.</p>}
     {bot.meetingReady && <p><Link className="bs-key sm" to={`/meetings/${bot.meetingId}`}>Open meeting</Link></p>}
     <details className="bs-room-mobile-profile">

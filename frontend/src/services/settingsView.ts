@@ -32,12 +32,12 @@ export const SETTINGS_GROUPS = [
 
 type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 export type SectionId = SettingsGroup['sections'][number]['id']
-export type DrawerId = 'invite' | 'learning' | 'ecosystem' | 'slack' | 'calendar'
+export type DrawerId = 'invite' | 'learning' | 'ecosystem' | 'slack' | 'calendar' | 'ai-apps'
 type SectionDef = SettingsGroup['sections'][number]
 
 export const SECTIONS = SETTINGS_GROUPS.flatMap<SectionDef>((group) => group.sections)
 const DRAWER_SECTIONS: Readonly<Record<DrawerId, SectionId>> = {
-  invite: 'people', learning: 'agents', ecosystem: 'connections', slack: 'connections', calendar: 'connections',
+  invite: 'people', learning: 'agents', ecosystem: 'connections', slack: 'connections', calendar: 'connections', 'ai-apps': 'connections',
 }
 
 export function isDrawerId(value: string | null): value is DrawerId {

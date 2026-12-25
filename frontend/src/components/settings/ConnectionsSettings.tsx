@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { calendarApi, checkHealth, integrationsApi } from '../../services/api'
 import { authFetch } from '../../services/authFetch'
 import EcosystemSettings from '../EcosystemSettings'
+import AiAppsSettings from './AiAppsSettings'
 import SlackSettings from './SlackSettings'
 import CalendarConnectionSettings from './CalendarConnectionSettings'
 import { Drawer, Key, Signal } from '../bench'
@@ -85,6 +86,7 @@ export default function ConnectionsSettings({ drawer, onDrawer, onCalendarChange
       word: data?.cal?.configured && !data.cal.connected ? 'Not connected' : '',
       action: { label: 'Manage', onClick: () => onDrawer('calendar') },
     },
+    { key: 'ai-apps', name: 'Claude and ChatGPT', what: 'Ask them about your meetings, read only', state: 'hold' as ServiceState, word: 'Optional', action: { label: 'Connect', onClick: () => onDrawer('ai-apps') } },
     { key: 'ai', name: aiName, what: 'Transcription and analysis', state: st(ai?.status), word: '' },
     { key: 'db', name: 'Database', what: 'Supabase · live query', state: st(db), word: '' },
     { key: 'slack', name: 'Slack', what: 'Two-way Slack waits on per-workspace connect', state: 'hold' as ServiceState, word: 'On hold', action: { label: 'Set up', onClick: () => onDrawer('slack') } },
@@ -119,6 +121,9 @@ export default function ConnectionsSettings({ drawer, onDrawer, onCalendarChange
             onDisconnect={() => { onCalendarChange(); return load() }}
           />
         )}
+      </Drawer>
+      <Drawer open={drawer === 'ai-apps'} onClose={() => onDrawer(null)} label="Claude and ChatGPT">
+        {drawer === 'ai-apps' && <AiAppsSettings />}
       </Drawer>
       <Drawer open={drawer === 'slack'} onClose={() => onDrawer(null)} label="Slack">
         <p className="bs-set-note">Two-way Slack is on hold until each workspace can connect its own Slack. Recaps to a channel still work when the server has a Slack bot token.</p>

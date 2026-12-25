@@ -88,6 +88,8 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
 ) {
   const [clipsOpen, setClipsOpen] = useState(Boolean(sharedClipId))
   const [mixerOpen, setMixerOpen] = useState(false)
+  // Downloads, mixer, clips and echo repair: useful now and then, so they wait behind one key.
+  const [toolsOpen, setToolsOpen] = useState(Boolean(sharedClipId))
   const [echoRepairOpen, setEchoRepairOpen] = useState(false)
   const [selectedEcho, setSelectedEcho] = useState<number>()
   const echoPreviewAudio = useRef<HTMLAudioElement>(null)
@@ -127,7 +129,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
   const measuring = useRef(false)
   const renewed = useRef(false)
   const lastSecond = useRef<number | null>(null)
-  useEffect(() => { if (sharedClipId) setClipsOpen(true) }, [sharedClipId])
+  useEffect(() => { if (sharedClipId) { setClipsOpen(true); setToolsOpen(true) } }, [sharedClipId])
   useEffect(() => () => {
     if (previewFrame.current !== undefined) cancelAnimationFrame(previewFrame.current)
   }, [])
@@ -162,9 +164,12 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
     && !gaps.some(gap => (gap.track === 'mic' || gap.track === 'tab')
       && gap.startMs < repairEnd && (gap.endMs ?? Infinity) > selectedEchoRange.startMs)
   const canClip = !audioRemoved && cloudRoom === true && clipDuration > 0 && !waveformReplacement
-  const clipShown = canClip && clipsOpen
+  const clipShown = canClip && toolsOpen && clipsOpen
+  const hasTools = !audioRemoved && (cloudRoom === true || participantTracks.length > 0 || Boolean(canRepairEcho))
+  const toolsShown = hasTools && toolsOpen
+  const tracksNeedAttention = participantTracks.some(name => ['partial', 'missing'].includes(audioTracks?.[name]?.status ?? ''))
   const canMix = canClip && participantTracks.some(name => (audioTracks?.[name]?.durationMs ?? 0) > 0)
-  const mixerShown = canMix && mixerOpen
+  const mixerShown = canMix && toolsOpen && mixerOpen
   const mixer = useRecordingMix(meetingId, canMix && (mixerShown || clipShown), audio => {
     const changed = adjustedAudio.current !== audio
     adjustedAudio.current = audio
@@ -580,7 +585,14 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
         </label>
       )}
       {!audioRemoved && audioTracks && !roomRecording && <TrackSaveStatus tracks={trackSaveStates} final />}
-      {!audioRemoved && participantTracks.length > 0 && (
+      {hasTools && <div className="flex flex-wrap items-center gap-2">
+        <Key size="sm" aria-expanded={toolsOpen} onClick={() => {
+          setToolsOpen(!toolsOpen)
+          setDrawingClip(false)
+          clipDrag.current = null
+        }}>{toolsOpen ? 'Close audio tools' : 'Audio tools'}</Key>
+      </div>}
+      {(toolsShown || (!audioRemoved && tracksNeedAttention)) && participantTracks.length > 0 && (
         <ul aria-label="Participant track status">
           {participantTracks.map(track => {
             const status = audioTracks?.[track]?.status
@@ -589,7 +601,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
           })}
         </ul>
       )}
-      {!audioRemoved && cloudRoom && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Aligned track downloads">
+      {toolsShown && cloudRoom && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Aligned track downloads">
         <Key size="sm" disabled={downloading} onClick={() => void download(false)}>Download {originalTrack ? labelOf(originalTrack) : 'Combined'}</Key>
         {availableTracks.length > 0 && <Key size="sm" disabled={downloading} onClick={() => void download(true)}>
           {downloading ? 'Preparing download…' : 'Download all tracks (ZIP)'}
@@ -774,14 +786,14 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, RecordingPlayer
                 )
               })}
             </div>
-            {canRepairEcho && <Key size="sm" aria-expanded={echoRepairOpen} onClick={() => {
+            {toolsShown && canRepairEcho && <Key size="sm" aria-expanded={echoRepairOpen} onClick={() => {
               if (!echoRepairOpen) {
                 audioRef.current?.pause()
                 if (pending.current) pending.current.play = false
               }
               setEchoRepairOpen(!echoRepairOpen)
             }}>{echoRepairOpen ? 'Close echo repair' : 'Review echo repair'}</Key>}
-            {canRepairEcho && echoRepairOpen && <RecordingEchoRepair
+            {toolsShown && canRepairEcho && echoRepairOpen && <RecordingEchoRepair
               key={selectedEchoRange.startMs} meetingId={meetingId} durationMs={clipDuration}
               marker={{ startMs: selectedEchoRange.startMs, endMs: repairEnd }} position={position}
               audioRef={echoPreviewAudio} onPlay={() => audioRef.current?.pause()} />}

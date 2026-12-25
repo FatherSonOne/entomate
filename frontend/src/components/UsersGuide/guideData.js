@@ -2,7 +2,7 @@
 // Update the version when guide content changes, then run
 // node frontend/scripts/sync-user-guide-source.mjs from the repo root.
 
-export const guideVersion = '2026-11-29'
+export const guideVersion = '2026-12-25'
 export const guideUpdated = '2026-11-29'
 
 // ─── Version key for localStorage new-feature detection ───────────────────
@@ -23,6 +23,8 @@ export const CATEGORIES = [
 // Add a line here (and bump guideVersion) whenever a section changes.
 
 export const GUIDE_CHANGES = [
+  { date: '2026-12-25', section: 'meetings', text: 'Share recap can make a read-only link to the minutes, and each meeting shows who talked for how long.' },
+  { date: '2026-12-25', section: 'settings', text: 'Settings \u203a Integrations can connect Claude and ChatGPT, so you can ask them about your meetings. They can read, not change.' },
   { date: '2026-11-29', section: 'meetings', text: 'Meetings has a Start screen and saved workspace. The browser recorder adds a private mic check, noise reduction, Auto mic level, and speaker echo warnings.' },
   { date: '2026-11-29', section: 'live-rooms', text: 'Host a live room with a guest link, optional transcription, live summary and task approval, and participant audio recording where available.' },
   { date: '2026-11-29', section: 'recording-playback', text: 'Review gaps and possible echo, listen to aligned participant tracks, adjust a recap mix, and save private audio clips.' },
@@ -276,7 +278,7 @@ export const guideSections = [
     title: 'Meetings',
     summary: 'Start a recording or live room, review saved meetings, and manage upcoming calls from Meetings.',
     steps: [
-      'Open Meetings from the rail. Start gives you Recording options, Start live room, and recent meetings.',
+      'Open Meetings from the rail. Start gives you Record, Send or schedule bot, and recent meetings. More ways holds Recording options and Start live room.',
       'Open Meeting workspace to search and filter saved meetings. Select a row to preview it, then open the full meeting.',
       'Open Upcoming to see your connected calendar and control where the bot joins.',
     ],
@@ -285,7 +287,7 @@ export const guideSections = [
         id: 'mtg-recording',
         title: 'Recording in this browser',
         steps: [
-          'On Meetings › Start, choose Recording options. Enter a meeting title and choose what to record.',
+          'On Meetings › Start, choose More ways › Recording options. Enter a meeting title and choose what to record.',
           'Use your microphone for an in-person meeting or share a browser tab with audio for an online call. You can include your microphone with tab audio and save separate source tracks.',
           'Get everyone’s consent, then choose Start recording. During capture you can pause, resume, or pop out the recorder while you navigate.',
           'Choose Stop recording and wait for the remaining audio to save. Open the saved meeting for processing status, minutes, and transcript.',
@@ -356,7 +358,7 @@ export const guideSections = [
     title: 'Live rooms',
     summary: 'Host a call inside Entomate and invite guests by link. Choose whether to save minutes and record participant audio.',
     steps: [
-      'Open Meetings › Start › Start live room. Enter a meeting title and choose audio-only mode if you want it.',
+      'Open Meetings › Start › More ways › Start live room. Enter a meeting title and choose audio-only mode if you want it.',
       'Turn on Transcribe the call and save minutes or Enable participant audio recording as needed, then choose Create room.',
       'Choose Copy guest link and share it with attendees.',
       'Check your mic and camera before entering. When participant audio recording is enabled, choose Start audio recording after everyone is ready.',
@@ -451,9 +453,17 @@ export const guideSections = [
         title: 'Export or share the recap',
         steps: [
           'Press Export to download the recap or transcript as a PDF or Word document.',
-          'Press Share recap to post to a chat channel. Email the people who were there opens the Follow-up tab.',
+          'Press Share recap, then Create link, to give anyone a read-only page of the minutes. The transcript stays off it unless you include it, and Turn off link ends access.',
+          'Share recap also posts to a chat channel. Email the people who were there opens the Follow-up tab.',
           'Send to CRM pushes the action items to Logos Vision.',
           'More actions \u203a Add to calendar puts the meeting and its summary on your Google Calendar.',
+        ],
+      },
+      {
+        id: 'md-talk-time',
+        title: 'Talk time',
+        steps: [
+          'Talk time shows each person\u2019s share of the talking, worked out from the transcript. It appears once two or more voices are told apart: beside the minutes on desktop, under them on phone.',
         ],
       },
       {
@@ -493,7 +503,7 @@ export const guideSections = [
         id: 'recap-mixer',
         title: 'Build an adjusted recap mix',
         steps: [
-          'In a supported cloud recording, open Recap mixer. Make manual volume changes or choose Balance voices.',
+          'In a supported cloud recording, open Audio tools, then Recap mixer. Make manual volume changes or choose Balance voices.',
           'Switch between Original Combined and the adjusted preview to hear the difference.',
           'Choose Save adjusted mix. Download the saved mix when you need a copy.',
         ],
@@ -503,7 +513,7 @@ export const guideSections = [
         id: 'recap-clips',
         title: 'Save a private clip',
         steps: [
-          'In a supported cloud recording, use Recap clips to set a start and end time or select a range on the waveform.',
+          'In a supported cloud recording, open Audio tools, then use Recap clips to set a start and end time or select a range on the waveform.',
           'Choose Preview clip, then give it a name and save it.',
           'Select the saved clip to copy its link or download it from an available audio source. Link recipients need access to the meeting.',
         ],
@@ -547,6 +557,8 @@ export const guideSections = [
           'Choose which meetings: the ones you organise, or every meeting with a video link.',
           'Entomate checks your calendar every 10 minutes and books the bot ahead of each meeting.',
           'With auto-join off, the bot only goes where you send it.',
+          'The host has to let the bot in. Open a meeting and press Get the message for a short note you can send them beforehand.',
+          'If the bot waits in the lobby for more than two minutes, press Record here instead to record on this device.',
         ],
         note: 'Only owners and admins can send the bot or turn on auto-join.',
       },
@@ -664,7 +676,7 @@ export const guideSections = [
       'Open 05 Automations from the rail.',
       'Automations are grouped: After a meeting, and On a schedule or webhook.',
       'Use the toggle on a row to turn it on or off.',
-      'Press New automation, or Browse recipes and pick one.',
+      'Press New automation and pick a recipe. It turns on as soon as you add it.',
       'Click a row to rename it, see its runs, open it in the builder or delete it.',
     ],
     subsections: [
@@ -673,7 +685,7 @@ export const guideSections = [
         title: 'The builder',
         description: 'A full-screen visual editor for the steps of an automation.',
         steps: [
-          'Press Open in builder, or Blank in the builder from the templates.',
+          'Press Open in builder, or choose Build from scratch from the ⋯ menu.',
           'Drag steps onto the canvas and connect them.',
           'Use Test (dry run) to check what it would do before turning it on.',
           'Version history lets you roll back to an earlier version.',
@@ -982,6 +994,7 @@ export const guideSections = [
         steps: [
           'The status of each service: AI, database, Google Calendar, Logos Vision, Pulse and Slack.',
           'Press Test all to check them at once, or Set up / Manage on one.',
+          'Claude and ChatGPT: press Connect, copy the address and add it as a custom connector in either app, then choose Allow when Entomate asks. They can read your minutes, transcripts, action items, tasks and projects, and cannot change anything. Disconnect them in the same place.',
           'Two-way Slack is on hold until each workspace can connect its own Slack.',
         ],
       },
