@@ -312,7 +312,7 @@ describe('ingestBotTranscript', () => {
 
   describe('a call where no meeting took place', () => {
     const noise = {
-      meetingHeld: false, summary: 'Background household talk was recorded.',
+      recordingOf: 'waiting_or_background', summary: 'Background household talk was recorded.',
       keyPoints: ['Errands'], decisions: ['Someone will run errands'], topics: ['Errands'],
       nextSteps: ['Pick up'], sections: [{ title: 'Wins', items: ['x'] }], sentiment: 'Neutral', sentimentScore: 0.5,
     };
@@ -338,7 +338,7 @@ describe('ingestBotTranscript', () => {
     });
 
     test('a missing answer counts as a meeting', async () => {
-      await run({ ...noise, meetingHeld: undefined });
+      await run({ ...noise, recordingOf: undefined });
       expect(saved()).toMatchObject({ meeting_held: true, decisions: ['Someone will run errands'] });
       expect(mockDb.action_items).toHaveLength(1);
       expect(meetingEvents.handleMeetingProcessed).toHaveBeenCalled();
@@ -356,7 +356,7 @@ describe('ingestBotTranscript', () => {
       await flush();
       expect(saved()).toMatchObject({ meeting_held: true, summary: 'They planned the week.', decisions: ['Someone will run errands'] });
       expect(mockDb.action_items).toHaveLength(1);
-      expect(ai.generateSummary.mock.lastCall[1].addon).not.toContain('DID A MEETING TAKE PLACE');
+      expect(ai.generateSummary.mock.lastCall[1].addon).not.toContain('WHAT WAS RECORDED');
     });
   });
 
