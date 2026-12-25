@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Key, Section, Signal, Switch } from '../bench'
+import { Key, Signal, Switch } from '../bench'
 import { calendarApi } from '../../services/api'
 import { followUpGuests, readFollowUp, type FollowUpMode, type FollowUpPref, type UpcomingEvent } from '../../services/upcomingView'
 
@@ -81,7 +81,6 @@ export default function UpcomingFollowUp({ event, onSaved }: Props): React.React
 
   return (
     <section className="bs-up-fu" aria-label="Follow-up email">
-      <Section title="Follow-up email" level={3} />
       {!pref && (
         <p className="bs-up-fu-ask">
           <Signal tone="brand">Not set</Signal>

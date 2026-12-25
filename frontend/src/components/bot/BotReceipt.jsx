@@ -7,9 +7,11 @@
 
 import React, { useEffect, useState } from 'react'
 import { Check, Copy, X } from 'lucide-react'
-import { Drawer, Key, Signal } from '../bench'
+import { Link } from 'react-router-dom'
+import { Drawer, Key, Section, Signal } from '../bench'
 import { SkeletonRows } from '../PageSkeleton'
 import { botsApi } from '../../services/api'
+import { runTitle } from '../../services/botView'
 
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
 const day = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
@@ -31,12 +33,16 @@ export function ArchiveAction({ run, onChanged, disabled = false }) {
     } finally { setBusy(false) }
   }
   return <span>
-    <Key size="sm" disabled={busy || disabled} onClick={change}>{busy ? 'Saving…' : run.archivedAt ? 'Restore run' : 'Archive run'}</Key>
+    <Key size="sm" disabled={busy || disabled} onClick={change}>{busy ? 'Saving…' : run.archivedAt ? 'Restore' : 'Archive'}</Key>
     {error && <span role="alert">{error}</span>}
   </span>
 }
 
-export default function BotReceipt({ sessionId, onClose, run, onChanged }) {
+/**
+ * `next`: the next meeting with this title that a bot will join, for a run that never got in.
+ * @param {any} props
+ */
+export default function BotReceipt({ sessionId, onClose, run, onChanged, next = null }) {
   const [receipt, setReceipt] = useState(null)
   const [error, setError] = useState(null)
   const [copied, setCopied] = useState(false)
@@ -64,7 +70,7 @@ export default function BotReceipt({ sessionId, onClose, run, onChanged }) {
     <Drawer
       open={Boolean(sessionId)}
       onClose={onClose}
-      label="Bot receipt"
+      label="What happened"
       footer={<>
         {receipt && (
         <Key onClick={copy}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{copied ? 'Copied' : 'Copy receipt'}</Key>
@@ -72,6 +78,7 @@ export default function BotReceipt({ sessionId, onClose, run, onChanged }) {
         {run && <ArchiveAction key={run.sessionId} run={run} onChanged={onChanged} />}
       </>}
     >
+      {run && <h2 className="bs-up-prep-h">{runTitle(run)}</h2>}
       {error && <p className="bs-bot-note bs-bot-err" role="alert">{error}</p>}
       {!receipt && !error && <SkeletonRows label="Loading the receipt" count={5} />}
       {receipt && (
@@ -94,6 +101,14 @@ export default function BotReceipt({ sessionId, onClose, run, onChanged }) {
           </p>
         </div>
       )}
+      {run?.missed && <section className="bs-bot-next">
+        <Section title="Next time" level={3} />
+        {next ? <>
+          <p>The next one is on {day(next.start)}. Tell the host before it starts, so they expect the bot.</p>
+          <Link className="bs-key" to={`/meetings/upcoming?event=${encodeURIComponent(next.id)}`}>Prepare that call</Link>
+        </> : <p>Tell the host before the call. <Link to="/meetings/upcoming">Upcoming</Link> shows who has not been told.</p>}
+      </section>}
+      {run?.meetingId && !run.missed && <p><Link className="bs-key" to={`/meetings/${run.meetingId}`}>Open the meeting</Link></p>}
     </Drawer>
   )
 }

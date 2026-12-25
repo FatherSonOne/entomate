@@ -1,6 +1,6 @@
 /**
- * Send the bot: paste a link, confirm consent, go. Used inline on the Bot
- * page and in the "Send a bot" drawer (Meetings, Today, phone). Invitees for
+ * Send the bot: paste a link, confirm consent, go. Used in the "Send a
+ * bot" panel (Bot page, Meetings, Today). Invitees for
  * the opt-out email sit behind a disclosure; the bot's name is a workspace
  * setting, not a per-launch field. The consent line adapts to the
  * workspace's jurisdiction, with the full note behind "Why".
@@ -12,7 +12,7 @@ import { Loader2 } from 'lucide-react'
 import { useOrgSafe } from '../../contexts/OrgContext'
 import { settingsApi, botsApi } from '../../services/api'
 import { Key, Switch, TextInput, TextArea } from '../bench'
-import { BOT_LAUNCHED_EVENT } from '../../services/botView'
+import { BOT_LAUNCHED_EVENT, PLATFORM_LABEL } from '../../services/botView'
 import MeetingProfileField from '../intelligence/MeetingProfileField'
 import BotArrival, { useBotArrival } from './BotArrival'
 
@@ -29,6 +29,17 @@ export function detectPlatform(url) {
   if (u.includes('zoom.us')) return 'zoom'
   if (u.includes('teams.microsoft') || u.includes('teams.live')) return 'teams'
   return 'meet'
+}
+
+/** The platform when the link says it plainly; null for a vanity or company link we have to ask about. */
+export function knownPlatform(url) {
+  try {
+    const host = new URL(String(url || '').trim()).hostname.toLowerCase()
+    if (host === 'meet.google.com') return 'meet'
+    if (/(^|\.)zoom\.us$/.test(host)) return 'zoom'
+    if (/(^|\.)teams\.(microsoft|live)\.com$/.test(host)) return 'teams'
+  } catch { /* still typing */ }
+  return null
 }
 
 export function isMeetingUrl(url) {
@@ -73,7 +84,7 @@ export function launchError(err) {
   return 'The bot could not be sent. Check the link and try again in a minute.'
 }
 
-export default function SendBotForm({ onLaunched, autoFocus = false }) {
+export default function SendBotForm({ onLaunched, autoFocus = false, initialTiming = 'later' }) {
   const orgCtx = useOrgSafe()
   const org = orgCtx?.org
   const canSend = ADMIN_ROLES.includes(orgCtx?.myRole)
@@ -86,7 +97,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
   const [emails, setEmails] = useState('')
   const [jurisdiction, setJurisdiction] = useState('permissive')
   const [sending, setSending] = useState(false)
-  const [timing, setTiming] = useState('later')
+  const [timing, setTiming] = useState(initialTiming)
   const [error, setError] = useState(null)
   const [profileId, setProfileId] = useState('')
 
@@ -103,7 +114,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
   }, [org?.id, canSend])
 
   useEffect(() => {
-    if (!platformPicked) setPlatform(detectPlatform(url))
+    if (!platformPicked || knownPlatform(url)) setPlatform(detectPlatform(url))
   }, [url, platformPicked])
 
   const invitees = useMemo(() => parseEmails(emails), [emails])
@@ -143,7 +154,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
       onLaunched?.({ sessionId: res?.sessionId, meetingId, scheduled, attendees: res?.attendees || [] })
       arrival.reset()
       setTitle('')
-      setTiming('later')
+      setTiming(initialTiming)
       setUrl(''); setConsent(false); setEmails(''); setPlatformPicked(false); setProfileId('')
     } catch (err) {
       setError(launchError(err))
@@ -172,6 +183,7 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
           aria-invalid={url.length > 0 && !urlOk}
         />
         {url.length > 8 && !urlOk && <span className="bs-bot-hint">Paste the full https:// link from the invite.</span>}
+        {knownPlatform(url) && <span className="bs-bot-hint">{PLATFORM_LABEL[knownPlatform(url)]} link</span>}
       </label>
 
       {scheduled && <BotArrival arrival={arrival} disabled={sending} />}
@@ -181,15 +193,16 @@ export default function SendBotForm({ onLaunched, autoFocus = false }) {
       </label>}
 
       {!calendarRoom && <>
-        <div className="bs-bot-field">
-          <span className="bs-lbl">Platform</span>
+        {/* Asked only when the link does not say. */}
+        {urlOk && !knownPlatform(url) && <div className="bs-bot-field">
+          <span className="bs-lbl">Which app is this link for?</span>
           <Switch
             label="Meeting platform"
             options={PLATFORMS}
             value={platform}
             onChange={(v) => { setPlatform(v); setPlatformPicked(true) }}
           />
-        </div>
+        </div>}
 
         <MeetingProfileField value={profileId} onChange={setProfileId} disabled={sending} />
 

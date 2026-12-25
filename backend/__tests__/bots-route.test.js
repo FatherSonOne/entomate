@@ -127,6 +127,30 @@ test('bulk archive is scoped to selected, unarchived, finished workspace runs', 
   expect(q.update).toHaveBeenCalledTimes(1);
 });
 
+test('past bots can be narrowed to the ones that never got in, with the reason and no provider fields', async () => {
+  const db = require('../config/supabase').supabaseAdmin;
+  const app = makeApp();
+  const lobby = { event: 'in_waiting_room', at: '2026-12-20T15:00:00Z' };
+  const rows = [
+    { id: 'in', org_id: 'org', status: 'completed', created_at: '2026-12-21T15:00:00Z', transcript_url: 'https://secret.example/t', events: [lobby, { event: 'in_call_recording', at: '2026-12-21T15:01:00Z' }] },
+    { id: 'out', org_id: 'org', status: 'timeout', created_at: '2026-12-20T15:00:00Z', failure_reason: 'timeout_exceeded_waiting_room', events: [lobby] },
+  ];
+  const chain = (data) => {
+    const q = {};
+    for (const method of ['select', 'eq', 'in', 'is', 'not', 'order', 'range']) q[method] = jest.fn(() => q);
+    q.then = (ok) => ok({ data, error: null });
+    return q;
+  };
+  const sessions = chain(rows);
+  db.from.mockReturnValueOnce(sessions).mockReturnValueOnce(chain([])).mockReturnValueOnce(chain([])).mockReturnValueOnce(chain([]));
+  const res = await request(app).get('/api/admin/bots/archive?workspaceId=org&show=missed');
+  expect(res.status).toBe(200);
+  expect(sessions.is).toHaveBeenCalledWith('archived_at', null);
+  expect(res.body.more).toBe(false);
+  expect(res.body.sessions).toEqual([expect.objectContaining({ sessionId: 'out', missed: 'Nobody admitted the bot from the lobby within 40 minutes.', createdAt: rows[1].created_at })]);
+  expect(JSON.stringify(res.body)).not.toContain('secret.example');
+  expect((await request(app).get('/api/admin/bots/archive?workspaceId=org&show=everything')).status).toBe(400);
+});
 test('archive and restore only change the workspace run timestamp and require terminal status', async () => {
   const db = require('../config/supabase').supabaseAdmin;
   const app = makeApp();

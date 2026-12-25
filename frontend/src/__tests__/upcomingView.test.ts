@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  beforeCalls, hostLetsIn, nextBot, nextLike, otherBookings, type BotBooking,
   botPlan, dayKey, dotsByDay, durationLabel, groupByDay, monthGrid, normalizeUpcoming, peopleLine,
   weekBlocks, weekStart, withOverride, type UpcomingEvent,
 } from '../services/upcomingView'
@@ -85,5 +86,37 @@ describe('botPlan once the meeting has started', () => {
   })
   it('a bot on its way reads joining, not recording', () => {
     expect(botPlan(ev({ botStatus: 'joining' }), true)).toMatchObject({ word: 'Bot joining' })
+  })
+})
+
+describe('before these calls and the next bot', () => {
+  const NOW = Date.parse('2026-11-24T10:00:00')
+  const theirs = ev({ id: 'a', organizer: 'Lee Halden', seriesId: 's', followUp: { mode: 'review', recipients: null, series: true }, joinAt: '2026-11-24T15:00:00' })
+
+  it('asks only about hosts who are someone else, for bots that will go', () => {
+    expect(hostLetsIn(theirs, true, NOW)).toBe(true)
+    expect(hostLetsIn(ev(), true, NOW)).toBe(false)
+    expect(hostLetsIn({ ...theirs, join: false, reason: 'skipped' }, true, NOW)).toBe(false)
+    expect(hostLetsIn({ ...theirs, botStatus: 'in_call' }, true, NOW)).toBe(false)
+    expect(hostLetsIn(theirs, true, Date.parse('2026-11-24T16:00:00'))).toBe(false)
+  })
+
+  it('lists a series once, leaves out told hosts and calls more than two weeks away', () => {
+    const second = { ...theirs, id: 'b', start: '2026-11-25T15:00:00' }
+    const far = { ...theirs, id: 'c', seriesId: null, start: '2026-12-20T15:00:00' }
+    expect(beforeCalls([theirs, second, far], true, NOW).map((i) => i.event.id)).toEqual(['a'])
+    expect(beforeCalls([{ ...theirs, hostToldAt: '2026-11-23T10:00:00Z' }], true, NOW)).toEqual([])
+    expect(beforeCalls([ev()], true, NOW)).toMatchObject([{ tellHost: false, followUp: true }])
+  })
+
+  it('the next bot comes from the calendar or a hand booking, whichever is sooner', () => {
+    const booking: BotBooking = { id: 'x', title: 'Board', meeting_id: 'm', meeting_url: null, platform: 'teams', join_at: '2026-11-24T12:00:00', status: 'pending', calendar_event_key: null, mine: true }
+    const data = { ...normalizeUpcoming({ connected: true, autoJoin: { enabled: true } }), events: [theirs] }
+    expect(nextBot(data, [], NOW)).toMatchObject({ title: theirs.title, host: 'Lee Halden', told: false })
+    expect(nextBot(data, [booking], NOW)).toMatchObject({ title: 'Board', path: '/meetings/m' })
+    expect(nextBot(null, [], NOW)).toBeNull()
+    expect(otherBookings([booking], [{ ...theirs, sessionId: 'x' }])).toEqual([])
+    expect(nextLike(' northwind CHECK-IN ', data, NOW)?.id).toBe('a')
+    expect(nextLike(null, data, NOW)).toBeNull()
   })
 })

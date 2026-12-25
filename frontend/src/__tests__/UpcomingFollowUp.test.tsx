@@ -5,9 +5,9 @@ import { expect, test, vi } from 'vitest'
 import UpcomingMeetings from '../components/meetings/UpcomingMeetings'
 import { needsFollowUp, normalizeUpcoming } from '../services/upcomingView'
 
-const api = vi.hoisted(() => ({ upcoming: vi.fn(), setPref: vi.fn() }))
+const api = vi.hoisted(() => ({ upcoming: vi.fn(), setPref: vi.fn(), setTold: vi.fn() }))
 vi.mock('../services/api', () => ({
-  calendarApi: { getUpcomingMeetings: api.upcoming, setFollowUpPref: api.setPref, getMeetingProfile: vi.fn().mockResolvedValue({ profileId: null }), setMeetingProfile: vi.fn(), setBotRoom: vi.fn() },
+  calendarApi: { getUpcomingMeetings: api.upcoming, setFollowUpPref: api.setPref, setHostTold: api.setTold, getMeetingProfile: vi.fn().mockResolvedValue({ profileId: null }), setMeetingProfile: vi.fn(), setBotRoom: vi.fn() },
   meetingsApi: { carryForwardPreview: vi.fn().mockResolvedValue(null) },
   entoAiApi: { calendarBookings: { propose: vi.fn(), confirm: vi.fn(), reject: vi.fn() } },
 }))
@@ -45,8 +45,8 @@ test('asks for follow-up settings and saves the picked people for the series', a
     return { followUp: event.followUp }
   })
   render(<MemoryRouter initialEntries={['/meetings?tab=upcoming']}><UpcomingMeetings /></MemoryRouter>)
-  expect(await screen.findByText(/1 meeting needs follow-up email settings/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+  const before = within(await screen.findByRole('region', { name: 'Before these calls' }))
+  fireEvent.click(before.getByRole('button', { name: 'Set the follow-up email for M2 Meets with Delaine' }))
   const drawer = within(await screen.findByRole('dialog', { name: 'Upcoming meeting' }))
   const section = within(drawer.getByRole('region', { name: 'Follow-up email' }))
   expect(section.getByText('Not set')).toBeTruthy()
@@ -59,5 +59,29 @@ test('asks for follow-up settings and saves the picked people for the series', a
     recipients: [{ name: 'Delaine', email: 'delaine@example.org' }],
   }))
   expect(await section.findByText('Saved for the series.')).toBeTruthy()
-  await waitFor(() => expect(screen.queryByText(/meeting needs follow-up email settings/)).toBeNull())
+  await waitFor(() => expect(before.queryByText('Choose who gets the follow-up email')).toBeNull())
+})
+
+test('copying the message for the host marks the whole series as told, and a failed save undoes it', async () => {
+  const host = { ...event, organizer: 'Lee Halden', followUp: { mode: 'review', recipients: null, series: true } }
+  let toldAt: string | null = null
+  const later = { ...host, id: 'm2_2', key: 'm2_2@later', start: new Date(Date.now() + 9 * 86_400_000).toISOString() }
+  api.upcoming.mockImplementation(async () => ({ connected: true, autoJoin: { enabled: true, scope: 'all' }, events: [host, later].map((e) => ({ ...e, hostToldAt: toldAt })) }))
+  Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+  api.setTold.mockImplementationOnce(async () => { toldAt = new Date().toISOString(); return { hostToldAt: toldAt } })
+  render(<MemoryRouter initialEntries={['/meetings?tab=upcoming']}><UpcomingMeetings /></MemoryRouter>)
+  expect(await screen.findAllByText('Lee Halden has to let the bot in. Not told yet.')).toHaveLength(2)
+  const before = within(screen.getByRole('region', { name: 'Before these calls' }))
+  // One line per series, not one per meeting.
+  fireEvent.click(before.getByRole('button', { name: 'Copy message' }))
+  await waitFor(() => expect(api.setTold).toHaveBeenCalledWith({ eventKey: host.key, copyKeys: [], seriesId: 'm2', told: true }))
+  expect(await screen.findAllByText('Message for Lee Halden copied')).toHaveLength(2)
+  expect(before.getByText('All done')).toBeTruthy()
+
+  fireEvent.click(screen.getAllByRole('button', { name: /M2 Meets with Delaine, / })[0]!)
+  const drawer = within(await screen.findByRole('dialog', { name: 'Upcoming meeting' }))
+  api.setTold.mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(drawer.getByRole('button', { name: 'Mark as not told' }))
+  await waitFor(() => expect(api.setTold).toHaveBeenCalledTimes(2))
+  expect(await drawer.findByRole('button', { name: 'Mark as not told' })).toBeTruthy()
 })

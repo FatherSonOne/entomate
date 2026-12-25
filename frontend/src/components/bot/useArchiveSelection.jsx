@@ -44,7 +44,7 @@ export default function useArchiveSelection(orgId, rows, refresh) {
         {selected.length > 0 && <>
           <Key size="sm" disabled={busy} onClick={() => choose([])}>Clear selection</Key>
           <Key size="sm" disabled={busy} onClick={archive}>{busy ? 'Archiving…' : `Archive selected (${selected.length})`}</Key>
-          <small>Hides selected runs for the workspace. Restore them in Run archive.</small>
+          <small>Hides selected runs for the workspace. Restore them under Archived.</small>
         </>}
       </div>}
       {notice && <p role="status" className="bs-bot-note">{notice}</p>}

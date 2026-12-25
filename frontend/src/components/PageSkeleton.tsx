@@ -56,6 +56,7 @@ const routes: ReadonlyArray<readonly [string, Page]> = [
   ['/search', 'search'],
   ['/settings', 'settings'],
   ['/bot', 'bot'],
+  ['/bot/live/:sessionId', 'bot'],
   ['/guide', 'guide'],
   ['/assistant/history', 'history'],
   ['/workflows/:id', 'workflow'],

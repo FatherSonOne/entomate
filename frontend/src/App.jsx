@@ -22,10 +22,6 @@ const Insights = React.lazy(() => import('./pages/Insights'))
 const Search = React.lazy(() => import('./pages/Search'))
 const Settings = React.lazy(() => import('./pages/Settings'))
 const Bot = React.lazy(() => import('./pages/Bot'))
-const LiveBots = React.lazy(() => import('./pages/LiveBots'))
-const LiveBotRoom = React.lazy(() => import('./pages/LiveBotRoom'))
-const ScheduledBots = React.lazy(() => import('./pages/ScheduledBots'))
-const BotArchive = React.lazy(() => import('./pages/BotArchive'))
 const WorkflowBuilder = React.lazy(() => import('./pages/WorkflowBuilder'))
 const UsersGuide = React.lazy(() => import('./components/UsersGuide/UsersGuide'))
 const EntoAiHistoryPage = React.lazy(() => import('./components/EntoAssistant/history/EntoAiHistoryPage'))
@@ -114,11 +110,12 @@ export default function App() {
           <Route path="calendar" element={<CalendarMoved />} />
           <Route path="search" element={<Search />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="bot" element={<LiveBots />} />
-          <Route path="bot/send" element={<Bot />} />
-          <Route path="bot/live/:sessionId" element={<LiveBotRoom />} />
-          <Route path="bot/schedule" element={<ScheduledBots />} />
-          <Route path="bot/archive" element={<BotArchive />} />
+          <Route path="bot" element={<Bot />} />
+          <Route path="bot/live/:sessionId" element={<Bot />} />
+          {/* The four Bot tabs became one page (2026-12-25). Bookings moved to Upcoming. */}
+          <Route path="bot/send" element={<Navigate to="/bot?send=1" replace />} />
+          <Route path="bot/schedule" element={<Navigate to="/meetings/upcoming" replace />} />
+          <Route path="bot/archive" element={<Navigate to="/bot?show=past&filter=archived" replace />} />
           <Route path="bot-launcher" element={<Navigate to="/bot" replace />} />
           <Route path="guide" element={<UsersGuide />} />
           {/* Ask Entomate: every saved conversation, the rail's "View all" (EAI-02c slice 4). */}

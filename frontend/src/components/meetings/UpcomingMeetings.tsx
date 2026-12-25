@@ -1,23 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { SkeletonRows } from '../PageSkeleton'
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
-import { Drawer, Key, Section, Select, Signal, Switch, TextInput, useMediaQuery, PHONE_QUERY, cx } from '../bench'
-import CarryForward, { type CarryForwardData } from './CarryForward'
-import BriefControls from './BriefControls'
-import MeetingProfileField from '../intelligence/MeetingProfileField'
-import UpcomingFollowUp from './UpcomingFollowUp'
-import { BookingStatus, ManualBooking, arrivalLabel, roomLabel } from '../bot/Booking'
-import { SendToHostKey } from '../bot/BotDisplays'
-import { hostHeadsUp } from '../../services/botView'
-import { calendarApi, entoAiApi, meetingsApi } from '../../services/api'
+import { Drawer, Key, Signal, Switch, useMediaQuery, PHONE_QUERY, cx } from '../bench'
+import type { CarryForwardData } from './CarryForward'
+import BeforeCalls from './BeforeCalls'
+import OtherBookings from './OtherBookings'
+import UpcomingPrep, { BotKey, type Decide } from './UpcomingPrep'
+import { calendarApi, meetingsApi } from '../../services/api'
 import ConnectCalendarKeys from '../ConnectCalendarKeys'
-import { tokensMatch, type EntoProposal } from '../EntoAssistant/ProposalCard'
-import { requestMeetingBrief, requestThread } from '../EntoAssistant/threadSignal'
-import { useOrgSafe } from '../../contexts/OrgContext'
 import { useToast } from '../vc/ToastProvider'
 import {
-  FOLLOW_UP_WORD, PLATFORM_LABEL, addDays, botPlan, dayKey, dotsByDay, durationLabel, durationMin, fromDayKey, groupByDay,
-  joinsCount, monthGrid, needsFollowUp, normalizeUpcoming, peopleLine, startDate, weekBlocks, withOverride,
+  FOLLOW_UP_WORD, MO, PLATFORM_LABEL, WD, addDays, botPlan, dayKey, dotsByDay, durationLabel, durationMin, fromDayKey, groupByDay,
+  hostLetsIn, hostName, joinsCount, monthGrid, needsFollowUp, normalizeUpcoming, peopleLine, startDate, timeOf, weekBlocks, withOverride,
   type FollowUpPref, type UpcomingData, type UpcomingEvent,
 } from '../../services/upcomingView'
 
@@ -26,11 +20,11 @@ import {
  * meetings with what the bot will do for each and one key to change it.
  * Agenda by default; desktop also has a week grid. A month mini calendar sits
  * in the context column; on phone it is a strip of days above the list.
+ * "Before these calls" (2026-12-25) lists what is left to do for the next two
+ * weeks: hosts to tell about the bot, follow-up emails to choose.
  */
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
-const MO = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 const DAYS = 60
 
 type View = 'agenda' | 'week'
@@ -38,30 +32,11 @@ const VIEWS: { value: View; label: string }[] = [{ value: 'agenda', label: 'Agen
 
 interface ToastApi { error: (title: string, message?: string) => void }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
-const timeOf = (e: UpcomingEvent): string => (e.allDay ? 'All day' : timeFmt.format(startDate(e)))
-
 function Dots({ dots }: { dots?: boolean[] }): React.ReactElement {
   return (
     <span className="bs-up-dots" aria-hidden="true">
       {(dots || []).map((goes, i) => <i key={i} className={goes ? undefined : 'h'} />)}
     </span>
-  )
-}
-
-function BotKey({ event, autoJoinOn, busy, onDecide }: { event: UpcomingEvent; autoJoinOn: boolean; busy: boolean; onDecide: (e: UpcomingEvent, d: 'skip' | 'join' | null) => void }): React.ReactElement | null {
-  const plan = botPlan(event, autoJoinOn)
-  if (!plan.key || !event.key) return null
-  const { label, decision } = plan.key
-  return (
-    <Key
-      size="sm"
-      disabled={busy}
-      onClick={(ev) => { ev.stopPropagation(); onDecide(event, decision) }}
-      aria-label={`${label === 'Skip' ? 'Skip the bot for' : 'Send the bot to'} ${event.title}`}
-    >
-      {label}
-    </Key>
   )
 }
 
@@ -72,7 +47,7 @@ interface RowProps {
   busy: boolean
   carry?: string
   onOpen: (e: UpcomingEvent) => void
-  onDecide: (e: UpcomingEvent, d: 'skip' | 'join' | null) => void
+  onDecide: Decide
 }
 
 function Row({ event: e, autoJoinOn, selected, busy, carry, onOpen, onDecide }: RowProps): React.ReactElement {
@@ -93,8 +68,11 @@ function Row({ event: e, autoJoinOn, selected, busy, carry, onOpen, onDecide }: 
         {(e.roomLinks?.length ?? 0) > 1 && !e.standaloneMeetingId && <span className="bs-up-pp">Choose bot room</span>}
         <span className="bs-up-pp">{peopleLine(e) || (e.allDay ? 'All day' : 'No guests')}</span>
         {carry && <span className="bs-up-cf"><i aria-hidden="true" />Open from last time: {carry}</span>}
+        {hostLetsIn(e, autoJoinOn) && (e.hostToldAt
+          ? <span className="bs-up-fu-row">Message for {hostName(e)} copied</span>
+          : <span className="bs-up-fu-row is-ask">{hostName(e)} has to let the bot in. Not told yet.</span>)}
         {needsFollowUp(e, autoJoinOn)
-          ? <span className="bs-up-fu-row is-ask">Follow-up email not set</span>
+          ? <span className="bs-up-fu-row">Follow-up email not set</span>
           : e.followUp && plan.goes && <span className="bs-up-fu-row">Follow-up · {FOLLOW_UP_WORD[e.followUp.mode]}</span>}
         <span className="bs-up-ph-sig"><Signal tone={plan.tone}>{plan.word}</Signal></span>
       </span>
@@ -212,280 +190,6 @@ function WeekGrid({ events, monday, today, autoJoinOn, selectedId, onOpen }: {
   )
 }
 
-const ARRIVAL_OPTIONS = Array.from({ length: 6 }, (_, n) => ({
-  value: String(n),
-  label: n === 0 ? 'At meeting start' : `${n} minute${n === 1 ? '' : 's'} early`,
-}))
-
-function BookingControls({ event, defaultLead, onBooked }: {
-  event: UpcomingEvent; defaultLead: number; onBooked: () => void
-}): React.ReactElement | null {
-  const workspace = useOrgSafe() as { org: { id: string } | null; myRole: string | null } | null
-  const [lead, setLead] = useState(String(defaultLead))
-  const [proposal, setProposal] = useState<EntoProposal | null>(null)
-  const [confirmation, setConfirmation] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const cancelling = event.booking === 'schedule'
-
-  if (!event.key || (workspace?.myRole && !['owner', 'admin'].includes(workspace.myRole))) return null
-  if (['joining', 'in_call', 'completed', 'recording', 'in_waiting_room'].includes(event.botStatus ?? '')) return null
-  if (event.booking === 'cancel' && ['pending', 'launching'].includes(event.botStatus ?? '')) return null
-  if (!cancelling && !event.canSchedule) {
-    return event.meetingLink && !event.allDay && startDate(event).getTime() > Date.now() && event.reason !== 'declined'
-      ? <p className="bs-up-booking-note">To reserve a bot, its arrival time needs to be more than 10 minutes away.</p>
-      : null
-  }
-
-  const prepare = async (): Promise<void> => {
-    if (busy) return
-    setBusy(true)
-    setError('')
-    try {
-      const res = await entoAiApi.calendarBookings.propose({
-        eventKey: event.key,
-        orgId: workspace?.org?.id,
-        decision: cancelling ? 'cancel' : 'schedule',
-        ...(!cancelling ? { leadMinutes: Number(lead) } : {}),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      })
-      if (!res.ok || !res.proposal) throw new Error(res.error || 'Could not prepare that change.')
-      setConfirmation('')
-      setProposal(res.proposal)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const resolve = async (confirm: boolean): Promise<void> => {
-    if (busy || !proposal || (confirm && !tokensMatch(proposal.confirmToken, confirmation))) return
-    setBusy(true)
-    setError('')
-    try {
-      const res = confirm
-        ? await entoAiApi.calendarBookings.confirm(proposal.id, confirmation)
-        : await entoAiApi.calendarBookings.reject(proposal.id)
-      if (!res.ok) {
-        if (res.proposal?.status && res.proposal.status !== 'proposed') setProposal(null)
-        throw new Error(res.error || 'Could not save that change.')
-      }
-      setProposal(null)
-      if (confirm) onBooked()
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="bs-up-booking">
-      {proposal ? (
-        <form className="bs-up-booking" onSubmit={(e) => { e.preventDefault(); void resolve(true) }}>
-          <p>{proposal.summary}</p>
-          <label className="bs-up-booking">
-            <span>Type <strong>{proposal.confirmToken}</strong> to confirm</span>
-            <TextInput value={confirmation} onChange={(e) => setConfirmation(e.target.value)} disabled={busy} />
-          </label>
-          <div className="bs-title-keys">
-            <Key type="submit" variant="primary" disabled={busy || !tokensMatch(proposal.confirmToken, confirmation)}>Confirm</Key>
-            <Key onClick={() => { void resolve(false) }} disabled={busy}>Dismiss</Key>
-          </div>
-        </form>
-      ) : (
-        <div className="bs-title-keys">
-          {!cancelling && <Select label="Bot arrival" value={lead} onChange={setLead} options={ARRIVAL_OPTIONS} disabled={busy} />}
-          <Key variant={cancelling ? undefined : 'primary'} disabled={busy} onClick={() => { void prepare() }}>
-            {cancelling ? 'Cancel bot' : 'Schedule bot'}
-          </Key>
-        </div>
-      )}
-      {error && <p className="bs-up-booking-note" role="alert">{error}</p>}
-    </div>
-  )
-}
-
-function BotRoomChoice({ event, workspaceId, refresh }: { event: UpcomingEvent; workspaceId: string; refresh: () => void }) {
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const rooms = event.roomLinks ?? []
-  if (event.standaloneMeetingId) return null
-  if (rooms.length < 2 && !event.seriesRoom && !event.roomMissing && !event.roomPending) return null
-  const change = async (address: string) => {
-    setSaving(true)
-    setError('')
-    try {
-      await calendarApi.setBotRoom(workspaceId, event.key, address)
-      await refresh()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the bot room.')
-    } finally {
-      setSaving(false)
-    }
-  }
-  return <section className="bs-up-prep-sec">
-    <Section title="Bot room" level={3} />
-    {event.seriesRoom && <p>Series default · {event.seriesRoom.includes('meet.google.com/') ? 'Google Meet' : 'Zoom'} · {event.seriesRoom.split('/').pop()}</p>}
-    <div role="group" aria-label="Bot room" className="bs-bot-field">
-      {rooms.map(address => {
-        const selected = address === event.meetingLink?.split('?')[0]
-        return <Key key={address} aria-pressed={selected} variant={selected ? 'primary' : 'plain'}
-          disabled={saving || !event.canSchedule} onClick={() => void change(address)}>
-          {address.includes('meet.google.com/') ? 'Google Meet' : 'Zoom'} · {address.split('/').pop()}
-        </Key>
-      })}
-    </div>
-    <p role="status">{saving ? 'Saving room…' : event.roomPending
-      ? `Room change pending. The current reservation is on ${event.bookedPlatform}.`
-      : event.roomMissing ? 'Your selected room was removed. Choose another room.'
-      : !event.canSchedule ? 'Room changes require more than 10 minutes before arrival.'
-      : 'Applies to this occurrence only. Changing rooms moves an existing calendar bot.'}</p>
-    {error && <p role="alert">{error}</p>}
-  </section>
-}
-
-function UpcomingProfile({ workspaceId, eventKey }: { workspaceId: string; eventKey: string }) {
-  const [saved, setSaved] = useState<string | null>(null)
-  const [profileId, setProfileId] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [updated, setUpdated] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    calendarApi.getMeetingProfile(workspaceId, eventKey).then(({ profileId: next }) => {
-      if (!active) return
-      setSaved(next || '')
-      setProfileId(next || '')
-    }).catch(() => {
-      if (active) setError('Could not load this meeting’s profile.')
-    })
-    return () => { active = false }
-  }, [workspaceId, eventKey, attempt])
-
-  const save = async () => {
-    if (busy || saved === profileId) return
-    setBusy(true)
-    setError('')
-    try {
-      await calendarApi.setMeetingProfile(workspaceId, eventKey, profileId || null)
-      setSaved(profileId)
-      setUpdated(true)
-    } catch (failure) {
-      const response = (failure as { response?: { data?: { error?: string } } }).response
-      setError(response?.data?.error || 'Could not save this meeting’s profile. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="mip-upcoming-profile" aria-label="Meeting intelligence">
-      {saved === null ? (
-        error ? <Key size="sm" onClick={() => { setError(''); setAttempt(count => count + 1) }}>Retry profile setup</Key>
-          : <p className="mip-launch-help" role="status">Loading intelligence profile…</p>
-      ) : (
-        <>
-          <MeetingProfileField value={profileId} onChange={(next) => { setProfileId(next); setUpdated(false); setError('') }} disabled={busy} />
-          <Key size="sm" disabled={busy || saved === profileId} onClick={() => { void save() }}>
-            {busy ? 'Saving…' : 'Save for this meeting'}
-          </Key>
-          {updated && <p className="mip-launch-help" role="status">Profile saved for this meeting.</p>}
-        </>
-      )}
-      {error && <p className="bs-up-booking-note" role="alert">{error}</p>}
-    </section>
-  )
-}
-
-function Prep({ event, autoJoinOn, busy, onDecide, defaultLead, onBooked, onFollowUp, openAssistant }: { event: UpcomingEvent; autoJoinOn: boolean; busy: boolean; onDecide: (e: UpcomingEvent, d: 'skip' | 'join' | null) => void; defaultLead: number; onBooked: () => void; onFollowUp: (e: UpcomingEvent, pref: FollowUpPref | null) => void; openAssistant?: () => void }): React.ReactElement {
-  const workspace = useOrgSafe() as { org: { id: string; settings?: { bot_name?: string } } | null; myRole: string | null } | null
-  const [carry, setCarry] = useState<CarryForwardData | null>(null)
-  const plan = botPlan(event, autoJoinOn)
-  const d = startDate(event)
-  useEffect(() => {
-    let live = true
-    setCarry(null)
-    const attendees = event.attendees.filter((a) => !a.self).map((a) => ({ name: a.name, email: a.email }))
-    if (attendees.length === 0) return undefined
-    meetingsApi.carryForwardPreview({ title: event.title, attendees, startsAt: d.toISOString() })
-      .then((res: unknown) => { if (live) setCarry(res as CarryForwardData) })
-      .catch(() => { /* the prep panel works without history */ })
-    return () => { live = false }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [event.id, event.start])
-  return (
-    <div className="bs-up-prep">
-      <h2 className="bs-up-prep-h">{event.title}</h2>
-      <p className="bs-up-prep-m">
-        {WD[d.getDay()]} {d.getDate()} {MO[d.getMonth()]} · {timeOf(event)}{durationMin(event) ? ` · ${durationLabel(durationMin(event))}` : ''}{event.platform ? ` · ${PLATFORM_LABEL[event.platform]}` : ''}
-      </p>
-      {event.sharedCalendar && <p>Shared calendar · {event.sharedCalendar}</p>}
-      {!event.sharedCalendar && openAssistant && <BriefControls key={event.id} event={event}
-        onBrief={() => { requestMeetingBrief(event.id, event.title); openAssistant() }}
-        onOpenThread={(threadId) => { requestThread(threadId); openAssistant() }}
-      />}
-      <div className="bs-up-botbox">
-        <div>
-          <Signal tone={plan.tone}>{plan.word}</Signal>
-          <p>{plan.goes && plan.tone !== 'live' && event.joinAt
-            ? `${event.booking === 'schedule' && plan.word === 'Booking queued' ? 'Requested arrival' : 'Bot arrival'} · ${timeOf({ ...event, start: event.joinAt })}`
-            : plan.why}</p>
-        </div>
-        <BotKey event={event} autoJoinOn={autoJoinOn} busy={busy} onDecide={onDecide} />
-      </div>
-      {event.botSessionId && ['in_call', 'joining', 'completed', 'failed', 'timeout'].includes(event.botStatus ?? '') && (
-        <p className="bs-title-keys">
-          {['in_call', 'joining'].includes(event.botStatus ?? '') && <Link className="bs-key sm" to={`/bot/live/${event.botSessionId}`}>Open live room</Link>}
-          {event.botMeetingId && <Link className="bs-key sm" to={`/meetings/${event.botMeetingId}`}>{event.botStatus === 'completed' ? 'Open the minutes' : 'Open meeting'}</Link>}
-        </p>
-      )}
-      {plan.goes && plan.tone !== 'live' && d.getTime() > Date.now() && event.organizer !== 'you' && (
-        <section className="bs-up-prep-sec">
-          <Section title="Tell the host" level={3} />
-          <p className="bs-up-prep-people">The host has to let the bot in. A short message beforehand saves waiting in the lobby.</p>
-          <SendToHostKey text={hostHeadsUp(event.title, workspace?.org?.settings?.bot_name)}>Get the message</SendToHostKey>
-        </section>
-      )}
-      {plan.goes && event.joinAt && ['owner', 'admin'].includes(workspace?.myRole ?? '') && <section className="bs-bot-field">
-        <strong>{arrivalLabel(event.joinAt)}</strong>
-        <span style={{ overflowWrap: 'anywhere' }}>{roomLabel(event.meetingLink)}</span>
-        <BookingStatus id={event.sessionId} at={event.joinAt} link={event.meetingLink} />
-        {event.standaloneMeetingId && event.sessionId && <ManualBooking key={event.sessionId}
-          id={event.sessionId} title={event.manualTitle || event.title} link={event.meetingLink}
-          at={event.joinAt} event={event} refresh={onBooked} />}
-        <Link className="bs-key sm" to="/bot/schedule">All scheduled bots</Link>
-      </section>}
-      {!event.sharedCalendar && workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && event.meetingLink && !event.allDay
-        && event.reason !== 'declined' && d.getTime() > Date.now() && (
-        <UpcomingProfile key={`${workspace.org.id}:${event.key}`} workspaceId={workspace.org.id} eventKey={event.key} />
-      )}
-      {workspace?.org?.id && ['owner', 'admin'].includes(workspace.myRole ?? '') && event.key && !event.allDay &&
-        <BotRoomChoice key={event.key} event={event} workspaceId={workspace.org.id} refresh={onBooked} />}
-      {!event.sharedCalendar && !event.standaloneMeetingId && !event.roomMissing &&
-        <BookingControls key={event.key ?? event.id} event={event} defaultLead={defaultLead} onBooked={onBooked} />}
-      {(plan.goes || event.followUp) && d.getTime() > Date.now() &&
-        <UpcomingFollowUp key={`follow-up:${event.key ?? event.id}`} event={event} onSaved={(pref) => onFollowUp(event, pref)} />}
-      <CarryForward data={carry} title="Open from last time" limit={5} />
-      {event.attendees.length > 0 && (
-        <section className="bs-up-prep-sec">
-          <Section title="People" level={3} />
-          <p className="bs-up-prep-people">{peopleLine(event, 12)}</p>
-        </section>
-      )}
-      {(event.meetingLink || event.htmlLink) && (
-        <div className="bs-title-keys">
-          {event.meetingLink && <a className="bs-key" href={event.meetingLink} target="_blank" rel="noopener noreferrer">Join meeting ↗</a>}
-          {event.htmlLink && <a className="bs-key" href={event.htmlLink} target="_blank" rel="noopener noreferrer">Open in calendar ↗</a>}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export default function UpcomingMeetings(): React.ReactElement {
   const toast = useToast() as ToastApi
   const openAssistant = useOutletContext<{ openAssistant?: () => void } | null>()?.openAssistant
@@ -500,7 +204,9 @@ export default function UpcomingMeetings(): React.ReactElement {
   const [cursor, setCursor] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   const [stripFrom, setStripFrom] = useState(today)
   const openId = params.get('event')
-  const setOpenId = (id: string | null): void => {
+  const [followUpFor, setFollowUpFor] = useState<string | null>(null)
+  const setOpenId = (id: string | null, followUp = false): void => {
+    setFollowUpFor(followUp ? id : null)
     const next = new URLSearchParams(params)
     if (id) next.set('event', id); else next.delete('event')
     setParams(next, { replace: true })
@@ -553,12 +259,26 @@ export default function UpcomingMeetings(): React.ReactElement {
   const days = useMemo(() => groupByDay(events, selectedDay), [events, selectedDay])
   const open = events.find((e) => e.id === openId) ?? null
   const joins = joinsCount(events, autoJoinOn)
-  const askFollowUp = events.filter((e) => needsFollowUp(e, autoJoinOn))
 
   // A series choice covers every occurrence without its own, so reload after the optimistic update.
   const followUpSaved = (e: UpcomingEvent, pref: FollowUpPref | null): void => {
     setData((d) => (d ? { ...d, events: d.events.map((x) => (x.id === e.id && x.start === e.start ? { ...x, followUp: pref } : x)) } : d))
     void load()
+  }
+
+  // Copying the message is what we can know; one answer covers a whole series.
+  const hostTold = async (e: UpcomingEvent, told: boolean): Promise<void> => {
+    if (!e.key) return
+    const mark = (at: string | null) => (d: UpcomingData | null): UpcomingData | null => (d ? {
+      ...d, events: d.events.map((x) => (x.id === e.id || (e.seriesId && x.seriesId === e.seriesId) ? { ...x, hostToldAt: at } : x)),
+    } : d)
+    setData(mark(told ? new Date().toISOString() : null))
+    try {
+      await calendarApi.setHostTold({ eventKey: e.key, copyKeys: e.copyKeys ?? [], seriesId: e.seriesId ?? null, told })
+    } catch {
+      setData(mark(e.hostToldAt ?? null))
+      toast.error('Not saved', told ? 'The message was copied, but Entomate could not note that the host was told.' : 'That could not be saved. Try again.')
+    }
   }
 
   const decide = async (e: UpcomingEvent, decision: 'skip' | 'join' | null): Promise<void> => {
@@ -593,7 +313,7 @@ export default function UpcomingMeetings(): React.ReactElement {
     return <SkeletonRows label="Loading your calendar" shape="calendar" count={5} />
   }
   if (data && !data.connected) {
-    return (
+    return (<>
       <div className="bs-mtg-empty">
         <Signal tone="off">No calendar</Signal>
         <p className="bs-h3">Connect your calendar to see what’s coming up and choose which meetings get the bot.</p>
@@ -602,7 +322,8 @@ export default function UpcomingMeetings(): React.ReactElement {
             onError={() => toast.error('Calendar', 'Calendar sign-in could not start. Try again.')} />
         )}
       </div>
-    )
+      <OtherBookings events={events} version={locationKey} />
+    </>)
   }
 
   // The week view is a rolling seven days from the picked day (today by default).
@@ -626,15 +347,6 @@ export default function UpcomingMeetings(): React.ReactElement {
   const note = (
     <>
       {data?.error && <div className="bs-up-note"><Signal tone="brand">Calendar</Signal><span>{data.error}</span><Key size="sm" onClick={load}>Try again</Key></div>}
-      {askFollowUp.length > 0 && (
-        <div className="bs-up-note">
-          <Signal tone="brand">Follow-up</Signal>
-          <span>
-            {askFollowUp.length === 1 ? '1 meeting needs' : `${askFollowUp.length} meetings need`} follow-up email settings: who gets it, and whether it sends on its own. Until then each one waits for your review.
-          </span>
-          <Key size="sm" onClick={() => setOpenId(askFollowUp[0]?.id ?? null)}>Set up</Key>
-        </div>
-      )}
       {!autoJoinOn && (
         <div className="bs-up-note">
           <Signal tone="off">Auto-join off</Signal>
@@ -647,7 +359,8 @@ export default function UpcomingMeetings(): React.ReactElement {
 
   const prep = (
     <Drawer open={Boolean(open)} onClose={() => setOpenId(null)} label="Upcoming meeting">
-      {open && <Prep event={open} autoJoinOn={autoJoinOn} busy={busyKey === open.key} onDecide={decide} defaultLead={data?.autoJoin.leadMinutes ?? 0} onBooked={load} onFollowUp={followUpSaved}
+      {open && <UpcomingPrep key={open.id} event={open} autoJoinOn={autoJoinOn} busy={busyKey === open.key} defaultLead={data?.autoJoin.leadMinutes ?? 0}
+        openFollowUp={followUpFor === open.id} onDecide={decide} onBooked={load} onFollowUp={followUpSaved} onHostTold={(e, told) => { void hostTold(e, told) }}
         openAssistant={openAssistant ? () => {
           setOpenId(null)
           openAssistant()
@@ -656,12 +369,17 @@ export default function UpcomingMeetings(): React.ReactElement {
     </Drawer>
   )
 
+  const before = <BeforeCalls events={events} autoJoinOn={autoJoinOn} collapsed={isPhone} onHostTold={(e, told) => { void hostTold(e, told) }} onFollowUp={(e) => setOpenId(e.id, true)} onOpen={(e) => setOpenId(e.id)} />
+  const others = <OtherBookings events={events} version={locationKey} />
+
   if (isPhone) {
     return (
       <div className="bs-up">
         {note}
+        {before}
         <WeekStrip from={stripFrom} selected={selectedDay} today={today} dots={dots} onPick={setSelectedDay} onShift={(n) => { const k = dayKey(addDays(fromDayKey(stripFrom), n)); setStripFrom(k < today ? today : k); setSelectedDay(k < today ? today : k) }} />
         {list}
+        {others}
         {prep}
       </div>
     )
@@ -698,6 +416,7 @@ export default function UpcomingMeetings(): React.ReactElement {
             onPick={pickDay}
             onToday={goToday}
           />
+          {before}
           <section className="bs-up-ctx">
             <div className="bs-up-ctx-h"><h3 className="bs-h3">Auto-join</h3><Link className="bs-key sm" to="/settings?section=recording">Change</Link></div>
             <div className="bs-up-ln"><span>Status</span><Signal tone={autoJoinOn ? 'mint' : 'off'}>{autoJoinOn ? 'On' : 'Off'}</Signal></div>
@@ -709,6 +428,7 @@ export default function UpcomingMeetings(): React.ReactElement {
           {view === 'week'
             ? <WeekGrid events={events} monday={monday} today={today} autoJoinOn={autoJoinOn} selectedId={openId} onOpen={(e) => setOpenId(e.id)} />
             : list}
+          {others}
         </div>
       </div>
       {prep}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  botNowRuns, debriefToNotify, elapsedMs, formatElapsed, isDebriefDelayed, markSeen, phaseSignal, readSeen, runSignal, runTitle,
+  activeMs, activeSignal, admitHelp, botNowRuns, botsOutLine, orderActive, pastOutcome, soFar, debriefToNotify, elapsedMs, formatElapsed, isDebriefDelayed, markSeen, phaseSignal, readSeen, runSignal, runTitle,
   type BotSessionView,
 } from '../services/botView'
 
@@ -98,5 +98,39 @@ describe('botNowRuns', () => {
   })
   test('minutes that failed say so', () => {
     expect(runSignal(run({ phase: 'failed', minutesOutcome: 'failed' }))).toEqual({ tone: 'brand', word: 'Minutes failed' })
+  })
+})
+
+describe('the Bot page', () => {
+  const live = run({ sessionId: 'live', phase: 'live', recording: true, endedAt: null, inCallAt: '2026-11-22T15:30:00Z', recordingSince: '2026-11-22T15:31:00Z' })
+  const lobby = run({ sessionId: 'lobby', phase: 'joining', endedAt: null, lobbySince: '2026-11-22T15:56:00Z', platform: 'zoom' })
+  const joining = run({ sessionId: 'joining', phase: 'joining', endedAt: null })
+
+  test('puts the bot that needs someone first', () => {
+    expect(orderActive([live, joining, lobby, run({})]).map((v) => v.sessionId)).toEqual(['lobby', 'joining', 'live'])
+    expect(botsOutLine([])).toBe('No bot out')
+    expect(botsOutLine([live])).toBe('1 bot out')
+    expect(botsOutLine([live, lobby])).toBe('2 bots out · 1 is waiting')
+    expect([live, lobby, joining].map((v) => activeSignal(v).word)).toEqual(['Recording', 'Waiting', 'Joining'])
+    expect([live, lobby, joining].map((v) => activeMs(v, NOW))).toEqual([1800000, 240000, null])
+  })
+
+  test('so far: done, now and next', () => {
+    expect(soFar(lobby, '2026-11-22T15:54:00Z').map((s) => [s.label, s.state])).toEqual([
+      ['Sent by hand', 'done'], ['Reached Zoom', 'done'], ['In the lobby', 'now'], ['Let in', 'next'], ['Recording', 'next'],
+    ])
+    expect(soFar(live, null).at(-1)).toMatchObject({ label: 'Recording', state: 'now' })
+  })
+
+  test('says where to click in each app', () => {
+    expect(admitHelp('zoom', 'Meet Mate')).toMatch(/Participants.*Meet Mate.*Admit/)
+    expect(admitHelp('teams', 'Meet Mate')).toMatch(/People.*check mark/)
+    expect(admitHelp('meet', 'Meet Mate')).toMatch(/People.*Admit/)
+  })
+
+  test('past bots: each ending has a word, a line and one key', () => {
+    expect(pastOutcome(run({ missed: 'Nobody let the bot in', phase: 'failed', status: 'timeout' }))).toMatchObject({ word: 'Didn’t get in', line: 'Nobody let the bot in', key: { opens: 'receipt' } })
+    expect(pastOutcome(run({}))).toMatchObject({ word: 'Minutes ready', key: { label: 'Minutes', opens: 'meeting' } })
+    expect(pastOutcome(run({ status: 'stopped', phase: 'stopped' }))).toMatchObject({ word: 'Stopped', line: 'Stopped before it recorded' })
   })
 })

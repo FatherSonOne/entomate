@@ -811,6 +811,8 @@ export const calendarApi = {
   // One meeting's bot choice: 'skip', 'join', or null to clear
   setAutoJoinOverride: (eventKey, decision, copyKeys) => api.put('/calendar/auto-join/override', { eventKey, decision, copyKeys }),
   setFollowUpPref: (body) => api.put('/calendar/follow-up-pref', body),
+  // The person copied the "let my bot in" message for this meeting's host, or takes that back
+  setHostTold: (body) => api.put('/calendar/host-told', body),
   setBotRoom: (workspaceId, eventKey, address) => api.put('/calendar/meeting-room', { workspaceId, eventKey, address }),
   // Check the calendar now (throttled on the server) and read missed meetings; never cached.
   syncAutoJoin: () => api.post('/calendar/auto-join/sync', undefined, { safeToRepeat: true }),
@@ -1216,9 +1218,10 @@ export const botsApi = {
     cache.invalidate('/admin/bots/recent')
     return api.get('/admin/bots/recent', { params: { workspaceId, limit, hideArchived } })
   },
-  archive: (workspaceId, page, all) => {
+  // Past bots, 25 a page. show: 'current' | 'missed' (never got in) | 'archived'
+  archive: (workspaceId, page, show) => {
     cache.invalidate('/admin/bots/archive')
-    return api.get('/admin/bots/archive', { params: { workspaceId, page, all } })
+    return api.get('/admin/bots/archive', { params: { workspaceId, page, show } })
   },
   setArchived: (id, archived) => api.put(`/admin/bots/${id}/archive`, { archived }),
   archiveMany: (workspaceId, sessionIds) => api.put('/admin/bots/archive', { workspaceId, sessionIds }),

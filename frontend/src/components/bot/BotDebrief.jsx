@@ -229,7 +229,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
     try {
       await botsApi.retryMinutes(view.sessionId)
     } catch {
-      setStopError('The minutes could not be written. Try again in a few minutes, or open the receipt on the Bot page.')
+      setStopError('The minutes could not be written. Try again in a few minutes, or see what happened under Bot › Past bots.')
     } finally {
       setRetrying(false)
       await reload()
@@ -263,7 +263,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
       <div className="bs-cell">
         {isActive(view.phase) || view.phase === 'scheduled'
           ? <><BotLive view={view} canControl={canControl} onStop={stop} stopping={stopping} />
-            {isActive(view.phase) && <p><Key onClick={() => navigate(`/bot/live/${view.sessionId}`)}>Open live room</Key></p>}</>
+            {isActive(view.phase) && <p><Key onClick={() => navigate(`/bot/live/${view.sessionId}`)}>Open on the Bot page</Key></p>}</>
           : view.phase === 'processing'
             ? <DebriefLoader view={view} />
             : (
@@ -291,7 +291,7 @@ export function BotMeetingPending({ meetingId, onReady, notFound }) {
                         ? 'Nothing was recorded. Send the bot again once the meeting is open.'
                         : 'Nobody spoke while it was in the call, or it was stopped before the meeting began.'}
                   </p>
-                  {canControl && <Key variant="primary" onClick={() => navigate('/bot/send')}>Send the bot again</Key>}
+                  {canControl && <Key variant="primary" onClick={() => navigate('/bot?send=now')}>Send the bot again</Key>}
                 </div>
               )
             )}

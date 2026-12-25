@@ -10,10 +10,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useOutletContext } from 'react-router-dom'
 import { botsApi } from '../../services/api'
-import { Key, Led, useMediaQuery, PHONE_QUERY } from '../bench'
-import { BotLiveDisplay } from './BotDisplays'
+import { Key, Led, Section, useMediaQuery, PHONE_QUERY } from '../bench'
+import { BotLiveDisplay, CaptionList } from './BotDisplays'
 import BotRoomCaptions from './BotRoomCaptions'
-import { formatElapsed, runTitle } from '../../services/botView'
+import { admitHelp, botNameOf, formatElapsed, isActive, runTitle } from '../../services/botView'
 
 const POLL_MS = 2000
 
@@ -143,7 +143,8 @@ function showDebriefReady(win) {
   doc.body.appendChild(box)
 }
 
-export default function BotLive({ view, canControl, onStop, stopping, room = false }) {
+/** @param {any} props */
+export default function BotLive({ view, canControl, onStop, stopping, room = false, host = null }) {
   const isPhone = useMediaQuery(PHONE_QUERY)
   const openRecorder = useOutletContext()?.openRecorder ?? null
   const live = view.phase === 'live'
@@ -151,6 +152,7 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
   const [pop, setPop] = useState(null) // { win, root }
+  const [readBack, setReadBack] = useState(false) // room: the whole caption feed, with search
 
   // Not recording: paused here, or Recall reports the bot in the call without recording.
   const paused = captions.paused || view.recording === false
@@ -247,31 +249,18 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
 
   const keys = (
     <>
-      <Key size={room ? 'md' : 'sm'} onDisplay={!room} onClick={mark} disabled={Boolean(busy) || paused} kbd="M">{room ? 'Mark moment' : 'Mark'}</Key>
-      <Key size={room ? 'md' : 'sm'} onDisplay={!room} onClick={togglePause} disabled={Boolean(busy)}>
-        {paused ? (room ? 'Resume recording' : 'Resume') : (room ? 'Pause recording' : 'Pause')}
-      </Key>
-      {!isPhone && <Key size={room ? 'md' : 'sm'} onDisplay={!room} onClick={openPop} aria-pressed={Boolean(pop)}>{pop ? 'Popped out' : 'Pop out ↗'}</Key>}
+      <Key size="sm" onDisplay onClick={mark} disabled={Boolean(busy) || paused} kbd="M">Mark</Key>
+      <Key size="sm" onDisplay onClick={togglePause} disabled={Boolean(busy)}>{paused ? 'Resume' : 'Pause'}</Key>
+      {!isPhone && <Key size="sm" onDisplay onClick={openPop} aria-pressed={Boolean(pop)}>{pop ? 'Popped out' : 'Pop out ↗'}</Key>}
     </>
   )
   const status = note && <p className="bs-bot-disp-note bs-bot-live-note" role="status">{note}</p>
 
   return (
     <>
-      {room ? <>
-        {view.phase === 'joining' && view.lobbySince && (
-          <BotLiveDisplay view={view} canControl={false} onRecordHere={openRecorder} />
-        )}
-        {canControl && (live || view.phase === 'joining') && <div className="bs-live-controls">
-          {live && keys}
-          <Key variant="danger" onClick={onStop} disabled={stopping || Boolean(busy)}>
-            {stopping ? 'Stopping…' : 'Stop bot'}
-          </Key>
-        </div>}
-        {note && <p className="bs-bot-note" role="status">{note}</p>}
-        <BotRoomCaptions view={view} captions={captions} paused={paused} />
-      </> : <BotLiveDisplay
+      {(!room || isActive(view.phase) || view.phase === 'scheduled') && <BotLiveDisplay
         view={view}
+        host={host}
         canControl={canControl}
         onStop={onStop}
         stopping={stopping}
@@ -279,8 +268,20 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
         keys={keys}
         captions={captions}
         paused={paused}
+        showCaptions={!room}
         footer={status}
       />}
+      {view.phase === 'joining' && view.lobbySince && <LobbyHelp view={view} host={host} />}
+      {room && live && !readBack && <section className="bs-bot-words">
+        <Section title="Captions" level={3} aside={captions.lines.length > 0
+          ? <Key size="sm" onClick={() => setReadBack(true)}>Read back and search</Key> : undefined} />
+        <CaptionList captions={captions} captionsOn={captions.captionsOn ?? view.captionsOn ?? null} paused={paused} byYou={Boolean(captions.pausedByYou)} plain />
+      </section>}
+      {room && live && readBack && <section className="bs-bot-words">
+        <Key size="sm" onClick={() => setReadBack(false)}>Show only the latest</Key>
+        <BotRoomCaptions view={view} captions={captions} paused={paused} />
+      </section>}
+      {room && !live && !isActive(view.phase) && view.phase !== 'scheduled' && <BotRoomCaptions view={view} captions={captions} paused={paused} />}
       {pop && createPortal(
         <BotPopPanel
           view={view}
@@ -298,6 +299,25 @@ export default function BotLive({ view, canControl, onStop, stopping, room = fal
         pop.root,
       )}
     </>
+  )
+}
+
+/** What to do about a waiting bot when you are in the call yourself. */
+function LobbyHelp({ view, host }) {
+  return (
+    <section className="bs-bot-help" aria-label="In the call yourself?">
+      <Section title="In the call yourself?" level={3} />
+      <dl>
+        {host !== 'you' && <div>
+          <dt>If you are a host or co-host, let it in</dt>
+          <dd>{admitHelp(view.platform, botNameOf(view))}</dd>
+        </div>}
+        <div>
+          <dt>{host === 'you' ? 'Or record on this device' : 'If not, record on this device'}</dt>
+          <dd>Nothing is lost while the bot waits. If it gets in later, both recordings go to the same meeting. A second bot would only wait in the same lobby.</dd>
+        </div>
+      </dl>
+    </section>
   )
 }
 

@@ -108,4 +108,15 @@ const followUpPref = z.object({
   params: z.object({}).passthrough()
 });
 
-module.exports = { createEvent, updateEvent, syncActionItem, syncActionItems, syncMeeting, autoJoin, autoJoinOverride, followUpPref };
+const hostTold = z.object({
+  body: z.object({
+    eventKey: z.string().min(3).max(MAX_EVENT_KEY),
+    copyKeys: z.array(z.string().regex(/^shared_[0-9a-f]{64}@/).max(300)).max(300).optional(),
+    seriesId: z.string().regex(/^[a-z0-9_-]{1,1024}$/i).nullable().optional(),
+    told: z.boolean()
+  }),
+  query: z.object({}).passthrough(),
+  params: z.object({}).passthrough()
+});
+
+module.exports = { createEvent, updateEvent, syncActionItem, syncActionItems, syncMeeting, autoJoin, autoJoinOverride, followUpPref, hostTold };

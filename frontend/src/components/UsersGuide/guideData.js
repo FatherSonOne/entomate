@@ -3,7 +3,7 @@
 // node frontend/scripts/sync-user-guide-source.mjs from the repo root.
 
 export const guideVersion = '2026-12-25'
-export const guideUpdated = '2026-11-29'
+export const guideUpdated = '2026-12-25'
 
 // ─── Version key for localStorage new-feature detection ───────────────────
 export const GUIDE_VERSION_KEY = 'entomate_guide_version'
@@ -23,6 +23,8 @@ export const CATEGORIES = [
 // Add a line here (and bump guideVersion) whenever a section changes.
 
 export const GUIDE_CHANGES = [
+  { date: '2026-12-25', section: 'meetings', text: 'Bot is one page. Now puts a bot that is waiting in a lobby first and says who has to let it in. Past bots shows how each one went, with archived ones under a filter.' },
+  { date: '2026-12-25', section: 'upcoming', text: 'Before these calls lists the hosts you have not told about the bot and the follow-up emails without settings. Bots booked by hand are at the end of Upcoming.' },
   { date: '2026-12-25', section: 'meetings', text: 'Share recap can make a read-only link to the minutes, and each meeting shows who talked for how long.' },
   { date: '2026-12-25', section: 'settings', text: 'Settings \u203a Integrations can connect Claude and ChatGPT, so you can ask them about your meetings. They can read, not change.' },
   { date: '2026-11-29', section: 'meetings', text: 'Meetings has a Start screen and saved workspace. The browser recorder adds a private mic check, noise reduction, Auto mic level, and speaker echo warnings.' },
@@ -279,7 +281,7 @@ export const guideSections = [
     title: 'Meetings',
     summary: 'Start a recording or live room, review saved meetings, and manage upcoming calls from Meetings.',
     steps: [
-      'Open Meetings from the rail. Start gives you Record, Send or schedule bot, and recent meetings. More ways holds Recording options and Start live room.',
+      'Open Meetings from the rail. Start gives you Record, Send a bot, and recent meetings. More ways holds Recording options and Start live room.',
       'Open Meeting workspace to search and filter saved meetings. Select a row to preview it, then open the full meeting.',
       'Open Upcoming to see your connected calendar and control where the bot joins.',
     ],
@@ -313,6 +315,9 @@ export const guideSections = [
           'Choose Send a bot, paste the Google Meet, Zoom or Teams link, and confirm consent. You can choose an intelligence profile before sending.',
           'The bot joins, records and leaves when the call ends. The meeting then shows here like any other.',
           'To have it join on its own, turn on auto-join (see Upcoming meetings).',
+          'Open Bot to follow it. If it is waiting in the lobby, the page says who has to let it in, gives you a message to send them, and shows where to click in Zoom, Teams or Google Meet.',
+          'Past bots, on the same page, shows how each bot went. Open one to see what happened, or choose Archive to put it away.',
+          'Bot setup holds the bot\u2019s name, auto-join, and notifications on this device.',
         ],
         note: 'Only owners and admins can send the bot.',
       },
@@ -539,7 +544,9 @@ export const guideSections = [
       'Connect Google Calendar or Outlook if you have not. Entomate reads your primary calendar and never changes your events.',
       'Meetings are listed by day. Each says what the bot will do, Bot joins or No bot, and why.',
       'Press Skip on a meeting to keep the bot out, or Join to send it to one auto-join would skip. Press it again to undo.',
-      'Click a meeting to see its people, what is still open from last time, and a link to it in your calendar.',
+      'Click a meeting to see whether the bot will get in, change its settings for that call, and read what is still open from last time.',
+      'Before these calls lists what is left to do for the next two weeks: hosts to tell about the bot, and follow-up emails to set up.',
+      'Bots booked by hand, or by a teammate, for meetings that are not on your calendar are under Other bookings at the end.',
     ],
     subsections: [
       {
@@ -566,7 +573,7 @@ export const guideSections = [
           'Choose which meetings: the ones you organise, or every meeting with a video link.',
           'Entomate checks your calendar every 10 minutes and books the bot ahead of each meeting.',
           'With auto-join off, the bot only goes where you send it.',
-          'The host has to let the bot in. Open a meeting and press Get the message for a short note you can send them beforehand.',
+          'The host has to let the bot in. Press Copy message, under Before these calls or in the meeting, and send it to them yourself. Entomate remembers that you copied it.',
           'If the bot waits in the lobby for more than two minutes, press Record here instead to record on this device.',
         ],
         note: 'Only owners and admins can send the bot or turn on auto-join.',
@@ -1061,7 +1068,7 @@ export const guideSections = [
           'Open Settings \u203a Integrations and press Test all. AI must show Up.',
           'Check that the microphone is Allowed in Settings \u203a Recording.',
           'If no action items appear, the meeting may not have a transcript yet. It shows Being written until it lands.',
-          'If the bot did not record, the meeting page says why: for example it was not let in, or the bot hours ran out.',
+          'If the bot did not record, the meeting page says why: for example it was not let in, or the bot hours ran out. Bot \u203a Past bots shows each step.',
         ],
       },
       {

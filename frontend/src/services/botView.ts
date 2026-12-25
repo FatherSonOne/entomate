@@ -57,6 +57,11 @@ export interface BotSessionView {
   /** The name the bot uses in the meeting (the workspace's choice, or Meet Mate). */
   botName?: string
   failure: string | null
+  /** Why a bot that never got into its call missed it; null when it got in or is still out. */
+  missed?: string | null
+  /** Past bots only: when it was sent, and when it was archived. */
+  createdAt?: string | null
+  archivedAt?: string | null
   /** Why a recorded call has no meeting: nobody spoke, the minutes failed (Try again), or a retry is running. */
   minutesOutcome?: 'nothing_heard' | 'needs_opt_out' | 'failed' | 'retrying' | null
   /** Who opted out but could not be matched to a voice, and the names to choose from. */
@@ -153,6 +158,9 @@ export function hostHeadsUp(title: string, botName?: string | null): string {
 
 /** After this long in the lobby the host has probably not noticed: offer to record here instead. */
 export const LOBBY_LONG_MS = 2 * 60 * 1000
+
+/** How long the bot waits in a lobby before it gives up (Recall's waiting_room_timeout). */
+export const LOBBY_LIMIT_MS = 40 * 60 * 1000
 
 export const isActive = (phase: BotPhase): boolean => phase === 'live' || phase === 'joining'
 
@@ -403,4 +411,93 @@ export function botNowRuns(sessions: ReadonlyArray<BotSessionView>, now = Date.n
     }
   }
   return out
+}
+
+// ── The Bot page: bots out now, and past bots ────────────────────────
+
+const activeRank = (v: BotSessionView): number => (v.lobbySince ? 0 : v.phase === 'joining' ? 1 : 2)
+
+/** Bots out now, the one that needs a person first: waiting in a lobby, then joining, then recording. */
+export function orderActive(sessions: ReadonlyArray<BotSessionView>): BotSessionView[] {
+  const since = (v: BotSessionView): number => Date.parse(v.lobbySince || v.inCallAt || v.startedAt || '') || 0
+  return sessions.filter((v) => isActive(v.phase)).sort((a, b) => activeRank(a) - activeRank(b) || since(a) - since(b))
+}
+
+/** LED + word for a bot that is out now, short enough for a tab. */
+export function activeSignal(v: Pick<BotSessionView, 'phase' | 'lobbySince' | 'recording'>): { tone: SignalTone; word: string } {
+  if (v.phase === 'live') return v.recording === false ? { tone: 'ai', word: 'Not recording' } : { tone: 'live', word: v.recording ? 'Recording' : 'In call' }
+  return v.lobbySince ? { tone: 'brand', word: 'Waiting' } : { tone: 'ai', word: 'Joining' }
+}
+
+/** The clock for a bot that is out: its wait in the lobby, or its time in the call. Null while it is on its way. */
+export function activeMs(v: BotSessionView, now = Date.now()): number | null {
+  if (v.phase === 'live') return elapsedMs(v, now)
+  return v.lobbySince ? Math.max(0, now - Date.parse(v.lobbySince)) : null
+}
+
+/** "2 bots out · 1 is waiting". */
+export function botsOutLine(active: ReadonlyArray<BotSessionView>): string {
+  if (active.length === 0) return 'No bot out'
+  const waiting = active.filter((v) => v.lobbySince).length
+  return `${active.length} ${active.length === 1 ? 'bot' : 'bots'} out${waiting ? ` · ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting` : ''}`
+}
+
+/** Where a host or co-host clicks to let the bot in (each app's help pages, December 2026). */
+export function admitHelp(platform: BotSessionView['platform'], botName: string): string {
+  switch (platform) {
+    case 'zoom': return `In Zoom, open Participants, find “${botName}” in the waiting room and click Admit.`
+    case 'teams': return `In Teams, open People and find “${botName}” under Waiting in the lobby. Click the check mark next to it.`
+    case 'meet': return `In Google Meet, click People and find “${botName}”. Click Admit, or Bring in if the call uses a waiting room.`
+  }
+}
+
+export interface SoFarStep { key: string; label: string; at: string | null; state: 'done' | 'now' | 'next' }
+
+/** What a bot that is out (or just left) has done, and what is still to come. */
+export function soFar(v: BotSessionView, sentAt: string | null): SoFarStep[] {
+  const inCall = v.inCallAt || null
+  const lobbyAt = v.lobbySince || v.timeline?.find((t) => t.key === 'in_waiting_room')?.at || null
+  const reached = v.timeline?.find((t) => t.key === 'joining_call')?.at || null
+  const joining = v.phase === 'joining'
+  const step = (key: string, label: string, at: string | null, now = false): SoFarStep => ({ key, label, at, state: now ? 'now' : at ? 'done' : 'next' })
+  return [
+    step('sent', v.autoJoin ? 'Sent by your calendar' : 'Sent by hand', sentAt || v.startedAt),
+    ...(reached || joining ? [step('reached', `Reached ${PLATFORM_LABEL[v.platform]}`, reached || lobbyAt, joining && !lobbyAt)] : []),
+    ...(lobbyAt || joining ? [step('lobby', 'In the lobby', lobbyAt, Boolean(v.lobbySince))] : []),
+    ...(v.phase === 'live' || joining || v.recordingSince ? [
+      step('in', 'Let in', inCall),
+      step('recording', 'Recording', v.recordingSince || null, v.phase === 'live' && v.recording === true),
+    ] : []),
+    ...(v.endedAt ? [step('left', 'Left', v.endedAt)] : []),
+  ]
+}
+
+export interface PastOutcome {
+  tone: SignalTone
+  word: string
+  /** One line: length and what came out of it, or why nothing did. */
+  line: string
+  /** The row's one key: read the minutes, act on the meeting page, or see what happened. */
+  key: { label: string; opens: 'meeting' | 'receipt' }
+}
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+/** How a finished bot ended, in a word and a line, with the one thing to do about it. */
+export function pastOutcome(v: BotSessionView): PastOutcome {
+  const mins = v.debrief?.durationMs ? `${Math.max(1, Math.round(v.debrief.durationMs / 60_000))} min` : ''
+  const receipt = { label: 'Receipt', opens: 'receipt' } as const
+  if (v.missed) return { tone: 'brand', word: 'Didn’t get in', line: v.missed, key: { label: 'Why?', opens: 'receipt' } }
+  if (v.phase === 'ready') {
+    const made = [plural(v.debrief?.decisions ?? 0, 'decision', 'decisions'), plural(v.debrief?.actionItems ?? 0, 'action item', 'action items')].join(', ')
+    return { tone: 'mint', word: 'Minutes ready', line: [mins, made].filter(Boolean).join(' · '), key: { label: 'Minutes', opens: 'meeting' } }
+  }
+  if (v.minutesOutcome === 'nothing_heard') return { ...runSignal(v), line: [mins, 'no minutes to write'].filter(Boolean).join(', '), key: receipt }
+  if (v.minutesOutcome === 'needs_opt_out' || v.minutesOutcome === 'failed') {
+    return { ...runSignal(v), line: v.failure || '', key: { label: v.minutesOutcome === 'failed' ? 'Try again' : 'Answer', opens: 'meeting' } }
+  }
+  if (v.phase === 'processing') return { ...runSignal(v), line: isDebriefDelayed(v) ? 'Taking longer than usual' : [mins, 'the bot just left'].filter(Boolean).join(' · '), key: { label: 'Open', opens: 'meeting' } }
+  if (v.phase === 'failed') return { tone: 'brand', word: 'Failed', line: v.failure || '', key: { label: 'Why?', opens: 'receipt' } }
+  if (v.status === 'stopped') return { tone: 'off', word: 'Stopped', line: v.recordingSince ? [mins, 'stopped by hand'].filter(Boolean).join(', ') : 'Stopped before it recorded', key: receipt }
+  return { tone: 'off', word: 'No minutes', line: 'It left without anything to write up', key: receipt }
 }

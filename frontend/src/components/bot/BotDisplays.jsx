@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Display, Key, Led } from '../bench'
-import { askHostMessage, botNameOf, LOBBY_LONG_MS, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
+import { admitHelp, askHostMessage, botNameOf, LOBBY_LIMIT_MS, LOBBY_LONG_MS, PLATFORM_LABEL, elapsedMs, formatElapsed, quietWarning, runTitle } from '../../services/botView'
 
 function useNow(active) {
   const [now, setNow] = useState(() => Date.now())
@@ -21,7 +21,7 @@ function useNow(active) {
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
 
-function countdown(ms) {
+export function countdown(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
   const days = Math.floor(seconds / 86400)
   if (!days) return formatElapsed(seconds * 1000)
@@ -32,9 +32,10 @@ function countdown(ms) {
 /**
  * REC + timer and live captions while live; "Joining" or "Joins at 15:00"
  * before. Presentational: keys come in as `keys`, captions as `captions`.
- * `compact` is the pop-out window's layout.
+ * `compact` is the pop-out window's layout. `showCaptions` false: the page lists
+ * them below. `host` is who lets the bot in: a name, 'you', or null when unknown.
  */
-export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHere = null, keys = null, captions = null, paused = false, compact = false, footer = null }) {
+export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHere = null, keys = null, captions = null, paused = false, compact = false, footer = null, showCaptions = true, host = null }) {
   const live = view.phase === 'live'
   const inLobby = view.phase === 'joining' && Boolean(view.lobbySince)
   const joinAt = Date.parse(view.joinAt)
@@ -54,9 +55,9 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHer
       : inLobby
         ? <><Led tone="brand" /> Waiting to be admitted</>
         : <><Led tone="ai" /> Joining</>
-  const timer = countingDown ? countdown(joinAt - now) : formatElapsed(live ? elapsedMs(view, now) : 0)
+  const timer = countingDown ? countdown(joinAt - now) : formatElapsed(live ? elapsedMs(view, now) : inLobby ? now - Date.parse(view.lobbySince) : 0)
   const timerLabel = countingDown ? `Time until scheduled join: ${timer}`
-    : live ? `In the call for ${timer}` : 'Not recording yet'
+    : live ? `In the call for ${timer}` : inLobby ? `In the lobby for ${timer}` : 'Not recording yet'
   const quiet = live && captions
     ? quietWarning({ startedAt: view.recordingSince || view.inCallAt || view.startedAt, lastLineAt: captions.lastLineAt ?? null, watchingSince: captions.watchingSince ?? null, captionsOn: captions.captionsOn ?? view.captionsOn ?? null, paused }, now)
     : null
@@ -71,45 +72,44 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHer
         <span className="bs-lbl">{compact ? runTitle(view) : PLATFORM_LABEL[view.platform]}</span>
       </div>
       {countingDown && <div className="bs-lbl bs-bot-countdown-label">Time until scheduled join</div>}
-      <div className={`bs-bot-clock${countingDown ? ' is-countdown' : live && !paused ? '' : ' is-idle'}`} role="timer" aria-label={timerLabel}>
+      <div className={`bs-bot-clock${countingDown ? ' is-countdown' : live && !paused ? '' : inLobby ? ' is-waiting' : ' is-idle'}`} role="timer" aria-label={timerLabel}>
         {countingDown ? <span>{timer}</span> : timer}
       </div>
-      {inLobby && (
-        <p className="bs-bot-disp-note bs-bot-err" role="alert">
-          The bot is in the lobby since {clock(view.lobbySince)}. Ask the host to click Admit for “{botNameOf(view)}”. It waits up to 40 minutes.
+      {inLobby && <>
+        <p className="bs-bot-disp-note bs-bot-lobby-note">in the lobby. It gives up after {LOBBY_LIMIT_MS / 60_000} minutes.</p>
+        <progress className="bs-bot-lobby-bar" aria-hidden="true" max={LOBBY_LIMIT_MS} value={Math.min(LOBBY_LIMIT_MS, now - Date.parse(view.lobbySince))} />
+        <p className="bs-bot-lobby-ask" role="alert">
+          {host === 'you'
+            ? `You host this call. ${admitHelp(view.platform, botNameOf(view))}`
+            : `${host || 'The host'} has to let “${botNameOf(view)}” in. Copy a short message and send it to them.`}
         </p>
-      )}
-      {inLobby && <AskHostKey view={view} />}
-      {inLobby && onRecordHere && now - Date.parse(view.lobbySince) >= LOBBY_LONG_MS && (
-        <div className="bs-bot-askhost">
-          <p className="bs-bot-disp-note">Still waiting. If you are in the meeting, record it on this device so nothing is lost. If the bot gets in later, both go to the same meeting.</p>
-          <Key size="sm" variant="primary" onDisplay onClick={onRecordHere}>Record here instead</Key>
-        </div>
-      )}
+      </>}
       {live && !paused && (refused || quiet) && (
         <p className="bs-bot-disp-note bs-bot-err" role="alert">{refused || quiet}</p>
       )}
       {live && !compact && <CaptureProof view={view} captions={captions} now={now} />}
       {live && compact && <LastHeardLine view={view} captions={captions} now={now} />}
-      {live && captions ? (
+      {live && captions && !showCaptions ? null : live && captions ? (
         <CaptionList captions={captions} captionsOn={captions.captionsOn ?? view.captionsOn ?? null} paused={paused} byYou={byYou} compact={compact} />
       ) : !compact && (
-        <p className="bs-bot-disp-note">
+        !inLobby && <p className="bs-bot-disp-note">
           {live
             ? paused && !byYou ? NOT_RECORDING : 'The bot is in the call and recording. Minutes write themselves when it leaves.'
             : view.phase === 'scheduled'
               ? 'The bot will join automatically at the scheduled time.'
-              : inLobby
-                ? 'Sending another bot will not help: it would wait in the same lobby.'
-                : `The bot is asking to join as “${botNameOf(view)}”. Let it in from the waiting room if your meeting has one.`}
+              : `The bot is asking to join as “${botNameOf(view)}”. Let it in from the waiting room if your meeting has one.`}
         </p>
       )}
-      {canControl && (
+      {(canControl || inLobby) && (
         <div className="bs-bot-keys">
-          {live && keys}
-          <Key size="sm" onDisplay onClick={onStop} disabled={stopping} className="bs-bot-stop">
-            {stopping && <Loader2 className="animate-spin" aria-hidden="true" />}{view.phase === 'scheduled' ? 'Cancel bot' : 'Stop'}
-          </Key>
+          {live && canControl && keys}
+          {inLobby && host !== 'you' && <AskHostKey view={view} />}
+          {inLobby && onRecordHere && now - Date.parse(view.lobbySince) >= LOBBY_LONG_MS && (
+            <Key size="sm" onDisplay onClick={onRecordHere}>Record here instead</Key>
+          )}
+          {canControl && <Key size="sm" onDisplay onClick={onStop} disabled={stopping} className="bs-bot-stop">
+            {stopping && <Loader2 className="animate-spin" aria-hidden="true" />}{view.phase === 'scheduled' ? 'Cancel bot' : 'Stop bot'}
+          </Key>}
         </div>
       )}
       {footer}
@@ -137,21 +137,26 @@ const ago = (ms) => {
  * sheet where there is one (text, WhatsApp, Slack...), the clipboard otherwise.
  */
 export function AskHostKey({ view }) {
-  return <SendToHostKey onDisplay text={askHostMessage(view)}>Ask the host to admit it</SendToHostKey>
+  return <SendToHostKey variant="primary" text={askHostMessage(view)}>Ask the host to admit it</SendToHostKey>
 }
 
-/** Shares or copies a ready-made message for the host. Entomate never sends it itself. */
-export function SendToHostKey({ text, children, onDisplay = false }) {
+/**
+ * Shares or copies a ready-made message for the host. Entomate never sends it itself; `onSent` says it was copied or shared.
+ * @param {{ text: string, children: React.ReactNode, onDisplay?: boolean, variant?: 'plain' | 'primary', onSent?: () => void }} props
+ */
+export function SendToHostKey({ text, children, onDisplay = false, variant, onSent }) {
   const [done, setDone] = useState(null)
   const ask = async () => {
     try {
       if (typeof navigator.share === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
         await navigator.share({ text })
         setDone('Shared')
+        onSent?.()
         return
       }
       await navigator.clipboard.writeText(text)
       setDone('Copied. Paste it to the host in a text or the meeting chat.')
+      onSent?.()
     } catch (err) {
       if (err?.name === 'AbortError') return
       setDone(`Copy this to the host: ${text}`)
@@ -159,7 +164,7 @@ export function SendToHostKey({ text, children, onDisplay = false }) {
   }
   return (
     <div className="bs-bot-askhost">
-      <Key size="sm" onDisplay={onDisplay} onClick={ask}>{children}</Key>
+      <Key size="sm" variant={variant} onDisplay={onDisplay} onClick={ask}>{children}</Key>
       {done && <p className={onDisplay ? 'bs-bot-disp-note' : 'bs-sub'} role="status">{done}</p>}
     </div>
   )
@@ -213,14 +218,15 @@ function LastHeardLine({ view, captions, now }) {
   )
 }
 
-function CaptionList({ captions, captionsOn = null, paused, byYou = true, compact }) {
+/** The last few lines of the call; `plain` is the same list on the page instead of the display. */
+export function CaptionList({ captions, captionsOn = null, paused, byYou = true, compact = false, plain = false }) {
   const lines = captions.lines.slice(compact ? -4 : -6)
   const boxRef = useRef(null)
   const lastSeq = lines.length ? lines[lines.length - 1].seq : 0
   // Keep the newest line in view inside the box (never scroll the page).
   useEffect(() => { if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight }, [lastSeq])
   return (
-    <div className="bs-bot-caps" ref={boxRef} aria-live="polite" aria-label="Live captions">
+    <div className={`bs-bot-caps${plain ? ' is-plain' : ''}`} ref={boxRef} aria-live="polite" aria-label="Live captions">
       {lines.length === 0 ? (
         <p className="bs-bot-cap-empty">
           {paused ? (byYou ? 'Recording is paused. Nothing is recorded or captioned until you resume.' : NOT_RECORDING)

@@ -247,7 +247,7 @@ export default function Today() {
             <div className="bs-lbl">{botTop.detail}</div>
           </div>
           <div className="bs-today-disp-keys">
-            {botIsActive(v.phase) && <Key size="sm" onDisplay onClick={() => navigate(`/bot/live/${v.sessionId}`)}>Open live room</Key>}
+            {botIsActive(v.phase) && <Key size="sm" onDisplay onClick={() => navigate(`/bot/live/${v.sessionId}`)}>See the bot</Key>}
             <Key size="sm" onDisplay onClick={() => navigate(`/meetings/${v.meetingId}`)}>Open meeting</Key>
           </div>
         </Display>
@@ -267,7 +267,6 @@ export default function Today() {
           </div>
           <div className="bs-today-disp-keys">
             <Key size="sm" onDisplay onClick={() => navigate('/meetings/upcoming?event=' + encodeURIComponent(next.id))}>Manage meeting bot</Key>
-            <Key size="sm" onDisplay onClick={() => navigate('/bot/schedule')}>Scheduled bots</Key>
             <Key size="sm" onDisplay onClick={startRecording}>Record here</Key>
           </div>
         </Display>

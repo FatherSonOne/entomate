@@ -51,7 +51,23 @@ describe('BotLiveDisplay lobby state', () => {
   test('a bot in the lobby says so and names who to admit', () => {
     render(<BotLiveDisplay view={{ ...view, lobbySince: '2026-11-30T14:20:50Z' }} canControl={false} />)
     expect(screen.getByText(/Waiting to be admitted/)).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toMatch(/click Admit for “Meet Mate”/)
+    expect(screen.getByRole('alert').textContent).toMatch(/The host has to let “Meet Mate” in/)
+    expect(screen.getByText(/gives up after 40 minutes/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ask the host to admit it' })).toBeTruthy()
+  })
+  test('the clock shows the wait, and the host is named', () => {
+    vi.useFakeTimers()
+    try {
+      const lobbySince = new Date(Date.now() - 240_000).toISOString()
+      const { rerender } = render(<BotLiveDisplay view={{ ...view, lobbySince }} canControl={false} host="Lee Halden" />)
+      expect(screen.getByRole('timer').textContent).toBe('04:00')
+      expect(screen.getByRole('alert').textContent).toMatch(/^Lee Halden has to let/)
+      rerender(<BotLiveDisplay view={{ ...view, lobbySince }} canControl={false} host="you" />)
+      expect(screen.getByRole('alert').textContent).toMatch(/You host this call.*Google Meet/)
+      expect(screen.queryByRole('button', { name: 'Ask the host to admit it' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
   test('a bot on its way still says Joining', () => {
     render(<BotLiveDisplay view={{ ...view, lobbySince: null }} canControl={false} />)

@@ -63,6 +63,8 @@ export interface UpcomingEvent {
   /** The recurring series this occurrence belongs to. */
   seriesId?: string | null
   followUp?: FollowUpPref | null
+  /** When the person copied the "let my bot in" message for this meeting's host. */
+  hostToldAt?: string | null
 }
 
 export interface UpcomingData {
@@ -124,6 +126,7 @@ function readEvent(raw: unknown): UpcomingEvent | null {
     canSchedule: r.canSchedule === true,
     seriesId: str(r.seriesId),
     followUp: readFollowUp(r.followUp),
+    hostToldAt: str(r.hostToldAt),
   }
 }
 
@@ -159,6 +162,96 @@ export function needsFollowUp(e: UpcomingEvent, autoJoinOn: boolean, now = Date.
   if (startDate(e).getTime() <= now) return false
   if (!followUpGuests(e).some((g) => !g.declined)) return false
   return botPlan(e, autoJoinOn).goes
+}
+
+const OUT_NOW = ['in_call', 'joining', 'recording', 'in_waiting_room']
+
+/** Someone else has to let the bot into this future meeting. */
+export function hostLetsIn(e: UpcomingEvent, autoJoinOn: boolean, now = Date.now()): boolean {
+  if (!e.key || e.organizer === 'you' || startDate(e).getTime() <= now) return false
+  return !OUT_NOW.includes(e.botStatus ?? '') && botPlan(e, autoJoinOn).goes
+}
+
+/** The host's name for a sentence. An address stays an address; a missing one is "The host". */
+export const hostName = (e: Pick<UpcomingEvent, 'organizer'>): string => (e.organizer && e.organizer !== 'you' ? e.organizer : 'The host')
+
+export interface BeforeCall { event: UpcomingEvent; tellHost: boolean; followUp: boolean }
+
+/** How far ahead "Before these calls" looks: later meetings can wait. */
+export const BEFORE_CALLS_DAYS = 14
+
+/**
+ * What is left to do before the next two weeks' calls: hosts who have not been
+ * told about the bot, and follow-up emails nobody chose settings for. A series
+ * shows once, at its next meeting, since both answers cover the series.
+ */
+export function beforeCalls(events: UpcomingEvent[], autoJoinOn: boolean, now = Date.now()): BeforeCall[] {
+  const until = now + BEFORE_CALLS_DAYS * 86_400_000
+  const seen = new Set<string>()
+  const out: BeforeCall[] = []
+  for (const event of events) {
+    if (startDate(event).getTime() > until) continue
+    const tellHost = !event.hostToldAt && hostLetsIn(event, autoJoinOn, now)
+    const followUp = needsFollowUp(event, autoJoinOn, now)
+    if (!tellHost && !followUp) continue
+    if (event.seriesId) {
+      if (seen.has(event.seriesId)) continue
+      seen.add(event.seriesId)
+    }
+    out.push({ event, tellHost, followUp })
+  }
+  return out
+}
+
+/** A workspace bot booking, from GET /api/admin/bots/scheduled. */
+export interface BotBooking {
+  id: string
+  title: string | null
+  meeting_id: string
+  meeting_url: string | null
+  platform: 'meet' | 'zoom' | 'teams'
+  join_at: string
+  status: string
+  calendar_event_key: string | null
+  mine: boolean
+}
+
+/** Bookings that no meeting in this person's calendar shows: sent by hand, or by someone else on the team. */
+export function otherBookings(bookings: BotBooking[], events: UpcomingEvent[]): BotBooking[] {
+  const shown = new Set(events.flatMap((e) => [e.sessionId, e.botSessionId]).filter(Boolean))
+  const keys = new Set(events.flatMap((e) => [e.key, ...(e.copyKeys ?? [])]).filter(Boolean))
+  return bookings.filter((b) => !shown.has(b.id) && !(b.mine && b.calendar_event_key && keys.has(b.calendar_event_key)))
+}
+
+export interface NextBot {
+  title: string
+  at: string
+  platform: 'meet' | 'zoom' | 'teams' | null
+  /** 'you', the host's name, or null when it is not on this person's calendar. */
+  host: string | null
+  told: boolean
+  /** Where to manage it. */
+  path: string
+}
+
+/** The next bot to leave: from this person's calendar, or booked by hand or by the team. */
+export function nextBot(data: UpcomingData | null, bookings: BotBooking[], now = Date.now()): NextBot | null {
+  const autoJoinOn = Boolean(data?.autoJoin.enabled)
+  const events = data?.events ?? []
+  const planned: NextBot[] = events
+    .filter((e) => e.joinAt && Date.parse(e.joinAt) > now && !OUT_NOW.includes(e.botStatus ?? '') && botPlan(e, autoJoinOn).goes)
+    .map((e) => ({ title: e.title, at: e.joinAt as string, platform: e.platform, host: e.organizer, told: Boolean(e.hostToldAt), path: `/meetings/upcoming?event=${encodeURIComponent(e.id)}` }))
+  const booked: NextBot[] = otherBookings(bookings, events)
+    .filter((b) => Date.parse(b.join_at) > now)
+    .map((b) => ({ title: b.title || `${PLATFORM_LABEL[b.platform]} meeting`, at: b.join_at, platform: b.platform, host: null, told: false, path: `/meetings/${b.meeting_id}` }))
+  return [...planned, ...booked].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null
+}
+
+/** The next meeting with the same title that a bot will join, for "next time" on a missed run. */
+export function nextLike(title: string | null, data: UpcomingData | null, now = Date.now()): UpcomingEvent | null {
+  const same = title?.trim().toLowerCase()
+  if (!same || !data) return null
+  return data.events.find((e) => e.title.trim().toLowerCase() === same && startDate(e).getTime() > now && botPlan(e, data.autoJoin.enabled).goes) ?? null
 }
 
 export const FOLLOW_UP_WORD: Record<FollowUpMode, string> = {
@@ -243,9 +336,9 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
   if (e.botStatus === 'in_call') return { tone: 'live', word: 'Bot in call', why: 'Recording now', key: null, goes: true }
   if (e.botStatus === 'completed') return { tone: 'mint', word: 'Recorded', why: 'The bot finished this meeting', key: null, goes: false }
   if ((e.botStatus === 'failed' || e.botStatus === 'timeout') && !e.booking) {
-    return { tone: 'brand', word: 'Bot failed', why: 'Check the Bot page for details', key: null, goes: false }
+    return { tone: 'brand', word: 'Bot failed', why: 'See why under Bot › Past bots', key: null, goes: false }
   }
-  if (e.standaloneMeetingId) return { tone: 'mint', word: 'Bot booked', why: 'Booked from the Bot page', key: null, goes: true }
+  if (e.standaloneMeetingId) return { tone: 'mint', word: 'Bot booked', why: 'Booked by hand', key: null, goes: true }
   if (e.roomMissing) return { tone: 'brand', word: 'Choose room', why: 'Your selected room was removed from the invitation', key: null, goes: false }
   if (e.roomPending) return { tone: 'brand', word: 'Room change pending', why: 'The provider has not confirmed the new room', key: null, goes: true }
   if (e.booking === 'cancel' && e.botStatus === 'joining') {
@@ -267,7 +360,7 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
     }
     if (!e.meetingLink) return { tone: 'off', word: 'Needs video link', why: 'Add a Meet, Zoom or Teams link in your calendar', key: null, goes: false }
     if (e.botStatus === 'failed' || e.botStatus === 'timeout') {
-      return { tone: 'brand', word: 'Bot failed', why: 'Check the Bot page for details', key: null, goes: false }
+      return { tone: 'brand', word: 'Bot failed', why: 'See why under Bot › Past bots', key: null, goes: false }
     }
     const booked = Boolean(e.botStatus && BOOKED.includes(e.botStatus))
     return { tone: 'brand', word: booked ? 'Bot booked' : 'Booking queued', why: booked ? 'This occurrence only' : 'Entomate will reserve the bot ahead of the meeting', key: null, goes: true }
@@ -403,3 +496,8 @@ export function peopleLine(e: UpcomingEvent, max = 3): string {
 export function joinsCount(events: UpcomingEvent[], autoJoinOn: boolean): number {
   return events.filter((e) => botPlan(e, autoJoinOn).goes).length
 }
+
+export const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
+export const MO = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+export const timeOf = (e: UpcomingEvent): string => (e.allDay ? 'All day' : timeFmt.format(startDate(e)))

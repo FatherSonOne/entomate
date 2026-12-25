@@ -49,7 +49,7 @@ export default function useBotDebriefWatch({ orgId, userId, enabled }) {
             message: notice.message,
             color: notice.color,
             duration: notice.key === 'lobby' || notice.key === 'failed' ? 30_000 : 8_000,
-            ...(currentPath.current !== `/meetings/${meetingId}` && currentPath.current !== '/bot'
+            ...(currentPath.current !== `/meetings/${meetingId}` && !currentPath.current.startsWith('/bot')
               ? { action: { label: 'Open', onClick: open } } : {}),
           })
         }

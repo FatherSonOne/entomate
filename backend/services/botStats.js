@@ -75,4 +75,7 @@ function buildBotStats(sessions) {
   };
 }
 
-module.exports = { buildBotStats, gotIn, missReason };
+/** Why this bot never got into its call, or null when it did (or it is still out). */
+const missedReason = (s) => (gotIn(s) ? null : missReason(s));
+
+module.exports = { buildBotStats, gotIn, missReason, missedReason };

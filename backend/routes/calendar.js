@@ -16,6 +16,7 @@ const { attachOrgIds } = require('../utils/orgContext');
 const autoJoin = require('../services/calendarAutoJoin');
 const { readCalendarSettings, updateCalendarSettings } = require('../services/calendarSettings');
 const followUpPrefs = require('../services/followUpPrefs');
+const hostTold = require('../services/hostTold');
 const { createState, verifyState } = require('../utils/oauthState');
 const { calendarEventId, getCalendarProfile, setCalendarProfile, validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 router.use(attachOrgIds); // org-owned tables below are limited to req.orgIds (audit finding 3)
@@ -759,9 +760,11 @@ router.get('/upcoming-meetings', authenticate, async (req, res) => {
     if (!tokens || !base.configured) return res.json(base);
     try {
       const prefs = followUpPrefs.normalizePrefs(calendarJson.follow_up_prefs);
+      const told = hostTold.normalize(calendarJson.host_told);
       base.events = (await autoJoin.upcoming(req.user.id, liveTokens(req.user.id, tokens), settings, { days: req.query.days })).filter(followUpPrefs.isMeeting).map((e) => ({
         ...e,
         followUp: e.key ? followUpPrefs.prefFor(prefs, { keys: [e.key, ...(e.copyKeys || [])], seriesId: e.seriesId }) : null,
+        hostToldAt: e.key ? hostTold.toldAt(told, { eventKey: e.key, copyKeys: e.copyKeys, seriesId: e.seriesId }) : null,
       }));
     } catch (err) {
       log.warn('Upcoming meetings failed:', err.message);
@@ -846,6 +849,24 @@ router.put('/follow-up-pref', authenticate, validate(schemas.followUpPref), asyn
   } catch (error) {
     log.error('Error saving follow-up settings:', { error: error.message || error });
     res.status(500).json({ error: 'Could not save the follow-up settings. Try again.' });
+  }
+});
+
+/**
+ * PUT /api/calendar/host-told  { eventKey, copyKeys?, seriesId?, told }
+ * The person copied the "let my bot in" message for this meeting's host (or
+ * takes that back). A recurring meeting is marked once for the whole series.
+ */
+router.put('/host-told', authenticate, validate(schemas.hostTold), async (req, res) => {
+  try {
+    const nextJson = await updateCalendarSettings(req.user.id, (json) => (
+      json.tokens ? { ...json, host_told: hostTold.mark(json.host_told, req.body) } : null
+    ));
+    if (!nextJson) return res.status(400).json({ error: 'calendar_not_connected', message: 'Connect your calendar first.' });
+    res.json({ hostToldAt: hostTold.toldAt(hostTold.normalize(nextJson.host_told), req.body) });
+  } catch (error) {
+    log.error('Error saving who was told about the bot:', { error: error.message || error });
+    res.status(500).json({ error: 'Could not save that. Try again.' });
   }
 });
 

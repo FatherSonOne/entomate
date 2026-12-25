@@ -19,7 +19,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const orchestrator = require('../services/botOrchestrator');
 const { buildBotView } = require('../services/botView');
 const { buildBotReceipt } = require('../services/botReceipt');
-const { buildBotStats } = require('../services/botStats');
+const { buildBotStats, missedReason } = require('../services/botStats');
 const captions = require('../services/botCaptions');
 const { calendarEventId, getCalendarProfile, validateProfileChoice } = require('../services/meetingIntelligenceProfile');
 const log = require('../utils/log');
@@ -71,12 +71,12 @@ const orgFromMeeting = async (req) => {
 const MEETING_FIELDS = 'id, org_id, title, summary, summary_template, decisions, attendees, transcript_segments, duration_minutes, recording_job';
 
 /** Join a session with its meeting, action items and invitees, and build the view. */
-async function viewsFor(sessions) {
+async function viewsFor(sessions, meetingFields = MEETING_FIELDS) {
   if (!sessions.length) return [];
   const meetingIds = sessions.map((s) => s.meeting_id).filter(Boolean);
   const sessionIds = sessions.map((s) => s.id);
   const [meetings, items, attendees] = await Promise.all([
-    supabaseAdmin.from('meetings').select(MEETING_FIELDS).in('id', meetingIds),
+    supabaseAdmin.from('meetings').select(meetingFields).in('id', meetingIds),
     supabaseAdmin.from('action_items').select('id, meeting_id').in('meeting_id', meetingIds),
     supabaseAdmin.from('bot_session_attendees').select('session_id, email_status, opted_out_at').in('session_id', sessionIds)
   ]);
@@ -84,12 +84,16 @@ async function viewsFor(sessions) {
   return sessions.map((session) => {
     // A meeting from another org with the same id is never shown (ingest refuses it too).
     const meeting = (meetings.data || []).find((m) => m.id === session.meeting_id && m.org_id === session.org_id) || null;
-    return buildBotView({
-      session,
-      meeting,
-      actionItems: meeting ? (items.data || []).filter((a) => a.meeting_id === meeting.id) : [],
-      attendees: (attendees.data || []).filter((a) => a.session_id === session.id)
-    });
+    return {
+      ...buildBotView({
+        session,
+        meeting,
+        actionItems: meeting ? (items.data || []).filter((a) => a.meeting_id === meeting.id) : [],
+        attendees: (attendees.data || []).filter((a) => a.session_id === session.id)
+      }),
+      // Why a bot that never got into its call missed it, by the same rule as the track record.
+      missed: missedReason(session)
+    };
   });
 }
 
@@ -241,31 +245,42 @@ router.put('/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromBody),
   }
 });
 
+const PAST_PAGE = 25;
+const PAST_FIELDS = 'id, meeting_id, org_id, title, platform, status, join_at, created_at, started_at, ended_at, archived_at, live_state, calendar_event_key, consent_acknowledged_by, failure_reason, transcript_url, events, marks';
+// A page of runs needs no transcripts: the meeting's saved length is enough.
+const PAST_MEETING_FIELDS = 'id, org_id, title, summary, decisions, duration_minutes, recording_job';
+/** "Didn't get in" is read from each run's events, so the newest runs are checked here, not in SQL. */
+const MISSED_SCAN = 500;
+
+/**
+ * GET /api/admin/bots/archive?workspaceId=&page=&show=current|missed|archived
+ * Finished bots, newest first: the ones not archived, only those that never got
+ * into their call, or the archived ones.
+ */
 router.get('/archive', authenticate, authorizeOrgRole(ADMIN_ROLES, orgFromQuery), async (req, res) => {
   const page = Number(req.query.page ?? 0);
-  if (!Number.isSafeInteger(page * 25) || !Number.isInteger(page) || page < 0) return res.sendStatus(400);
+  const show = req.query.show ?? 'archived';
+  if (!Number.isSafeInteger(page * PAST_PAGE) || !Number.isInteger(page) || page < 0
+    || !['current', 'missed', 'archived'].includes(show)) return res.sendStatus(400);
   try {
-    let query = supabaseAdmin.from('bot_sessions')
-      .select('id, meeting_id, title, platform, status, created_at, started_at, ended_at, archived_at')
+    const from = page * PAST_PAGE;
+    let query = supabaseAdmin.from('bot_sessions').select(PAST_FIELDS)
       .eq('org_id', req.orgId).in('status', FINISHED);
-    if (req.query.all !== 'true') query = query.not('archived_at', 'is', null);
+    query = show === 'archived' ? query.not('archived_at', 'is', null) : query.is('archived_at', null);
     const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false })
-      .range(page * 25, page * 25 + 25);
+      .range(show === 'missed' ? 0 : from, show === 'missed' ? MISSED_SCAN - 1 : from + PAST_PAGE);
     if (error) throw error;
-    const rows = data.slice(0, 25);
-    const ids = rows.map(s => s.meeting_id).filter(Boolean);
-    const meetings = ids.length ? await supabaseAdmin.from('meetings').select('id, title')
-      .eq('org_id', req.orgId).in('id', ids) : { data: [] };
-    if (meetings.error) throw meetings.error;
-    const titles = new Map(meetings.data.map(m => [m.id, m.title]));
+    const found = show === 'missed' ? data.filter(missedReason).slice(from, from + PAST_PAGE + 1) : data;
+    const rows = found.slice(0, PAST_PAGE);
+    const views = await viewsFor(rows, PAST_MEETING_FIELDS);
     res.set('Cache-Control', 'no-store');
-    res.json({ more: data.length > 25, sessions: rows.map(s => ({
-      sessionId: s.id, meetingId: titles.has(s.meeting_id) ? s.meeting_id : null,
-      title: titles.get(s.meeting_id) || s.title, platform: s.platform, status: s.status,
-      createdAt: s.created_at, startedAt: s.started_at, endedAt: s.ended_at, archivedAt: s.archived_at,
-    })) });
-  } catch {
-    res.status(503).json({ message: 'Could not read the run archive.' });
+    res.json({
+      more: found.length > PAST_PAGE,
+      sessions: views.map((view, i) => ({ ...view, createdAt: rows[i].created_at, archivedAt: rows[i].archived_at })),
+    });
+  } catch (err) {
+    log.warn('Past bots could not be read', { error: err.message });
+    res.status(503).json({ message: 'Could not read past bots.' });
   }
 });
 

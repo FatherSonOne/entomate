@@ -7,6 +7,7 @@ import UpcomingMeetings from '../components/meetings/UpcomingMeetings'
 const api = vi.hoisted(() => ({ upcoming: vi.fn(), propose: vi.fn(), confirm: vi.fn(), getProfile: vi.fn(), setProfile: vi.fn(), setRoom: vi.fn() }))
 vi.mock('../services/api', () => ({
   calendarApi: { getUpcomingMeetings: api.upcoming, getMeetingProfile: api.getProfile, setMeetingProfile: api.setProfile, setBotRoom: api.setRoom },
+  botsApi: { scheduled: vi.fn().mockResolvedValue({ sessions: [] }), getState: vi.fn() },
   meetingsApi: { carryForwardPreview: vi.fn().mockResolvedValue(null) },
   entoAiApi: { calendarBookings: { propose: api.propose, confirm: api.confirm, reject: vi.fn() } },
 }))
@@ -32,6 +33,7 @@ test('choosing Zoom updates the booked occurrence without requesting another bot
   api.upcoming.mockImplementation(async () => ({ connected: true, autoJoin: { enabled: true }, events: [event] }))
   api.setRoom.mockImplementation(async () => { event.platform = 'zoom'; event.meetingLink = zoom })
   render(<MemoryRouter initialEntries={['/meetings/upcoming?event=dual']}><UpcomingMeetings /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Change room' }))
   const rooms = within(await screen.findByRole('group', { name: 'Bot room' }))
   fireEvent.click(rooms.getByRole('button', { name: /Zoom/ }))
   expect(api.setRoom).toHaveBeenCalledWith('workspace', event.key, zoom)
@@ -69,6 +71,7 @@ test('schedules and cancels the selected occurrence while recurring auto-join is
 
   const drawer = within(await screen.findByRole('dialog', { name: 'Upcoming meeting' }))
   expect(drawer.getByRole('link', { name: /Join meeting/ }).getAttribute('href')).toBe(event.meetingLink)
+  fireEvent.click(drawer.getByRole('button', { name: 'Change meeting profile' }))
   const profile = await drawer.findByRole('combobox', { name: 'Intelligence profile' })
   await waitFor(() => expect(profile).toBeEnabled())
   fireEvent.click(profile)
