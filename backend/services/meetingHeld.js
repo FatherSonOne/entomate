@@ -71,30 +71,4 @@ function applyCheck(summaryData, { confirmed = false } = {}) {
   };
 }
 
-/** Temporary: decision counts per prompt on real calls. Saves nothing, logs only ids and counts. */
-async function replayRecent() {
-  const { supabaseAdmin } = require('../config/supabase');
-  const ai = require('../config/ai');
-  const { data, error } = await supabaseAdmin.from('meetings').select('id, transcript')
-    .not('transcript', 'is', null).order('created_at', { ascending: false }).limit(12);
-  if (error) throw error;
-  const before = `\n\nDECISIONS: list only what the people in the meeting agreed on as part of what they met to discuss. Do not list personal errands, household plans, remarks to someone who is not in the meeting, or an option that one person only mentions. Use an empty array when nothing was decided; the number of items in the JSON example is not a target.`;
-  const count = async (m, addon) => {
-    try {
-      const raw = await ai.generateSummary(m.transcript, { addon });
-      return `${applyCheck(raw).meetingHeld ? '' : 'NO:'}${(raw.decisions || []).length}`;
-    } catch (err) {
-      return `error ${err.message.slice(0, 60)}`;
-    }
-  };
-  const out = [];
-  for (const m of data || []) {
-    const long = m.transcript.length > 5000;
-    const runs = [summaryRules(), summaryRules(), ...(long ? [CHECK + before, CHECK + before, '', ''] : [])];
-    const n = await Promise.all(runs.map((addon) => count(m, addon)));
-    out.push(`${m.id.slice(0, 8)} new=${n.slice(0, 2)}${long ? ` prior=${n.slice(2, 4)} original=${n.slice(4)}` : ''}`);
-  }
-  return out.join('; ');
-}
-
-module.exports = { summaryRules, applyCheck, replayRecent, ACTION_RULES, NO_MEETING };
+module.exports = { summaryRules, applyCheck, ACTION_RULES, NO_MEETING };

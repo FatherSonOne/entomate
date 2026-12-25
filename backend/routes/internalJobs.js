@@ -24,7 +24,6 @@ const JOBS = {
   digest: () => require('../services/overdueDigest').runOverdueDigest(),
   followups: () => require('../services/followUp').runFollowUps(),
   'meeting-briefs': () => require('../services/entoAi/scheduledBriefs').runScheduledBriefs(),
-  'minutes-check': () => require('../services/meetingHeld').replayRecent(),
   'cloud-recording': () => require('../services/dailyRoomRecording').recover(),
 };
 
