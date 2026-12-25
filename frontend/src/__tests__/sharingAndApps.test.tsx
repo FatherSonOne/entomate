@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   share: { get: vi.fn(), save: vi.fn(), revoke: vi.fn() },
+  signOut: vi.fn(),
   apps: { list: vi.fn(), request: vi.fn(), approve: vi.fn(), disconnect: vi.fn() },
 }))
 vi.mock('../services/api', () => ({ shareLinkApi: api.share, aiAppsApi: api.apps }))
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { email: 'sam@example.com' } }) }))
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { email: 'sam@example.com' }, signOut: api.signOut }) }))
 
 import ShareLink from '../components/meetings/ShareLink'
 import ConnectApp from '../pages/ConnectApp'
@@ -64,9 +65,13 @@ const openConnect = () => render(
 )
 
 test('an app is only approved when the person presses Allow', async () => {
-  api.apps.request.mockResolvedValue({ data: { name: 'Claude', host: 'claude.ai', local: false } })
+  api.apps.request.mockResolvedValue({ data: { name: 'Claude', host: 'claude.ai', local: false, workspaces: ['Acme'] } })
   openConnect()
   expect(await screen.findByText('claude.ai')).toBeTruthy()
+  expect(screen.getByText('sam@example.com')).toBeTruthy()
+  expect(screen.getByText('Acme')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Use another account' }))
+  expect(api.signOut).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: 'Don’t allow' }))
   expect(screen.getByRole('status').textContent).toMatch(/Nothing was shared/)
   expect(api.apps.approve).not.toHaveBeenCalled()

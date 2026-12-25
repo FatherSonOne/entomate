@@ -78,6 +78,13 @@ async function readRequest({ clientId, redirectUri }) {
   return { name: data.name, host: url.host, local: url.protocol === 'http:' };
 }
 
+/** Names of the workspaces an app would be able to read for this person. */
+async function workspaceNames(userId) {
+  const { data, error } = await supabase.from('org_members').select('org_id, tenant_organizations(name)').eq('user_id', userId);
+  if (error) throw error;
+  return (data || []).map((row) => row.tenant_organizations?.name).filter(Boolean).sort();
+}
+
 /** The signed-in person allowed the app: store a one-time code and return where to send them. */
 async function approve(userId, { clientId, redirectUri, codeChallenge, codeChallengeMethod, state, issuer }) {
   await readRequest({ clientId, redirectUri });
@@ -179,6 +186,6 @@ async function disconnect(userId, id) {
 }
 
 module.exports = {
-  OAuthError, registerClient, readRequest, approve, exchange, userForToken, listConnections, disconnect,
+  OAuthError, registerClient, readRequest, workspaceNames, approve, exchange, userForToken, listConnections, disconnect,
   _internal: { redirectAllowed, parseRedirect, sha256 },
 };

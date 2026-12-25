@@ -74,6 +74,14 @@ describe('sign-in', () => {
     expect(replay.body.error).toBe('invalid_grant');
   });
 
+  test('names only the workspaces this person belongs to', async () => {
+    mockDb.current = fakeSupabase({ org_members: [
+      { org_id: ORG, user_id: USER, tenant_organizations: { name: 'Mine' } },
+      { org_id: OTHER_ORG, user_id: 'someone-else', tenant_organizations: { name: 'Theirs' } },
+    ] });
+    expect(await auth.workspaceNames(USER)).toEqual(['Mine']);
+  });
+
   test('secrets are stored only as hashes', async () => {
     const { code, tokens } = await connect();
     const stored = JSON.stringify(mockDb.current.tables.mcp_connections);

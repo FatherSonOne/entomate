@@ -1,7 +1,7 @@
 /**
  * The signed-in person's side of AI app connections, mounted at /api/mcp-connections.
  *   GET    /          { url, connections }: the address to paste, and the apps connected now
- *   GET    /request   the app behind a sign-in request, for the /connect-app page
+ *   GET    /request   the app behind a sign-in request and the workspaces it would read, for /connect-app
  *   POST   /approve   allow it; answers with the address to send the browser to
  *   DELETE /:id       disconnect an app at once
  */
@@ -29,8 +29,9 @@ const handle = (action, run) => async (req, res) => {
 router.get('/', authenticate, handle('list', async (req) => ({
   url: `${backendUrl()}/mcp`, connections: await auth.listConnections(req.user.id),
 })));
-router.get('/request', authenticate, handle('request', (req) => auth.readRequest({
-  clientId: req.query.client_id, redirectUri: req.query.redirect_uri,
+router.get('/request', authenticate, handle('request', async (req) => ({
+  ...await auth.readRequest({ clientId: req.query.client_id, redirectUri: req.query.redirect_uri }),
+  workspaces: await auth.workspaceNames(req.user.id),
 })));
 router.post('/approve', authenticate, handle('approve', async (req) => ({
   redirect: await auth.approve(req.user.id, {
