@@ -21,7 +21,7 @@ const NO_MEETING = 'No meeting took place.';
 /** What counts as a decision, for every meeting. */
 const DECISION_RULES = `
 
-DECISIONS: list only what the people in the meeting agreed on as part of what they met to discuss. Do not list personal errands, household plans, remarks to someone who is not in the meeting, or an option that one person only mentions. Use an empty array when nothing was decided; the number of items in the JSON example is not a target.`;
+DECISIONS: list every decision the people in the meeting made about what they met to discuss, each as its own item. Include how something will work, who will do it, and what is in or out, once they settle on it. Leave out personal errands, household plans, remarks to someone who is not in the meeting, and options that were only mentioned. The example JSON shows two items; list as many as there were, or an empty array if there were none.`;
 
 /** Kinds of recording with no meeting in them. Anything else, or no answer, is a meeting. */
 const NOT_A_MEETING = new Set(['waiting_or_background', 'media_or_test']);
@@ -71,29 +71,29 @@ function applyCheck(summaryData, { confirmed = false } = {}) {
   };
 }
 
-/**
- * Read-only replay of the check over recent transcripts, to test a prompt change
- * against real calls (POST /api/internal/jobs/minutes-check). Saves nothing and
- * logs only ids, the answer and counts, never what was said.
- */
-async function replayRecent(limit = 12) {
+/** Temporary: decision counts per prompt on real calls. Saves nothing, logs only ids and counts. */
+async function replayRecent() {
   const { supabaseAdmin } = require('../config/supabase');
   const ai = require('../config/ai');
   const { data, error } = await supabaseAdmin.from('meetings').select('id, transcript')
-    .not('transcript', 'is', null).order('created_at', { ascending: false }).limit(limit);
+    .not('transcript', 'is', null).order('created_at', { ascending: false }).limit(12);
   if (error) throw error;
-  const check = async (m) => {
+  const before = `\n\nDECISIONS: list only what the people in the meeting agreed on as part of what they met to discuss. Do not list personal errands, household plans, remarks to someone who is not in the meeting, or an option that one person only mentions. Use an empty array when nothing was decided; the number of items in the JSON example is not a target.`;
+  const count = async (m, addon) => {
     try {
-      const raw = await ai.generateSummary(m.transcript, { addon: summaryRules() });
-      const checked = applyCheck(raw);
-      return `${m.id.slice(0, 8)} ${raw.recordingOf} held=${checked.meetingHeld} decisions=${(raw.decisions || []).length}->${checked.decisions?.length || 0}`;
+      const raw = await ai.generateSummary(m.transcript, { addon });
+      return `${applyCheck(raw).meetingHeld ? '' : 'NO:'}${(raw.decisions || []).length}`;
     } catch (err) {
-      return `${m.id.slice(0, 8)} error=${err.message.slice(0, 80)}`;
+      return `error ${err.message.slice(0, 60)}`;
     }
   };
   const out = [];
-  // Twice each: the answer must hold, not happen once.
-  for (const m of data || []) out.push(...await Promise.all([check(m), check(m)]));
+  for (const m of data || []) {
+    const long = m.transcript.length > 5000;
+    const runs = [summaryRules(), summaryRules(), ...(long ? [CHECK + before, CHECK + before, '', ''] : [])];
+    const n = await Promise.all(runs.map((addon) => count(m, addon)));
+    out.push(`${m.id.slice(0, 8)} new=${n.slice(0, 2)}${long ? ` prior=${n.slice(2, 4)} original=${n.slice(4)}` : ''}`);
+  }
   return out.join('; ');
 }
 
