@@ -166,9 +166,8 @@ export default function CalendarAutoJoinSettings({ onManageCalendar }) {
   if (!configured || !botsConfigured) {
     return (
       <p className="bs-agents-note">
-        Auto-join needs a calendar and the meeting bot set up on the server
-        {!configured && ' (Google or Microsoft client id and secret)'}
-        {!botsConfigured && ' (RECALL_API_KEY)'}.
+        Auto-join is not available yet: {!configured && !botsConfigured ? 'calendars and the meeting bot are' : !configured ? 'calendars are' : 'the meeting bot is'} not
+        switched on for this Entomate server. Whoever runs the server can turn this on.
       </p>
     )
   }

@@ -19,7 +19,7 @@ interface RoomData {
   canControl: boolean
 }
 
-const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const TONE: Record<SoFarStep['state'], 'mint' | 'brand' | 'off'> = { done: 'mint', now: 'brand', next: 'off' }
 
 function SoFar({ data }: { data: RoomData }): React.ReactElement {

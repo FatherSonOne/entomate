@@ -40,6 +40,20 @@ test('sets the profile at bot launch after the organizer confirms consent', asyn
   })))
 })
 
+test('sends the bot to the video link when the invite or its phone link is pasted', async () => {
+  api.launch.mockClear()
+  render(<SendBotForm initialTiming="now" />)
+  const link = screen.getByLabelText('Meeting link')
+  fireEvent.paste(link, { clipboardData: { getData: () => 'Join: https://meet.google.com/abc-defg-hij\nMore phone numbers: https://tel.meet/abc-defg-hij?hs=5' } })
+  expect(link).toHaveValue('https://meet.google.com/abc-defg-hij')
+  fireEvent.change(link, { target: { value: 'https://tel.meet/xyz-defg-hij?hs=5' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /agreed to be recorded/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send bot now' }))
+  await waitFor(() => expect(api.launch).toHaveBeenCalledWith(expect.objectContaining({
+    meetingUrl: 'https://meet.google.com/xyz-defg-hij', platform: 'meet',
+  })))
+})
+
 test('requires a future arrival and schedules it in local time', async () => {
   const { botsApi } = await import('../services/api')
   api.launch.mockClear()
@@ -77,7 +91,7 @@ test('routes a secondary Zoom room to the same booking and asks for an occurrenc
   const link = screen.getByLabelText('Meeting link')
   fireEvent.change(link, { target: { value: meet } })
   fireEvent.click(screen.getByRole('checkbox', { name: /agreed to be recorded/ }))
-  expect(await screen.findByText('Choose a calendar occurrence')).toBeTruthy()
+  expect(await screen.findByText('Choose a date from your calendar')).toBeTruthy()
   const schedule = screen.getByRole('button', { name: 'Schedule bot' })
   expect(schedule).toBeDisabled()
   fireEvent.change(link, { target: { value: zoom } })

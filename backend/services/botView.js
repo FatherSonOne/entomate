@@ -266,7 +266,7 @@ function friendlyFailure(reason) {
   if (r.includes('kicked') && r.includes('waiting_room')) return 'The host removed the bot from the lobby.';
   if (r.includes('waiting_room') || r.includes('waiting room')) return 'Nobody admitted the bot from the lobby within 40 minutes.';
   if (r.includes('denied') || r.includes('rejected')) return 'The host did not let the bot in.';
-  if (r.includes('invalid') && r.includes('url')) return 'The meeting link did not work.';
+  if ((r.includes('invalid') && r.includes('url')) || r.includes('meeting_url')) return 'The meeting link did not work. Copy the video link from the invite and send the bot again.';
   if (r.includes('meeting_not_found') || r.includes('not found') || r.includes('ended')) return 'The meeting had ended or the link expired.';
   if (r.includes('timeout')) return 'The bot waited too long to be let in.';
   if (r.includes('launch_interrupted')) return 'The server restarted while sending the bot. Send it again.';

@@ -77,6 +77,7 @@ describe('buildBotView', () => {
     const v = buildBotView({ session: { ...base, status: 'failed', failure_reason: 'bot_kicked_from_waiting_room' }, now: NOW });
     expect(v.failure).toBe('The host removed the bot from the lobby.');
     expect(friendlyFailure('recall_launch_failed: Recall API 400')).toMatch(/could not be started/);
+    expect(friendlyFailure('recall_launch_failed: Recall API 400: {"meeting_url":["The meeting_url is malformed, or for an unsupported platform."]}')).toMatch(/meeting link did not work/);
     expect(friendlyFailure(null)).toMatch(/could not finish/);
   });
 });

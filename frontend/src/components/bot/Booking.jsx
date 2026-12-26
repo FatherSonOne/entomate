@@ -4,7 +4,8 @@ import BotArrival, { useBotArrival } from './BotArrival'
 import { botsApi, calendarApi } from '../../services/api'
 
 export const arrivalLabel = iso => new Date(iso).toLocaleString(undefined, {
-  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  ...(new Date(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
 })
 export function roomLabel(url) {
   try {
@@ -13,31 +14,34 @@ export function roomLabel(url) {
   } catch { return 'Room unavailable' }
 }
 
+/** The bot service holds this booking with the same room and time. */
+export const BOOKING_CONFIRMED = 'Booking confirmed'
+
 export function verifyReservation(state, link, at) {
   const last = state?.status_changes?.at(-1)?.code
-  if (!state?.id || !Array.isArray(state.status_changes)) return 'Unable to verify'
+  if (!state?.id || !Array.isArray(state.status_changes)) return 'Could not check'
   if (last && !['scheduled', 'ready', 'pending'].includes(last)) {
     return ({ joining_call: 'Joining', in_waiting_room: 'Waiting for admission', in_call_recording: 'Recording',
-      in_call_not_recording: 'In call', fatal: 'Bot failed', done: 'Bot finished' })[last] || 'Check bot status'
+      in_call_not_recording: 'In call', fatal: 'Bot failed', done: 'Bot finished' })[last] || 'See the Bot page'
   }
   if (Date.parse(state.join_at) !== Date.parse(at)) return 'Check arrival time'
-  if (Date.parse(at) <= Date.now()) return 'Awaiting dispatch'
+  if (Date.parse(at) <= Date.now()) return 'Leaving now'
   const actual = state.meeting_url
-  if (typeof actual === 'string') return actual === link ? 'Verified by Recall' : 'Check meeting link'
+  if (typeof actual === 'string') return actual === link ? BOOKING_CONFIRMED : 'Check meeting link'
   try {
     const url = new URL(link)
     const id = url.pathname.replace(/\/$/, '').split('/').pop()
-    if (!actual?.meeting_id || !id) return 'Room unverified'
+    if (!actual?.meeting_id || !id) return 'Room not confirmed'
     if (/(^|\.)zoom\.us$/.test(url.hostname) && actual.platform === 'zoom') {
       if (String(actual.meeting_id) !== id) return 'Check Zoom room'
       if ((url.searchParams.get('pwd') || '') !== (actual.meeting_password || '')) return 'Check Zoom passcode'
-      return 'Verified by Recall'
+      return BOOKING_CONFIRMED
     }
     if (url.hostname === 'meet.google.com' && actual.platform === 'google_meet') {
-      return actual.meeting_id === id ? 'Verified by Recall' : 'Check Meet room'
+      return actual.meeting_id === id ? BOOKING_CONFIRMED : 'Check Meet room'
     }
   } catch { /* Never show verification for an unknown link. */ }
-  return 'Room unverified'
+  return 'Room not confirmed'
 }
 
 export function BookingStatus({ id, link, at, auto = true }) {
@@ -50,20 +54,20 @@ export function BookingStatus({ id, link, at, auto = true }) {
     const check = async () => {
       let label
       try { label = verifyReservation(await botsApi.getState(id), link, at) }
-      catch { label = 'Unable to verify' }
-      if (active) setResult({ label, time: new Date().toLocaleTimeString() })
+      catch { label = 'Could not check' }
+      if (active) setResult({ label, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) })
     }
     check()
     return () => { active = false }
   }, [id, link, at, auto, attempt])
-  if (!id) return <p className="bs-bot-note">Calendar plan · No provider reservation yet</p>
+  if (!id) return <p className="bs-bot-note">Planned from your calendar. Entomate books the bot closer to the time.</p>
   const loading = (auto || attempt > 0) && !result
   return <div className="bs-bot-field" aria-live="polite">
-    <Signal tone={result?.label === 'Verified by Recall' ? 'mint' : result ? 'brand' : 'off'}>
-      {result?.label || (loading ? 'Checking reservation…' : 'Booked · Unverified')}
+    <Signal tone={result?.label === BOOKING_CONFIRMED ? 'mint' : result ? 'brand' : 'off'}>
+      {result?.label || (loading ? 'Checking the booking…' : 'Booked, not checked yet')}
     </Signal>
-    {result && <span className="bs-bot-note">{result.label === 'Verified by Recall' && 'Room and arrival match. Host admission may be required. '}Checked {result.time}</span>}
-    <div><Key size="sm" disabled={loading} onClick={() => retry(n => n + 1)}>Verify booking</Key></div>
+    {result && <span className="bs-bot-note">{result.label === BOOKING_CONFIRMED && 'The room and time match. '}Checked {result.time}</span>}
+    <div><Key size="sm" disabled={loading} onClick={() => retry(n => n + 1)}>Check again</Key></div>
   </div>
 }
 
@@ -85,7 +89,7 @@ export function ManualBooking({ id, title, link, at, event, refresh }) {
       setAction('')
       refresh()
     } catch (err) {
-      setError(err?.response?.data?.message || err?.message || 'Could not confirm the change. Refresh and verify the booking.')
+      setError(err?.response?.data?.message || err?.message || 'Could not confirm the change. Refresh and check the booking.')
     } finally { setBusy(false) }
   }
   return <div className="bs-bot-field">

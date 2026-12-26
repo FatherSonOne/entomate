@@ -133,11 +133,11 @@ export default function BotArrival({ arrival, disabled }) {
           : 'No match in your upcoming calendar events.'}
       </span>}
       {matches.length > 0 && <Select label="Calendar meeting" disabled={disabled}
-        placeholder={matches.length > 1 ? 'Choose a calendar occurrence' : 'Use calendar time'}
+        placeholder={matches.length > 1 ? 'Choose a date from your calendar' : 'Use calendar time'}
         value={match ? String(matches.indexOf(match)) : ''} onChange={arrival.choose}
         options={matches.map((event, i) => ({ value: String(i), label: displayTime(new Date(event.start)) + ' · ' + event.title }))} />}
       {arrival.calendarRoom ? <div className="bs-bot-field">
-        <span className="bs-bot-hint">Manage one bot for this calendar occurrence in Upcoming.</span>
+        <span className="bs-bot-hint">This meeting already has a bot. Change it in Upcoming.</span>
         <a className="bs-key" href={`/meetings/upcoming?event=${encodeURIComponent(arrival.calendarRoom.id)}`}>{arrival.calendarRoom.sharedCalendar ? 'Manage Zoom bot' : 'Choose bot room'}</a>
       </div> : planned && <span className="bs-bot-hint" role="status">Your calendar already plans a bot for {planned.title} on {planned.platform}. Review it in <a href="/meetings/upcoming">Upcoming</a>.</span>}
       <DayPicker day={fields.day} onChange={value => edit('day', value)} disabled={disabled} />

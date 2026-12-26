@@ -11,7 +11,7 @@ import ConnectCalendarKeys from '../ConnectCalendarKeys'
 import { useToast } from '../vc/ToastProvider'
 import {
   FOLLOW_UP_WORD, MO, PLATFORM_LABEL, WD, addDays, botPlan, dayKey, dotsByDay, durationLabel, durationMin, fromDayKey, groupByDay,
-  hostLetsIn, hostName, joinsCount, monthGrid, needsFollowUp, normalizeUpcoming, peopleLine, startDate, timeOf, weekBlocks, withOverride,
+  hostLetsIn, hostName, hourLabel, joinsCount, monthGrid, needsFollowUp, normalizeUpcoming, peopleLine, startDate, timeOf, weekBlocks, withOverride,
   type FollowUpPref, type UpcomingData, type UpcomingEvent,
 } from '../../services/upcomingView'
 
@@ -159,7 +159,7 @@ function WeekGrid({ events, monday, today, autoJoinOn, selectedId, onOpen }: {
         return <div key={i} className={cx('bs-up-wg-hd', dayKey(d) === today && 'today')}><b>{d.getDate()}</b><span>{WD[d.getDay()]}</span></div>
       })}
       <div className="bs-up-wg-hrs" aria-hidden="true">
-        {Array.from({ length: span }, (_, i) => (i ? <span key={i} style={{ top: `${(i / span) * 100}%` }}>{String(h0 + i).padStart(2, '0')}</span> : null))}
+        {Array.from({ length: span }, (_, i) => (i ? <span key={i} style={{ top: `${(i / span) * 100}%` }}>{hourLabel(h0 + i)}</span> : null))}
       </div>
       {Array.from({ length: 7 }, (_, day) => (
         <div key={day} className="bs-up-wg-col">

@@ -17,12 +17,12 @@ const state = { id: 'provider', join_at: at, status_changes: [],
   meeting_url: { platform: 'zoom', meeting_id: '123456789', meeting_password: 'secret' } }
 
 it('requires a current provider reservation with a matching room, passcode and arrival', () => {
-  expect(verifyReservation(state, link, at)).toBe('Verified by Recall')
+  expect(verifyReservation(state, link, at)).toBe('Booking confirmed')
   expect(verifyReservation(state, link + 'x', at)).toBe('Check Zoom passcode')
   expect(verifyReservation(state, link.replace('789', '788'), at)).toBe('Check Zoom room')
   expect(verifyReservation(state, link, 'invalid')).toBe('Check arrival time')
   expect(verifyReservation({ ...state, status_changes: [{ code: 'fatal' }] }, link, at)).toBe('Bot failed')
-  expect(verifyReservation({}, link, at)).toBe('Unable to verify')
+  expect(verifyReservation({}, link, at)).toBe('Could not check')
 })
 
 const booking = { id: 'one', title: 'M2', mine: true, platform: 'zoom', status: 'launching', join_at: at,
@@ -33,7 +33,7 @@ it('lists a hand booking, edits it in place and requires confirmation before can
   botsApi.getState.mockResolvedValue(state)
   render(<MemoryRouter><OtherBookings events={[]} version="a" /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: /M2/ }))
-  expect(await screen.findByText('Verified by Recall')).toBeTruthy()
+  expect(await screen.findByText('Booking confirmed')).toBeTruthy()
   expect(screen.queryByText(/pwd=secret/)).toBeNull()
   fireEvent.click(screen.getByText('Edit booking'))
   fireEvent.change(screen.getByDisplayValue('M2'), { target: { value: 'M2 Friday' } })

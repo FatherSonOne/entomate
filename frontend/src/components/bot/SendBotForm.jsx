@@ -12,6 +12,7 @@ import { Loader2 } from 'lucide-react'
 import { useOrgSafe } from '../../contexts/OrgContext'
 import { settingsApi, botsApi } from '../../services/api'
 import { Key, Switch, TextInput, TextArea } from '../bench'
+import { isPhonePage, meetingLinkFrom } from '../../services/meetingLink'
 import { BOT_LAUNCHED_EVENT, PLATFORM_LABEL } from '../../services/botView'
 import MeetingProfileField from '../intelligence/MeetingProfileField'
 import BotArrival, { useBotArrival } from './BotArrival'
@@ -45,7 +46,7 @@ export function knownPlatform(url) {
 export function isMeetingUrl(url) {
   try {
     const parsed = new URL(String(url || '').trim())
-    return parsed.protocol === 'https:' && parsed.hostname.includes('.')
+    return parsed.protocol === 'https:' && parsed.hostname.includes('.') && !isPhonePage(parsed.href)
   } catch {
     return false
   }
@@ -89,7 +90,9 @@ export default function SendBotForm({ onLaunched, autoFocus = false, initialTimi
   const org = orgCtx?.org
   const canSend = ADMIN_ROLES.includes(orgCtx?.myRole)
 
-  const [url, setUrl] = useState('')
+  const [typed, setUrl] = useState('')
+  // What the bot is sent to: the video link, even when a whole invite or a phone link was pasted.
+  const url = meetingLinkFrom(typed) ?? typed.trim()
   const [title, setTitle] = useState('')
   const [platform, setPlatform] = useState('meet')
   const [platformPicked, setPlatformPicked] = useState(false)
@@ -177,13 +180,19 @@ export default function SendBotForm({ onLaunched, autoFocus = false, initialTimi
           type="url"
           inputMode="url"
           placeholder="https://meet.google.com/abc-defg-hij"
-          value={url}
+          value={typed}
           onChange={(e) => setUrl(e.target.value)}
+          onPaste={(e) => {
+            const link = meetingLinkFrom(e.clipboardData.getData('text'))
+            if (link) { e.preventDefault(); setUrl(link) }
+          }}
           autoFocus={autoFocus}
           aria-invalid={url.length > 0 && !urlOk}
         />
-        {url.length > 8 && !urlOk && <span className="bs-bot-hint">Paste the full https:// link from the invite.</span>}
-        {knownPlatform(url) && <span className="bs-bot-hint">{PLATFORM_LABEL[knownPlatform(url)]} link</span>}
+        {url.length > 8 && !urlOk && <span className="bs-bot-hint">{isPhonePage(url)
+          ? 'That link lists phone numbers, which a bot cannot use. Paste the video link from the invite.'
+          : 'Paste the full https:// link from the invite, or the whole invite.'}</span>}
+        {knownPlatform(url) && <span className="bs-bot-hint">{PLATFORM_LABEL[knownPlatform(url)]} link{typed.trim() !== url && `: ${url}`}</span>}
       </label>
 
       {scheduled && <BotArrival arrival={arrival} disabled={sending} />}

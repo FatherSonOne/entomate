@@ -340,9 +340,9 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
   }
   if (e.standaloneMeetingId) return { tone: 'mint', word: 'Bot booked', why: 'Booked by hand', key: null, goes: true }
   if (e.roomMissing) return { tone: 'brand', word: 'Choose room', why: 'Your selected room was removed from the invitation', key: null, goes: false }
-  if (e.roomPending) return { tone: 'brand', word: 'Room change pending', why: 'The provider has not confirmed the new room', key: null, goes: true }
+  if (e.roomPending) return { tone: 'brand', word: 'Room change pending', why: 'The new room is not confirmed yet', key: null, goes: true }
   if (e.booking === 'cancel' && e.botStatus === 'joining') {
-    return { tone: 'brand', word: 'Cancelling bot', why: 'This occurrence only', key: null, goes: false }
+    return { tone: 'brand', word: 'Cancelling bot', why: 'This meeting only, not the series', key: null, goes: false }
   }
   if (e.botStatus === 'joining') return { tone: 'ai', word: 'Bot joining', why: 'On its way in. If it waits in the lobby, ask the host to admit it', key: null, goes: true }
   if (e.botStatus && LIVE.includes(e.botStatus)) return { tone: 'live', word: 'Bot in call', why: 'Recording now', key: null, goes: true }
@@ -352,7 +352,7 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
   }
   if (e.booking === 'cancel') {
     const withdrawing = Boolean(e.botStatus && BOOKED.includes(e.botStatus))
-    return { tone: withdrawing ? 'brand' : 'off', word: withdrawing ? 'Cancelling bot' : 'Bot cancelled', why: 'This occurrence only', key: null, goes: false }
+    return { tone: withdrawing ? 'brand' : 'off', word: withdrawing ? 'Cancelling bot' : 'Bot cancelled', why: 'This meeting only, not the series', key: null, goes: false }
   }
   if (e.booking === 'schedule') {
     if (e.reason === 'declined') {
@@ -363,7 +363,7 @@ export function botPlan(e: UpcomingEvent, autoJoinOn: boolean): BotPlan {
       return { tone: 'brand', word: 'Bot failed', why: 'See why under Bot › Past bots', key: null, goes: false }
     }
     const booked = Boolean(e.botStatus && BOOKED.includes(e.botStatus))
-    return { tone: 'brand', word: booked ? 'Bot booked' : 'Booking queued', why: booked ? 'This occurrence only' : 'Entomate will reserve the bot ahead of the meeting', key: null, goes: true }
+    return { tone: 'brand', word: booked ? 'Bot booked' : 'Booking queued', why: booked ? 'This meeting only, not the series' : 'Entomate books the bot closer to the time', key: null, goes: true }
   }
   if (e.canSchedule === false && !e.meetingLink && e.reason !== 'declined') {
     return { tone: 'off', word: 'Needs video link', why: 'Add a Meet, Zoom or Teams link in your calendar', key: null, goes: false }
@@ -499,5 +499,8 @@ export function joinsCount(events: UpcomingEvent[], autoJoinOn: boolean): number
 
 export const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 export const MO = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+const hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
+/** A line on the week grid: "9 AM". */
+export const hourLabel = (hour: number): string => hourFmt.format(new Date(2026, 0, 1, hour))
 export const timeOf = (e: UpcomingEvent): string => (e.allDay ? 'All day' : timeFmt.format(startDate(e)))

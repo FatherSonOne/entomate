@@ -19,7 +19,7 @@ function useNow(active) {
   return now
 }
 
-const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 export function countdown(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
@@ -68,7 +68,7 @@ export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHer
   return (
     <Display className={`bs-bot-disp${compact ? ' is-compact' : ''}`}>
       <div className="bs-bot-disp-head">
-        <span className={`bs-lbl bs-bot-disp-state${live && !paused ? ' is-rec' : paused ? ' is-ai' : ''}`}>{head}{!compact && <> · {runTitle(view)}</>}</span>
+        <span className={`bs-lbl bs-bot-disp-state${live && !paused ? ' is-rec' : paused ? ' is-ai' : ''}`}>{head}{!compact && <span className="bs-bot-disp-run"> · {runTitle(view)}</span>}</span>
         <span className="bs-lbl">{compact ? runTitle(view) : PLATFORM_LABEL[view.platform]}</span>
       </div>
       {countingDown && <div className="bs-lbl bs-bot-countdown-label">Time until scheduled join</div>}

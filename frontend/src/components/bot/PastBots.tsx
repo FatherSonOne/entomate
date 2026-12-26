@@ -29,7 +29,7 @@ const EMPTY: Record<PastFilter, string> = {
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
 const yearFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
 const wentAt = (v: BotSessionView): string | null => v.joinAt || v.startedAt || v.createdAt || v.endedAt
 

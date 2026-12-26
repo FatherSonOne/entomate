@@ -131,6 +131,9 @@ describe('the Bot page', () => {
   test('past bots: each ending has a word, a line and one key', () => {
     expect(pastOutcome(run({ missed: 'Nobody let the bot in', phase: 'failed', status: 'timeout' }))).toMatchObject({ word: 'Didn’t get in', line: 'Nobody let the bot in', key: { opens: 'receipt' } })
     expect(pastOutcome(run({}))).toMatchObject({ word: 'Minutes ready', key: { label: 'Minutes', opens: 'meeting' } })
+    const debrief = { durationMs: 1_440_000, decisions: 0, actionItems: 0 } as BotSessionView['debrief']
+    expect(pastOutcome(run({ debrief })).line).toBe('24 min · Nothing to follow up')
+    expect(pastOutcome(run({ debrief: { ...debrief!, actionItems: 1 } })).line).toBe('24 min · 1 action item')
     expect(pastOutcome(run({ status: 'stopped', phase: 'stopped' }))).toMatchObject({ word: 'Stopped', line: 'Stopped before it recorded' })
   })
 })

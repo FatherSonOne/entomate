@@ -186,10 +186,10 @@ function BotRoomChoice({ event, workspaceId, refresh }: { event: UpcomingEvent; 
       })}
     </div>
     <p role="status">{saving ? 'Saving room…' : event.roomPending
-      ? `Room change pending. The current reservation is on ${event.bookedPlatform}.`
+      ? `The room change is not confirmed yet. For now the bot is booked on ${event.bookedPlatform}.`
       : event.roomMissing ? 'Your selected room was removed. Choose another room.'
       : !event.canSchedule ? 'Room changes require more than 10 minutes before arrival.'
-      : 'Applies to this occurrence only. Changing rooms moves an existing calendar bot.'}</p>
+      : 'Changes this meeting only, not the series. A bot that is already booked moves to the new room.'}</p>
     {error && <p role="alert">{error}</p>}
   </SettingRow>
 }

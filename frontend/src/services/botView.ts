@@ -489,7 +489,11 @@ export function pastOutcome(v: BotSessionView): PastOutcome {
   const receipt = { label: 'Receipt', opens: 'receipt' } as const
   if (v.missed) return { tone: 'brand', word: 'Didn’t get in', line: v.missed, key: { label: 'Why?', opens: 'receipt' } }
   if (v.phase === 'ready') {
-    const made = [plural(v.debrief?.decisions ?? 0, 'decision', 'decisions'), plural(v.debrief?.actionItems ?? 0, 'action item', 'action items')].join(', ')
+    const { decisions = 0, actionItems = 0 } = v.debrief ?? {}
+    const made = [
+      ...(decisions ? [plural(decisions, 'decision', 'decisions')] : []),
+      ...(actionItems ? [plural(actionItems, 'action item', 'action items')] : []),
+    ].join(', ') || (v.debrief ? 'Nothing to follow up' : '')
     return { tone: 'mint', word: 'Minutes ready', line: [mins, made].filter(Boolean).join(' · '), key: { label: 'Minutes', opens: 'meeting' } }
   }
   if (v.minutesOutcome === 'nothing_heard') return { ...runSignal(v), line: [mins, 'no minutes to write'].filter(Boolean).join(', '), key: receipt }
