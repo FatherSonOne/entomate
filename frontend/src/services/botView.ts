@@ -325,6 +325,12 @@ export function botStatusNotice(view: BotSessionView, now = Date.now()): BotNoti
   }
 }
 
+function sentAnotherSince(failed: BotSessionView, sessions: ReadonlyArray<BotSessionView>): boolean {
+  const failedAt = Date.parse(failed.endedAt ?? '')
+  return sessions.some((s) => s.sessionId !== failed.sessionId && s.launchedBy === failed.launchedBy
+    && Date.parse(s.startedAt ?? '') > failedAt)
+}
+
 /**
  * Updates to show since the last check: a session whose state changed, or a new
  * session. The first check only records where things stand, so opening the app
@@ -342,6 +348,8 @@ export function botNoticesToShow(
     next.set(s.sessionId, notice?.key ?? null)
     if (!last || !notice) continue
     if (userId && s.launchedBy && s.launchedBy !== userId) continue
+    // Old news: the person already sent another bot after this one failed.
+    if (notice.key === 'failed' && sentAnotherSince(s, sessions)) continue
     if (last.get(s.sessionId) !== notice.key) notices.push({ sessionId: s.sessionId, meetingId: s.meetingId, notice })
   }
   return { notices, next }

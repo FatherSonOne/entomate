@@ -62,6 +62,38 @@ function speakerFor(participant) {
   return id === undefined || id === null || id === '' ? 'Speaker' : `Speaker ${id}`;
 }
 
+/** A pause this long starts a new line. */
+const LINE_PAUSE_MS = 1500;
+/** A line this long ends at its next full sentence. */
+const LONG_LINE_MS = 20 * 1000;
+
+/**
+ * One person's words, cut into lines. Recall keeps a speaker's words in one entry until
+ * someone else talks, so a long turn would otherwise have a single time at its start.
+ */
+function splitIntoLines(words) {
+  const lines = [];
+  let line = [];
+  let lineStart = null;
+  let prev = null;
+  for (const word of words) {
+    const start = secondsToMs(word.start_timestamp?.relative);
+    const prevEnd = secondsToMs(prev?.end_timestamp?.relative);
+    const paused = start !== null && prevEnd !== null && start - prevEnd >= LINE_PAUSE_MS;
+    const longEnough = start !== null && lineStart !== null && start - lineStart >= LONG_LINE_MS
+      && /[.?!]["')\]]?$/.test(prev?.text?.trim() ?? '');
+    if (line.length && (paused || longEnough)) {
+      lines.push(line);
+      line = [];
+    }
+    if (!line.length) lineStart = start;
+    line.push(word);
+    prev = word;
+  }
+  if (line.length) lines.push(line);
+  return lines;
+}
+
 /**
  * Recall transcript JSON → timed lines, oldest first. Entries with no words are dropped:
  * they would become blank "Speaker:" rows. Anything that is not the documented shape
@@ -74,20 +106,18 @@ function parseRecallTranscript(raw) {
   if (!Array.isArray(raw)) return [];
   const segments = [];
   for (const entry of raw) {
-    const words = Array.isArray(entry?.words) ? entry.words : [];
-    const text = words
-      .map((w) => (typeof w?.text === 'string' ? w.text.trim() : ''))
-      .filter(Boolean)
-      .join(' ');
-    if (!text) continue;
-    const atMs = secondsToMs(words[0]?.start_timestamp?.relative);
-    const endMs = secondsToMs(words[words.length - 1]?.end_timestamp?.relative);
-    segments.push({
-      atMs: atMs ?? 0,
-      ...(endMs !== null && endMs >= (atMs ?? 0) ? { endMs } : {}),
-      speaker: speakerFor(entry.participant),
-      text,
-    });
+    const spoken = (Array.isArray(entry?.words) ? entry.words : [])
+      .filter((w) => typeof w?.text === 'string' && w.text.trim());
+    for (const words of splitIntoLines(spoken)) {
+      const atMs = secondsToMs(words[0].start_timestamp?.relative);
+      const endMs = secondsToMs(words[words.length - 1].end_timestamp?.relative);
+      segments.push({
+        atMs: atMs ?? 0,
+        ...(endMs !== null && endMs >= (atMs ?? 0) ? { endMs } : {}),
+        speaker: speakerFor(entry.participant),
+        text: words.map((w) => w.text.trim()).join(' '),
+      });
+    }
   }
   // Stable sort: entries Recall already ordered keep their order on a tie.
   return segments

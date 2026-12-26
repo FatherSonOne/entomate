@@ -216,7 +216,8 @@ export default function LiveRoomTranscript({ captions, phase, paused, saved = fa
       <div className="bs-room-caption-toolbar">
         <div className="bs-room-position">
           <div role="status"><Signal tone={captions.interrupted ? 'brand' : active && following && !paused ? 'live' : 'off'}>{captionStatus}</Signal></div>
-          {times.length > 0 && <span className="bs-lbl">{formatElapsed(selectedTime * 1000)} / {formatElapsed(last * 1000)} elapsed</span>}
+          {/* The player already shows the recording's own time. */}
+          {times.length > 0 && !playback && <span className="bs-lbl">{formatElapsed(selectedTime * 1000)} / {formatElapsed(last * 1000)} elapsed</span>}
         </div>
         <div className="bs-room-key-row">
           {topShortcut && <Key size="sm" icon={<ArrowUp size={14} aria-hidden="true" />} onClick={backToTop}>Back to top</Key>}

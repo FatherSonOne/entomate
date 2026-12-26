@@ -14,7 +14,7 @@ function storage() {
 export default function useBotDebriefWatch({ orgId, userId, enabled }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { show } = useToast()
+  const { show, dismiss } = useToast()
   const currentPath = useRef(pathname)
   currentPath.current = pathname
 
@@ -29,6 +29,13 @@ export default function useBotDebriefWatch({ orgId, userId, enabled }) {
     // Each bot's last state (on its way, waiting, in the meeting, recording...), so a
     // change becomes one update. Null until the first check sets where things stand.
     let lastStates = null
+    // The status toast each bot has up. Toasts wait while the tab is hidden, so without
+    // this a person coming back from the call would see every step at once.
+    const shown = new Map()
+    const clearShown = (sessionId) => {
+      if (shown.has(sessionId)) dismiss(shown.get(sessionId))
+      shown.delete(sessionId)
+    }
 
     const check = async () => {
       if (checking || !active) return
@@ -44,19 +51,21 @@ export default function useBotDebriefWatch({ orgId, userId, enabled }) {
         for (const { sessionId, meetingId, notice } of notices) {
           const open = () => navigate(notice.key === 'left' ? meetingPath(meetingId) : `/meetings/${meetingId}`)
           deviceNotify({ title: notice.title, body: notice.message, tag: `bot-${sessionId}`, onClick: open })
-          show({
+          clearShown(sessionId)
+          shown.set(sessionId, show({
             title: notice.title,
             message: notice.message,
             color: notice.color,
             duration: notice.key === 'lobby' || notice.key === 'failed' ? 30_000 : 8_000,
             ...(currentPath.current !== `/meetings/${meetingId}` && !currentPath.current.startsWith('/bot')
               ? { action: { label: 'Open', onClick: open } } : {}),
-          })
+          }))
         }
 
         const ready = debriefToNotify(sessions, { userId, seen: [...readSeen(storage()), ...announced] })
         if (ready) {
           announced.add(ready.sessionId)
+          clearShown(ready.sessionId)
           markSeen(storage(), ready.sessionId)
           if (currentPath.current !== `/meetings/${ready.meetingId}`) {
             show({
@@ -99,5 +108,5 @@ export default function useBotDebriefWatch({ orgId, userId, enabled }) {
       window.removeEventListener(BOT_LAUNCHED_EVENT, onLaunch)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [enabled, orgId, userId, navigate, show])
+  }, [enabled, orgId, userId, navigate, show, dismiss])
 }

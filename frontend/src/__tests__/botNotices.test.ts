@@ -41,6 +41,14 @@ describe('botNoticesToShow', () => {
     expect(fourth.notices.map((n) => n.notice.key)).toEqual(['recording'])
   })
 
+  test('a failed bot stays quiet once the person has sent another', () => {
+    const failed = run({ phase: 'failed', endedAt: '2026-12-26T05:37:05Z' })
+    const alone = botNoticesToShow([failed], new Map(), 'me')
+    expect(alone.notices.map((n) => n.notice.key)).toEqual(['failed'])
+    const resent = run({ sessionId: 's-2', phase: 'live', recording: true, startedAt: '2026-12-26T05:38:39Z' })
+    expect(botNoticesToShow([resent, failed], new Map(), 'me').notices.map((n) => n.sessionId)).toEqual(['s-2'])
+  })
+
   test("someone else's bot stays quiet", () => {
     const first = botNoticesToShow([run({ launchedBy: 'them' })], null, 'me').next
     expect(botNoticesToShow([run({ launchedBy: 'them', phase: 'live' })], first, 'me').notices).toHaveLength(0)

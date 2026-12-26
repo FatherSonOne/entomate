@@ -499,7 +499,7 @@ textarea.vinput { resize: vertical; min-height: 70px; }
 }
 .vc-toast-item:hover .vc-toast-close { opacity: 1; }
 /* Toast action key (e.g. Undo): sits on the right; the toast makes room for it. */
-.vc-toast-item:has(.vc-toast-action) .vtoast { padding-right: 84px; }
+.vc-toast-item:has(.vc-toast-action) .vtoast { padding-right: 132px; }
 .vc-toast-action {
   position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
   min-height: 32px; padding: 0 12px; border-radius: 7px; cursor: pointer;

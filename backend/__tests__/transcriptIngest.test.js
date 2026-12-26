@@ -223,6 +223,17 @@ describe('parseRecallTranscript', () => {
     ]);
   });
 
+  test("one person's long turn becomes a line per pause, and per sentence once it runs long", () => {
+    const word = (text, start, end) => ({ text, start_timestamp: { relative: start }, end_timestamp: { relative: end } });
+    const steady = Array.from({ length: 30 }, (_, i) => word(i === 24 ? 'end.' : i === 5 ? 'soon.' : 'word', 40 + i, 40.9 + i));
+    const segs = ingest.parseRecallTranscript([{
+      participant: { id: 1, name: 'Ann Lee' },
+      words: [word('Hello.', 7, 7.5), word('Again.', 8, 8.5), word('Close', 20, 20.4), word('Tuesday.', 20.5, 21), ...steady],
+    }]);
+    expect(segs.map(({ atMs, endMs }) => [atMs, endMs])).toEqual([[7000, 8500], [20000, 21000], [40000, 64900], [65000, 69900]]);
+    expect(segs[1]).toEqual({ atMs: 20000, endMs: 21000, speaker: 'Ann Lee', text: 'Close Tuesday.' });
+  });
+
   test('an unexpected shape yields no segments instead of throwing', () => {
     expect(ingest.parseRecallTranscript({ parts: [] })).toEqual([]);
     expect(ingest.parseRecallTranscript([null, { words: 'x' }])).toEqual([]);
