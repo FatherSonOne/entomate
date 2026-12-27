@@ -22,7 +22,10 @@ const EMPTY_CAPTIONS = {
   captionsOn: null, heard: null, rejectedAt: null, optOutsHidden: false, optOutsNotPlaced: 0, available: false, interrupted: false, missedLines: false,
 }
 
-/** Poll serially. Full-page rooms retain all captions received while open. */
+/**
+ * Poll serially. Full-page rooms retain all captions received while open.
+ * @returns {[typeof EMPTY_CAPTIONS, React.Dispatch<React.SetStateAction<typeof EMPTY_CAPTIONS>>]}
+ */
 export function useBotCaptions(sessionId, active, history = false) {
   const [state, setState] = useState(EMPTY_CAPTIONS)
   const cursor = useRef({ seq: 0, epoch: null })

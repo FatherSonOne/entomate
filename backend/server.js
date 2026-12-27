@@ -338,6 +338,9 @@ app.use('/api/ento-ai', require('./routes/entoAi'));
 // Meeting bot fleet (admin) + bot status callbacks
 app.use('/api/admin/bots', require('./routes/bots'));
 
+// The panel inside Google Meet
+app.use('/api/meet-panel', require('./routes/meetPanel'));
+
 // Web push sign-up (bot status on the phone; services/botPush.js)
 app.use('/api/push', require('./routes/push'));
 

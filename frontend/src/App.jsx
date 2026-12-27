@@ -35,6 +35,8 @@ const Terms = React.lazy(() => import('./pages/Terms'))
 const OptOut = React.lazy(() => import('./pages/OptOut'))
 const SharedMeeting = React.lazy(() => import('./pages/SharedMeeting'))
 const ConnectApp = React.lazy(() => import('./pages/ConnectApp'))
+const MeetPanel = React.lazy(() => import('./pages/MeetPanel'))
+const MeetPanelConnect = React.lazy(() => import('./pages/MeetPanelConnect'))
 const DataDeletion = React.lazy(() => import('./pages/DataDeletion'))
 const NotFound = React.lazy(() => import('./pages/NotFound'))
 
@@ -81,6 +83,8 @@ export default function App() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/meet/:id" element={<LiveMeetingRoom guest />} />
           <Route path="/shared/:token" element={<SharedMeeting />} />
+          {/* Google Meet shows this in its side panel; it signs in by itself. */}
+          <Route path="/meet-panel" element={<MeetPanel />} />
 
           <Route path="*" element={<NotFound />} />
         </Route>
@@ -127,6 +131,7 @@ export default function App() {
           <Route path="workflows/:id" element={<WorkflowBuilder />} />
           {/* An AI app asks to read this person's meetings (Settings › Connections). */}
           <Route path="connect-app" element={<ConnectApp />} />
+          <Route path="meet-panel/connect" element={<MeetPanelConnect />} />
         </Route>
       </Routes>
     </BrowserRouter>

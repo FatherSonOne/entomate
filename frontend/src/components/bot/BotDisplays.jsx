@@ -34,6 +34,7 @@ export function countdown(ms) {
  * before. Presentational: keys come in as `keys`, captions as `captions`.
  * `compact` is the pop-out window's layout. `showCaptions` false: the page lists
  * them below. `host` is who lets the bot in: a name, 'you', or null when unknown.
+ * @param {{ view: import('../../services/botView').BotSessionView, canControl: boolean, onStop: () => void, stopping: boolean, onRecordHere?: (() => void) | null, keys?: React.ReactNode, captions?: object | null, paused?: boolean, compact?: boolean, footer?: React.ReactNode, showCaptions?: boolean, host?: string | null }} props
  */
 export function BotLiveDisplay({ view, canControl, onStop, stopping, onRecordHere = null, keys = null, captions = null, paused = false, compact = false, footer = null, showCaptions = true, host = null }) {
   const live = view.phase === 'live'

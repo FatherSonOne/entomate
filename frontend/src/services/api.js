@@ -1520,6 +1520,15 @@ export const aiAppsApi = {
   disconnect: (id) => api.delete(`/mcp-connections/${id}`),
 }
 
+// ========================================
+// GOOGLE MEET PANEL API (backend/routes/meetPanel.js)
+// ========================================
+export const meetPanelApi = {
+  signInCode: () => api.post('/meet-panel/session', {}, { skipRetry: true }),
+  bot: (workspaceId, code) => api.get('/meet-panel/bot', { params: { workspaceId, code }, _noCache: true, skipRetry: true }),
+  context: (workspaceId, code) => api.get('/meet-panel/context', { params: { workspaceId, code }, _noCache: true }),
+}
+
 // Create default export with all APIs
 const apiClient = {
   // Base axios instance

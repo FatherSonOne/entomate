@@ -56,7 +56,7 @@ export function parseEmails(text) {
   return String(text || '').split(/[\n,;\s]+/).map((s) => s.trim().toLowerCase()).filter((s) => s.includes('@'))
 }
 
-const CONSENT = {
+export const CONSENT = {
   permissive: {
     label: 'Everyone in this meeting has agreed to be recorded.',
     why: 'You confirm you have whatever consent your context needs. Entomate posts a notice in the meeting chat when the bot joins.',

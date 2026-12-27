@@ -58,6 +58,21 @@
     <div id="root"></div>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Instrument+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400&display=swap" rel="stylesheet">
     <script>
+      // A browser that blocks site data throws on any storage read, which would leave a blank
+      // page (it happens in the Google Meet side panel). Keep the values in memory instead.
+      ['localStorage', 'sessionStorage'].forEach(function (name) {
+        try { window[name].getItem('entomate'); } catch (e) {
+          var kept = new Map();
+          Object.defineProperty(window, name, { configurable: true, value: {
+            get length() { return kept.size; },
+            key: function (i) { return Array.from(kept.keys())[i] || null; },
+            getItem: function (k) { return kept.has(String(k)) ? kept.get(String(k)) : null; },
+            setItem: function (k, v) { kept.set(String(k), String(v)); },
+            removeItem: function (k) { kept.delete(String(k)); },
+            clear: function () { kept.clear(); },
+          } });
+        }
+      });
       // Apply the saved design style before first paint (ThemeContext keeps it in sync).
       try {
         var s = localStorage.getItem('entomate-style');
