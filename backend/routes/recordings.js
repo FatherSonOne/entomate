@@ -6,6 +6,9 @@
  *                                             ({ botSessionId }: add to that bot's meeting;
  *                                              { separate: true }: a different meeting; else 409
  *                                              with code 'bot_in_call' when a bot is in a call)
+ *   POST   /api/recordings/import             make a meeting that waits for an audio file
+ *   PUT    /api/recordings/:id/import/:part   one part of an audio file (raw body)
+ *   POST   /api/recordings/:id/import         all parts sent: use the file as the meeting's audio
  *   PUT    /api/recordings/:id/pieces/:seq    one 30-second piece of audio (raw body)
  *   POST   /api/recordings/:id/finish         all pieces sent: transcribe in the background
  *                                             ({ salvage: true }: the tab closed; use what was saved)
@@ -31,6 +34,7 @@ const { authenticate } = require('../middleware/auth');
 const { getOrgIdForUser } = require('../utils/orgContext');
 const meetingNotes = require('../services/meetingNotesService');
 const recorder = require('../services/meetingRecorder');
+const recordingImport = require('../services/recordingImport');
 const clips = require('../services/recordingClips');
 const mixes = require('../services/recordingMixes');
 const echoRepair = require('../services/recordingEchoRepair');
@@ -84,6 +88,40 @@ router.post('/', authenticate, async (req, res) => {
     res.status(201).json({ success: true, ...result });
   } catch (err) {
     sendError(res, err, 'start');
+  }
+});
+
+// An audio file made elsewhere, as a new meeting or as new audio for one recorded here.
+router.post('/import', authenticate, async (req, res) => {
+  try {
+    const { title, recordedAt, consentAcknowledged } = req.body || {};
+    if (consentAcknowledged !== true) {
+      return res.status(400).json({ error: 'Confirm that everyone in the meeting knows it was recorded.' });
+    }
+    const orgId = await getOrgIdForUser(req.user?.id);
+    if (!orgId) return res.status(403).json({ error: 'Join or create a workspace before adding a recording.' });
+    res.status(201).json({ success: true, ...(await recordingImport.startImport({ userId: req.user.id, orgId, title, recordedAt })) });
+  } catch (err) {
+    sendError(res, err, 'start import');
+  }
+});
+
+router.put('/:id/import/:part', authenticate, rawAudio, async (req, res) => {
+  try {
+    const orgId = await meetingNotes.assertMeetingAccess(req.user?.id, req.params.id);
+    await recordingImport.savePart({ orgId, meetingId: req.params.id, part: Number(req.params.part), buffer: req.body });
+    res.status(204).end();
+  } catch (err) {
+    sendError(res, err, 'import part');
+  }
+});
+
+router.post('/:id/import', authenticate, async (req, res) => {
+  try {
+    const orgId = await meetingNotes.assertMeetingAccess(req.user?.id, req.params.id);
+    res.status(202).json({ success: true, ...(await recordingImport.finishImport({ orgId, meetingId: req.params.id, parts: req.body?.parts })) });
+  } catch (err) {
+    sendError(res, err, 'finish import');
   }
 });
 

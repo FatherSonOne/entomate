@@ -269,7 +269,7 @@ async function readWaveformPeaksFromAudio(audio) {
 }
 
 module.exports = {
-  makeSeekable, extractSpeechAudio, prepareTranscriptionAudio, extractTranscriptionClip, renderAlignedAudio, audioDuration,
+  makeSeekable, encodeSpeechAudio, extractSpeechAudio, prepareTranscriptionAudio, extractTranscriptionClip, renderAlignedAudio, audioDuration,
   exportAudioRange, decodeEchoClip, measureAudioLoudness, readMicBleedAudio,
   readWaveformPeaks, readWaveformPeaksFromAudio,
 };

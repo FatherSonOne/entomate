@@ -111,6 +111,12 @@ function mockBucket(bucket) {
     async createSignedUrls(paths, expiresIn) {
       return { data: paths.map((p) => ({ path: p, signedUrl: `https://signed.test/${p}?ttl=${expiresIn}`, error: null })), error: null };
     },
+    async move(from, to) {
+      if (!mockStorage.has(key(from))) return { data: null, error: { message: 'not found' } };
+      mockStorage.set(key(to), mockStorage.get(key(from)));
+      mockStorage.delete(key(from));
+      return { data: {}, error: null };
+    },
     async remove(paths) {
       paths.forEach((p) => mockStorage.delete(key(p)));
       return { data: paths, error: null };
@@ -125,6 +131,12 @@ jest.mock('../config/supabase', () => {
 jest.mock('../utils/log', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), http: jest.fn() }));
 jest.mock('../services/playbackFile', () => ({
   makeSeekable: jest.fn(async (buf, ext) => Buffer.concat([Buffer.from(`seekable.${ext}:`), buf])),
+  encodeSpeechAudio: jest.fn(async (input, output) => {
+    const file = require('node:fs').readFileSync(input);
+    if (file.includes('not audio')) throw new Error('Invalid data found');
+    require('node:fs').writeFileSync(output, Buffer.concat([Buffer.from('webm:'), file]));
+  }),
+  audioDuration: jest.fn(async () => 3_858_000),
   readWaveformPeaks: jest.fn(async () => [0, 0.6, 0.3]),
   readWaveformPeaksFromAudio: jest.fn(async () => [0.1, 0.6, 0.3]),
 }));
@@ -246,6 +258,95 @@ describe('parseTimestampedTranscript', () => {
   test('ignores preamble and empty tags, and never lets time run backwards', () => {
     const lines = parse('Here is the transcript:\n[00:10] Speaker 1: A.\n[00:05] Speaker 2: B.\n[00:12]');
     expect(lines.map((l) => l.atMs)).toEqual([10000, 10000]);
+  });
+});
+
+describe('audio file import', () => {
+  const names = (id) => [...mockStorage.keys()].filter((k) => k.includes(id)).map((k) => k.split('/').pop()).sort();
+  const sendFile = async (server, id, texts) => {
+    for (const [part, text] of texts.entries()) {
+      await request(server).put(`/api/recordings/${id}/import/${part}`).set(as(MEMBER))
+        .set('Content-Type', 'application/octet-stream').send(Buffer.from(text)).expect(204);
+    }
+    return request(server).post(`/api/recordings/${id}/import`).set(as(MEMBER)).send({ parts: texts.length });
+  };
+  // Converting touches the disk, so wait on the job rather than a fixed number of ticks.
+  const converted = async (id) => {
+    for (let i = 0; i < 200 && recorder._internal.running.has(id); i++) await new Promise((r) => setTimeout(r, 5));
+  };
+
+  test('a file becomes a new meeting, dated when the call took place', async () => {
+    const server = app();
+    const recordedAt = '2026-12-30T14:01:00.000Z';
+    await request(server).post('/api/recordings/import').set(as(MEMBER)).send({ title: 'Demo', recordedAt }).expect(400);
+    await request(server).post('/api/recordings/import').set(as(MEMBER))
+      .send({ recordedAt: '2999-01-01T00:00:00Z', consentAcknowledged: true }).expect(400);
+    const start = await request(server).post('/api/recordings/import').set(as(MEMBER))
+      .send({ title: 'Demo', recordedAt, consentAcknowledged: true }).expect(201);
+    const id = start.body.meetingId;
+    expect((await sendFile(server, id, ['part one|', 'part two'])).status).toBe(202);
+    await converted(id);
+    const row = meeting(id);
+    expect(row.recording_job).toMatchObject({ status: 'done', source: 'browser', mimeType: 'audio/webm', pieces: 1, durationMs: 3_858_000, fromFile: true, audioKept: true });
+    expect(row).toMatchObject({ start_time: recordedAt, end_time: '2026-12-30T15:05:18.000Z', duration_minutes: 64 });
+    expect(row.transcript_segments).toHaveLength(4);
+    expect(mockDb.action_items).toHaveLength(1);
+    expect(names(id)).toEqual(['000000-3858000.webm', 'playback.webm']);
+    expect(geminiRecording.transcribeRecording.mock.calls[0][0].toString()).toBe('webm:part one|part two');
+  });
+
+  test('replacing the audio rewrites the minutes, keeps the old audio, and announces nothing', async () => {
+    const server = app();
+    const { handleMeetingProcessed } = require('../services/meetingEvents');
+    const id = await startAndUpload(server);
+    await request(server).post(`/api/recordings/${id}/finish`).set(as(MEMBER))
+      .send({ pieces: 2, missedAudio: [{ atMs: 30_000, lostMs: 600_000 }] }).expect(202);
+    await settle(id);
+    expect(meeting(id).recording_job.missedAudio).toHaveLength(1);
+    const task = mockDb.action_items[0];
+    meeting(id).attendees = ['Speaker 1', 'Speaker 2', 'Speaker 9'];
+    handleMeetingProcessed.mockClear();
+    geminiRecording.transcribeRecording.mockResolvedValue([{ atMs: 0, speaker: 'Speaker 3', text: 'The whole call this time.' }]);
+
+    await request(server).put(`/api/recordings/${id}/import/0`).set(as(OUTSIDER)).set('Content-Type', 'application/octet-stream').send(Buffer.from('x')).expect(404);
+    expect((await sendFile(server, id, ['whole call'])).status).toBe(202);
+    await converted(id);
+
+    const row = meeting(id);
+    expect(row.transcript).toBe('Speaker 3: The whole call this time.');
+    expect(row.attendees).toEqual(['Speaker 3']);
+    expect(row.recording_job).toMatchObject({ status: 'done', durationMs: 3_858_000, replacedAudio: true });
+    expect(row.recording_job).not.toHaveProperty('missedAudio');
+    expect(row.recording_job).not.toHaveProperty('importParts');
+    expect(mockDb.action_items).toEqual([task]);
+    expect(handleMeetingProcessed).not.toHaveBeenCalled();
+    const files = names(id);
+    expect(files.filter((n) => !n.startsWith('earlier-'))).toEqual(['000000-3858000.webm', 'playback.webm']);
+    expect(files.filter((n) => n.startsWith('earlier-')).map((n) => n.replace(/^earlier-\d+-/, ''))).toEqual(['000000-30000.webm', '000001-30000.webm', 'playback.webm']);
+  });
+
+  test('a file that is not audio leaves a finished meeting as it was', async () => {
+    const server = app();
+    const id = await startAndUpload(server);
+    await request(server).post(`/api/recordings/${id}/finish`).set(as(MEMBER)).send({ pieces: 2 }).expect(202);
+    await settle(id);
+    const before = { transcript: meeting(id).transcript, files: names(id) };
+    expect((await sendFile(server, id, ['not audio'])).status).toBe(202);
+    await converted(id);
+    expect(meeting(id).recording_job).toMatchObject({ status: 'done', pieces: 2, importError: expect.stringMatching(/could not be read/) });
+    expect({ transcript: meeting(id).transcript, files: names(id) }).toEqual(before);
+  });
+
+  test('refuses a missing part, a live recording, and a bot meeting', async () => {
+    const server = app();
+    const live = await startAndUpload(server);
+    await request(server).post(`/api/recordings/${live}/import`).set(as(MEMBER)).send({ parts: 1 }).expect(409);
+    const bot = '00000000-0000-4000-8000-000000000071';
+    mockDb.meetings.push({ id: bot, org_id: ORG_A, created_by: MEMBER, recording_job: { status: 'done', source: 'bot', botSessionId: 'b' } });
+    await request(server).post(`/api/recordings/${bot}/import`).set(as(MEMBER)).send({ parts: 1 }).expect(409);
+    const { body } = await request(server).post('/api/recordings/import').set(as(MEMBER)).send({ consentAcknowledged: true }).expect(201);
+    const gap = await request(server).post(`/api/recordings/${body.meetingId}/import`).set(as(MEMBER)).send({ parts: 2 }).expect(409);
+    expect(gap.body.missing).toEqual([0, 1]);
   });
 });
 

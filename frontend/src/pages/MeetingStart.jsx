@@ -1,16 +1,19 @@
 import React, { useEffect, useState } from 'react'
 import { SkeletonRows } from '../components/PageSkeleton'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { Mic, Video } from 'lucide-react'
 import { Display, Key, Section, Signal, TitleRule } from '../components/bench'
 import { MeetingNavigation, ROOM, WORKSPACE } from '../components/meetings/MeetingNavigation'
 import SendBotKey from '../components/bot/SendBotKey'
 import BotNow from '../components/bot/BotNow'
+import AudioFileDrawer from '../components/meetings/AudioFileDrawer'
 import { liveRoomsApi, meetingsApi } from '../services/api'
 import { formatLength, meetingDate, meetingLengthMs, meetingStatus } from '../services/meetingView'
 
 export default function MeetingStart() {
   const [moreWays, setMoreWays] = useState(false)
+  const [addingFile, setAddingFile] = useState(false)
+  const navigate = useNavigate()
   const { openRecorder, quickRecord, recorderActive, recordingVersion } = useOutletContext()
   const [recent, setRecent] = useState([])
   const [rooms, setRooms] = useState([])
@@ -46,10 +49,12 @@ export default function MeetingStart() {
           <SendBotKey onDisplay />
           {moreWays ? <>
             {!recorderActive && <Key onDisplay onClick={openRecorder}>Recording options</Key>}
+            <Key onDisplay onClick={() => setAddingFile(true)} aria-haspopup="dialog">Add an audio file</Key>
             <Link className="bs-key on-display" to={ROOM}><Video aria-hidden="true" />Start live room</Link>
           </> : <Key onDisplay aria-expanded={false} onClick={() => setMoreWays(true)}>More ways</Key>}
         </div>
       </Display>
+      <AudioFileDrawer open={addingFile} onClose={() => setAddingFile(false)} onSent={(id) => navigate(`/meetings/${id}`)} />
       <BotNow />
       {rooms.length > 0 && <section className="bs-meeting-recent">
         <Section title="Your live rooms" />

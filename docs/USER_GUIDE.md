@@ -207,7 +207,7 @@ Where you land: the live call or next meeting, open action items, agent calls, t
 
 Start a recording or live room, review saved meetings, and manage upcoming calls from Meetings.
 
-1. Open Meetings from the rail. Start gives you Record, Send or schedule bot, and recent meetings. More ways holds Recording options and Start live room.
+1. Open Meetings from the rail. Start gives you Record, Send or schedule bot, and recent meetings. More ways holds Recording options, Add an audio file and Start live room.
 2. Open Meeting workspace to search and filter saved meetings. Select a row to preview it, then open the full meeting.
 3. Open Upcoming to see your connected calendar and control where the bot joins.
 
@@ -219,6 +219,12 @@ Start a recording or live room, review saved meetings, and manage upcoming calls
 4. Choose Stop recording and wait for the remaining audio to save. Open the saved meeting for processing status, minutes, and transcript.
 
 > **Note:** Optional browser captions show a live preview. Entomate builds the saved transcript from recorded audio.
+
+### Using an audio file
+
+1. For a call recorded somewhere else, choose Meetings › Start › More ways › Add an audio file. Pick the file, set when the meeting started, and choose Add meeting.
+2. To swap the audio of a meeting recorded in this browser, open it and choose More actions › Replace audio with a file. Entomate writes a new transcript, summary and decisions. Tasks, notes and the follow-up email stay.
+3. Keep the page open until the file has been sent. MP3, M4A, WAV, OGG and WebM files up to 400 MB work.
 
 ### Check and adjust your microphone
 

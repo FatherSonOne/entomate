@@ -692,7 +692,7 @@ async function resumeInterrupted(now = Date.now(), startedAt = now - process.upt
   for (const meeting of data || []) {
     const job = meeting.recording_job;
     const at = Date.parse(job.updatedAt || '');
-    if (running.has(meeting.id) || !(job.pieces > 0) || !(at < startedAt)) continue;
+    if (running.has(meeting.id) || !(job.pieces > 0 || job.importParts > 0) || !(at < startedAt)) continue;
     const resumes = (Number(job.resumes) || 0) + 1;
     if (resumes > MAX_RESUMES) {
       await setJob(meeting, { status: 'failed', stage: null, stageAt: null, error: failureMessage() });
@@ -849,7 +849,7 @@ function failureMessage(err) {
 async function transcribeMeeting(meetingId) {
   const meeting = await loadMeeting(meetingId);
   if (!meeting || meeting.recording_job?.status !== 'transcribing') return { status: 'skipped' };
-  const job = meeting.recording_job;
+  let job = meeting.recording_job;
   try {
     if (!geminiRecording.isConfigured()) {
       const err = new Error('GEMINI_API_KEY not set');
@@ -857,6 +857,10 @@ async function transcribeMeeting(meetingId) {
       throw err;
     }
 
+    if (meeting.recording_job.importParts > 0) {
+      if (!(await require('./recordingImport').convertImport(meeting))) return { status: 'done' };
+      job = meeting.recording_job;
+    }
     const files = await listFolder(meeting.org_id, meetingId);
     const pieces = piecesForTrack(files).filter(piece => piece.seq < (job.pieces || MAX_PIECES));
     if (!pieces.length) {
@@ -934,7 +938,13 @@ async function transcribeMeeting(meetingId) {
       .single();
     if (error) throw error;
 
-    meetingFinish.publishMinutes(saved, minutes, savedActions, { userId: job.startedBy || meeting.created_by || null });
+    // New audio for a finished meeting: its minutes were already announced once.
+    if (job.replacedAudio) {
+      await require('./embeddingService').generateEmbeddingsForMeeting(meetingId, { transcript: saved.transcript, summary: saved.summary })
+        .catch((err) => log.warn('Recording: search could not be updated', { meetingId, error: err.message }));
+    } else {
+      meetingFinish.publishMinutes(saved, minutes, savedActions, { userId: job.startedBy || meeting.created_by || null });
+    }
 
     log.info('Recording transcribed', { meetingId, lines: segments.length, speakers: speakers.length });
     return { status: 'done', lines: segments.length };
@@ -1224,5 +1234,5 @@ module.exports = {
   getRecordingWaveform,
   removeAudio,
   transcribeMeeting,
-  _internal: { botHandOff, baseMime, piecePath, parsePieceName, listPieces, isStale, cleanAttendees, running, STALE_JOB_MS },
+  _internal: { botHandOff, baseMime, piecePath, parsePieceName, listPieces, isStale, cleanAttendees, running, STALE_JOB_MS, listFolder, loadMeeting, setJob, runInBackground },
 };

@@ -262,6 +262,13 @@ export const recordingsApi = {
       headers: { 'Content-Type': contentType },
       timeout: 60000,
     }),
+  // An audio file made elsewhere: a meeting to hold it, its parts, then the hand-over.
+  startImport: (data) => api.post('/recordings/import', data),
+  uploadFilePart: (meetingId, part, blob, signal) =>
+    api.put(`/recordings/${meetingId}/import/${part}`, blob, {
+      headers: { 'Content-Type': 'application/octet-stream' }, timeout: 120000, signal, skipRetry: true,
+    }),
+  finishImport: (meetingId, parts) => api.post(`/recordings/${meetingId}/import`, { parts }, { skipRetry: true }),
   finish: (meetingId, pieces, gaps) => api.post(`/recordings/${meetingId}/finish`, { pieces, ...gaps }, { safeToRepeat: true }),
   recovery: (meetingId) => {
     cache.invalidate(`/recordings/${meetingId}/recovery`)

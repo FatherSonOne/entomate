@@ -48,6 +48,8 @@ export interface RecordingJob {
   audioTracks?: AudioTracks
   audioGaps?: AudioGap[]
   missedAudio?: MissedAudio[]
+  /** A file sent to replace the audio was refused, with this reason. */
+  importError?: string
   echoRanges?: EchoRange[]
   roomOffsetMs?: number
   roomCapture?: 'daily'
@@ -147,6 +149,7 @@ export function toRecordingJob(raw: unknown): RecordingJob | null {
     ...(audioGaps.length ? { audioGaps } : {}),
     ...(echoRanges.length ? { echoRanges } : {}),
     ...(missedAudio.length ? { missedAudio } : {}),
+    ...(typeof r.importError === 'string' && r.importError ? { importError: r.importError } : {}),
   }
 }
 

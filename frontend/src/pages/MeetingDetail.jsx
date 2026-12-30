@@ -23,6 +23,7 @@ import RecordingPlayer from '../components/meetings/RecordingPlayer'
 import { DebriefLoader } from '../components/bot/DebriefLoader'
 import { LiveMeetingInsights } from '../components/meetings/LiveMeetingInsights'
 import CrmSendDrawer from '../components/meetings/CrmSendDrawer'
+import AudioFileDrawer from '../components/meetings/AudioFileDrawer'
 import { useFollowUp, FollowUpLetter, FollowUpContext, FollowUpSending, FollowUpOptions } from '../components/meetings/FollowUpPanel'
 import { isCorrection, sendBlocker, sendingView } from '../services/followUpView'
 import { audioDownloadState, canPlay, isRebuildingTranscript, rebuildRecordingTranscript, toRecordingJob, toWaveformPeaks } from '../services/meetingRecorderService'
@@ -311,6 +312,7 @@ export default function MeetingDetail() {
     }
   }
 
+  const [replacingAudio, setReplacingAudio] = useState(false)
   const minutesRequest = useRef(null)
   const [writingLiveMinutes, setWritingLiveMinutes] = useState(false)
   const shouldWrite = state?.writeMinutes === true
@@ -806,6 +808,10 @@ export default function MeetingDetail() {
             key: 'rebuild-transcript', label: 'Rebuild transcript from audio',
             disabled: requestingTranscriptRebuild || rebuildingTranscript || rewriting, onSelect: handleRebuildTranscript,
           }] : []),
+          ...(browserRecording && ['done', 'failed'].includes(recordingJob.status) ? [{
+            key: 'replace-audio', label: 'Replace audio with a file',
+            disabled: rebuildingTranscript || requestingTranscriptRebuild || rewriting, onSelect: () => setReplacingAudio(true),
+          }] : []),
           { key: 'cal', label: calendarSyncing ? 'Adding to calendar' : 'Add to calendar', disabled: calendarSyncing, onSelect: handleAddToCalendar },
           ...(meeting.transcript && templates.length > 0 ? [
             { kind: 'label', key: 'rw', label: rewriting ? 'Rewriting the summary' : 'Rewrite the summary as' },
@@ -1021,6 +1027,12 @@ export default function MeetingDetail() {
               {formatClock(totalMissedMs(recordingJob.missedAudio))} of this meeting was not recorded, because the phone cut the microphone while Entomate was off screen.
               {' '}The minutes cover only what was heard. Missing at {recordingJob.missedAudio.map((part) => formatClock(part.atMs)).join(', ')} in the recording.
             </p>
+          </div>
+        )}
+        {recordingJob?.importError && (
+          <div className="bs-recstat" role="alert">
+            <Signal tone="brand">Audio not replaced</Signal>
+            <p className="bs-recstat-text">{recordingJob.importError} This meeting is unchanged.</p>
           </div>
         )}
         {meeting.meeting_held === false && !writingLiveMinutes && (
@@ -1311,6 +1323,9 @@ export default function MeetingDetail() {
           <Key variant="primary" type="submit" disabled={taskSaving || !task.title.trim()}>{taskSaving ? 'Creating task…' : 'Create task'}</Key>
         </form>}
       </Drawer>
+
+      <AudioFileDrawer open={replacingAudio} onClose={() => setReplacingAudio(false)} meetingId={meeting.id}
+        onSent={() => { setReplacingAudio(false); void refreshMeeting() }} />
 
       <CrmSendDrawer
         open={showCrm}
