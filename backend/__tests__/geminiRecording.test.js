@@ -72,3 +72,20 @@ test('fails the job when a short clip still has an incomplete result', async () 
   await expect(transcribeRecording(Buffer.from('recording'), 'audio/webm')).rejects.toThrow('incomplete recording clip');
   expect(mockDelete).toHaveBeenCalledTimes(1);
 });
+
+test('transcribes a clip again without reference voices when it repeats their words', async () => {
+  mockPrepare.mockResolvedValue(900_000);
+  mockGenerate
+    .mockResolvedValueOnce(response('[00:01 - 00:06] Speaker 1: I am also making sure this recorder works today.\n[00:07 - 00:12] Speaker 2: Should we log in to the demo too?'))
+    .mockResolvedValueOnce(response("[00:01 - 00:09] Speaker 1: I am also making sure this recorder works. Here is Grace's caseload."))
+    .mockResolvedValueOnce(response("[00:01 - 00:09] Speaker 1: There is a user's guide. Here is Grace's caseload."))
+    .mockResolvedValueOnce(response('[00:03 - 00:05] Speaker 2: Should we log in again?'));
+
+  const turns = await transcribeRecording(Buffer.from('recording'), 'audio/webm');
+  expect(turns.slice(2).map(({ atMs, speaker, text }) => [atMs, speaker, text])).toEqual([
+    [301_000, 'Speaker 3', "There is a user's guide. Here is Grace's caseload."],
+    [603_000, 'Speaker 2', 'Should we log in again?'],
+  ]);
+  const references = mockGenerate.mock.calls.map(([parts]) => parts.filter(part => part.text?.startsWith('Reference voice')).length);
+  expect(references).toEqual([0, 2, 0, 3]);
+});

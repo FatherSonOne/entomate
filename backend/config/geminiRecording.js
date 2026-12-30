@@ -15,6 +15,8 @@ const MIN_RETRY_CLIP_MS = 30 * 1000;
 const MAX_SPEAKER_SAMPLES = 16;
 const PROCESSING_POLL_MS = 3000;
 const PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
+/** This many words in a row from a reference voice are no coincidence. */
+const REPEATED_WORDS = 6;
 const NO_SPEECH = '[NO SPEECH]';
 
 const PROMPT = `Transcribe the target audio clip word for word, from its beginning to its end.
@@ -63,6 +65,27 @@ function parseTimestampedTranscript(text) {
 function hasRepeatedPhrase(text) {
   return /(?:^| )(\S+(?: \S+){0,3})(?: \1){11}(?= |$)/iu
     .test(text.replace(/[^\p{L}\p{N}]+/gu, ' '));
+}
+
+const wordsOf = (text) => text.toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether a clip's lines repeat the words of a reference voice. Gemini sometimes transcribes the
+ * reference audio into the clip, over the words that were really said there (2026-12-30).
+ */
+function repeatsReference(lines, spoken) {
+  const runs = new Set();
+  for (const text of spoken) {
+    const words = wordsOf(text);
+    for (let i = 0; i + REPEATED_WORDS <= words.length; i += 1) runs.add(words.slice(i, i + REPEATED_WORDS).join(' '));
+  }
+  const words = wordsOf(lines.map(line => line.text).join(' '));
+  return words.some((_, i) => runs.has(words.slice(i, i + REPEATED_WORDS).join(' ')));
+}
+
+/** Speakers of a clip heard without reference voices: nobody known, so all get new numbers. */
+function renumber(lines, nextSpeaker) {
+  return lines.map(line => ({ ...line, speaker: line.speaker.replace(/^Speaker (\d+)$/, (_, n) => `Speaker ${nextSpeaker + Number(n) - 1}`) }));
 }
 
 function isConfigured() {
@@ -123,6 +146,7 @@ async function transcribeRecording(buffer, mimeType, onProgress = async () => {}
       return 0;
     });
     const samples = new Map();
+    const sampleWords = [];
     let nextSpeaker = 1;
     await onProgress({ processedMs: 0, totalMs: durationMs });
     if (!durationMs) {
@@ -135,7 +159,12 @@ async function transcribeRecording(buffer, mimeType, onProgress = async () => {}
     async function appendClip(startMs, lengthMs) {
       await onProgress();
       await playbackFile.extractTranscriptionClip(source, clip, startMs, lengthMs);
-      const lines = await requestClip({ files, model, clip, mimeType: 'audio/flac', samples, nextSpeaker });
+      let lines = await requestClip({ files, model, clip, mimeType: 'audio/flac', samples, nextSpeaker });
+      if (lines && repeatsReference(lines, sampleWords)) {
+        log.warn('Gemini repeated a reference voice; transcribing the clip again without them', { startMs });
+        lines = await requestClip({ files, model, clip, mimeType: 'audio/flac', samples: new Map(), nextSpeaker: 1 });
+        lines = lines && renumber(lines, nextSpeaker);
+      }
       if (lines === null || lines.some(line => line.atMs >= lengthMs)) {
         if (lengthMs <= MIN_RETRY_CLIP_MS) throw new Error('Gemini returned an incomplete recording clip');
         const half = Math.floor(lengthMs / 2);
@@ -155,6 +184,7 @@ async function transcribeRecording(buffer, mimeType, onProgress = async () => {}
         if (sampleMs < 1500 || samples.has(line.speaker) || samples.size >= MAX_SPEAKER_SAMPLES) continue;
         await playbackFile.extractTranscriptionClip(source, sample, atMs, sampleMs);
         samples.set(line.speaker, (await fs.readFile(sample)).toString('base64'));
+        sampleWords.push(line.text);
       }
       await onProgress({ processedMs: startMs + lengthMs, totalMs: durationMs });
     }
@@ -169,4 +199,4 @@ async function transcribeRecording(buffer, mimeType, onProgress = async () => {}
   }
 }
 
-module.exports = { isConfigured, parseTimestampedTranscript, transcribeRecording };
+module.exports = { isConfigured, parseTimestampedTranscript, repeatsReference, transcribeRecording };
