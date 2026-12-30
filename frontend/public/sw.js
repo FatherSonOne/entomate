@@ -28,6 +28,8 @@ self.addEventListener('notificationclick', (event) => {
     for (const w of wins) {
       if (new URL(w.url).origin === self.location.origin) {
         await w.focus()
+        // The page holds a recording in progress: navigating would end it.
+        if (event.notification.data?.stay) return undefined
         if ('navigate' in w) return w.navigate(url)
         return undefined
       }

@@ -43,6 +43,8 @@ const MAX_PIECES = 1000;
 const MAX_PIECE_MS = 120000;
 /** A job still marked transcribing after this long died with the server; it may be retried. */
 const STALE_JOB_MS = 20 * 60 * 1000;
+const RESUME_AFTER_MS = 2 * 60 * 1000;
+const MAX_RESUMES = 2;
 const MAX_TITLE = 200;
 
 class RecorderError extends Error {
@@ -562,6 +564,19 @@ function recordingAudioGaps(gaps, durationMs) {
   return interruptions;
 }
 
+/** Time a phone cut the microphone: not in the audio, so the reader has to be told. */
+function missedParts(parts, durationMs) {
+  return (Array.isArray(parts) ? parts.slice(0, 128) : []).flatMap((part) => {
+    const { atMs, lostMs } = part || {};
+    if (!Number.isSafeInteger(atMs) || atMs < 0 || !Number.isSafeInteger(lostMs) || lostMs <= 0) return [];
+    return [{ atMs: Math.min(atMs, durationMs), lostMs }];
+  });
+}
+
+function missedMs(job) {
+  return (Array.isArray(job?.missedAudio) ? job.missedAudio : []).reduce((sum, part) => sum + (Number(part?.lostMs) || 0), 0);
+}
+
 function recordingEchoRanges(ranges, durationMs) {
   const echoes = [];
   for (const range of Array.isArray(ranges) ? ranges.slice(0, 128) : []) {
@@ -579,7 +594,7 @@ function recordingEchoRanges(ranges, durationMs) {
  * @param {{ pieces?: number, salvage?: boolean }} opts  `pieces`: how many the browser
  *   recorded. `salvage`: the browser closed mid-recording; transcribe what was saved.
  */
-async function finishRecording({ meetingId, pieces, salvage = false, micAudioGaps, tabAudioGaps, echoRanges, now = Date.now() }) {
+async function finishRecording({ meetingId, pieces, salvage = false, micAudioGaps, tabAudioGaps, echoRanges, missedAudio, now = Date.now() }) {
   if (!salvage && (!Number.isInteger(pieces) || pieces < 1 || pieces > MAX_PIECES)) throw new RecorderError(400, 'Nothing was recorded.');
   const meeting = await loadMeeting(meetingId);
   const job = meeting?.recording_job;
@@ -608,7 +623,8 @@ async function finishRecording({ meetingId, pieces, salvage = false, micAudioGap
   const durationMs = mixed.reduce((sum, piece) => sum + piece.durationMs, 0);
   const finishedAt = new Date(now).toISOString();
   const echoes = !salvage && job.mode === 'tab' ? recordingEchoRanges(echoRanges, durationMs) : [];
-  const echoNotes = echoes.length ? { echoRanges: echoes } : {};
+  const missed = salvage ? [] : missedParts(missedAudio, durationMs);
+  const echoNotes = { ...(echoes.length ? { echoRanges: echoes } : {}), ...(missed.length ? { missedAudio: missed } : {}) };
   // Recorded beside the bot: the bot writes the minutes, and this audio waits as a
   // backup, transcribed only if the bot cannot deliver (botCouldNotDeliver).
   if (job.botSessionId) {
@@ -659,6 +675,35 @@ async function retryTranscription({ meetingId }) {
   await setJob(meeting, { status: 'transcribing', source: 'browser', error: null, stage: null, stageAt: null });
   runInBackground(meetingId);
   return { status: 'transcribing' };
+}
+
+/**
+ * A restart (a deploy, or running out of memory) ends the run that was writing the minutes.
+ * Pick those recordings up again, at most twice, so nobody has to find the Try again key.
+ * Called every 10 minutes by the auto-join cron job.
+ */
+async function resumeInterrupted(now = Date.now(), startedAt = now - process.uptime() * 1000) {
+  // During a deploy the old server can still be finishing its own run.
+  if (now - startedAt < RESUME_AFTER_MS) return { resumed: 0 };
+  const { data, error } = await supabase.from('meetings').select('id, org_id, recording_job')
+    .eq('recording_job->>status', 'transcribing').eq('recording_job->>source', 'browser');
+  if (error) throw error;
+  let resumed = 0;
+  for (const meeting of data || []) {
+    const job = meeting.recording_job;
+    const at = Date.parse(job.updatedAt || '');
+    if (running.has(meeting.id) || !(job.pieces > 0) || !(at < startedAt)) continue;
+    const resumes = (Number(job.resumes) || 0) + 1;
+    if (resumes > MAX_RESUMES) {
+      await setJob(meeting, { status: 'failed', stage: null, stageAt: null, error: failureMessage() });
+      continue;
+    }
+    log.warn('Recording: resuming minutes cut off by a restart', { meetingId: meeting.id, resumes });
+    await setJob(meeting, { resumes, stage: null, stageAt: null });
+    runInBackground(meeting.id);
+    resumed += 1;
+  }
+  return { resumed };
 }
 
 function isTranscriptRebuilding(job) {
@@ -870,7 +915,7 @@ async function transcribeMeeting(meetingId) {
       // Names typed before recording win; otherwise the speakers Gemini heard.
       attendees: Array.isArray(meeting.attendees) && meeting.attendees.length ? meeting.attendees : speakers,
       duration_minutes: durationMs ? Math.max(1, Math.round(durationMs / 60000)) : null,
-      end_time: Number.isFinite(startMs) && durationMs ? new Date(startMs + durationMs).toISOString() : now,
+      end_time: Number.isFinite(startMs) && durationMs ? new Date(startMs + durationMs + missedMs(job)).toISOString() : now,
       recording_job: {
         ...meeting.recording_job, source: 'browser', status: 'done', stage: null, stageAt: null, error: null,
         summaryError: minutes.summaryError, speakerSuggestions: minutes.speakerSuggestions, audioKept: true,
@@ -1169,6 +1214,7 @@ module.exports = {
   recordingRecovery,
   finishRecording,
   retryTranscription,
+  resumeInterrupted,
   rebuildTranscript,
   isTranscriptRebuilding,
   discardRecording,

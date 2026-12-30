@@ -84,6 +84,11 @@ describe('meetingRecorderService', () => {
     expect(toRecordingJob({ status: 'transcribing', stage: 'bogus' })?.stage).toBeNull()
   })
 
+  test('toRecordingJob reads missed audio and drops bad entries', () => {
+    expect(toRecordingJob({ status: 'done', missedAudio: [{ atMs: 5, lostMs: 9 }, { atMs: 5 }, null] })?.missedAudio).toEqual([{ atMs: 5, lostMs: 9 }])
+    expect(toRecordingJob({ status: 'done' })).not.toHaveProperty('missedAudio')
+  })
+
   test('canRetry: failed, or transcribing for too long', () => {
     const now = Date.parse('2026-11-21T12:00:00Z')
     expect(canRetry(toRecordingJob({ status: 'failed' }), now)).toBe(true)
@@ -197,6 +202,7 @@ class FakeRecorder {
   start(): void { this.state = 'recording' }
   pause(): void { this.state = 'paused' }
   resume(): void { this.state = 'recording' }
+  requestData(): void { this.emit('flushed') }
   emit(text: string): void { this.ondataavailable?.({ data: new Blob([text], { type: this.mimeType }) }) }
   addEventListener(type: string, fn: () => void): void { if (type === 'stop') this.stopFns.push(fn) }
   removeEventListener(type: string, fn: () => void): void {
@@ -316,6 +322,53 @@ describe('MeetingRecorder', () => {
     } finally {
       open.mockRestore()
       frame.remove()
+    }
+  })
+
+  test('a phone that cuts the background mic: the clock waits, the loss is shown and saved', async () => {
+    let dead = false
+    let hidden = false
+    class PhoneAudioContext extends FakeAudioContext {
+      get currentTime() { return Date.now() / 1000 }
+      createAnalyser() {
+        return { ...super.createAnalyser(), getFloatTimeDomainData: (a: Float32Array) => a.fill(dead ? 0 : 0.1) }
+      }
+    }
+    vi.stubGlobal('AudioContext', PhoneAudioContext)
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/150')
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const at = (now: number) => act(() => {
+      clock.mockReturnValue(now)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    try {
+      renderRecorder()
+      fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+      await screen.findByRole('button', { name: 'Stop recording' })
+      at(110_000)
+      dead = hidden = true
+      at(110_000)
+      at(112_000)
+      expect(recorders[0]?.state).toBe('paused')
+      expect(screen.getByText('Microphone cut off')).toBeInTheDocument()
+
+      dead = hidden = false
+      at(712_000)
+      expect(recorders[0]?.state).toBe('recording')
+      expect(screen.getByTestId('recorder-missed')).toHaveTextContent('10:02 of this meeting was not recorded')
+
+      clock.mockReturnValue(722_000)
+      fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }))
+      await waitFor(() => expect(api.finish).toHaveBeenCalledWith('m-1', 2, { missedAudio: [{ atMs: 12_000, lostMs: 602_000 }] }))
+      // 12 s sent at the cut and 10 s after it: the ten minutes away are in neither.
+      expect(api.uploadPiece.mock.calls.map(call => call.includes(12_000) || call.includes(10_000))).toEqual([true, true])
+      expect(screen.getByTestId('recorder-missed')).toBeInTheDocument()
+    } finally {
+      agent.mockRestore()
+      visibility.mockRestore()
+      clock.mockRestore()
     }
   })
 

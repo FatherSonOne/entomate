@@ -7,7 +7,7 @@ const mailer = require('../services/mailer');
 const followUp = require('../services/followUp');
 
 // Verified against production information_schema.columns on 2026-11-23; meeting_held added 2026-12-25.
-const MEETING_COLUMNS = new Set(['id', 'org_id', 'title', 'summary', 'decisions', 'meeting_held', 'attendees', 'start_time', 'end_time', 'duration_minutes', 'created_at', 'created_by']);
+const MEETING_COLUMNS = new Set(['id', 'org_id', 'title', 'summary', 'decisions', 'meeting_held', 'attendees', 'start_time', 'end_time', 'duration_minutes', 'created_at', 'created_by', 'recording_job']);
 let meeting;
 let readError;
 let queries;

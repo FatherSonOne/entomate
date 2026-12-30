@@ -128,6 +128,7 @@ router.post('/:id/finish', authenticate, async (req, res) => {
       micAudioGaps: req.body?.micAudioGaps,
       tabAudioGaps: req.body?.tabAudioGaps,
       echoRanges: req.body?.echoRanges,
+      missedAudio: req.body?.missedAudio,
     });
     res.status(202).json({ success: true, ...result });
   } catch (err) {

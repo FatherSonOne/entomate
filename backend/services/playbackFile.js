@@ -25,8 +25,13 @@ const MIN_OPUS_BITRATE = 500;
 // Budget for container overhead when storing 60 ms Opus frames.
 const WEBM_OVERHEAD_BITS_PER_SECOND = 1_200;
 
+// A recording whose page was frozen jumps ahead by minutes. Filling such a jump with silence
+// at the recorded 48 kHz stereo float took ffmpeg to 800 MB for 15 minutes and killed the
+// server (2026-12-30), so reduce the audio to small mono samples first, then fill.
+const speechClock = (rate) => `aresample=${rate}:ochl=mono:osf=s16,aresample=${rate}:async=1:first_pts=0`;
+
 // Measure a peak every quarter second before combining measurements into the display's bars.
-const PEAK_FILTER = 'aresample=8000:async=1:first_pts=0,asetnsamples=n=2000:p=0,' +
+const PEAK_FILTER = `${speechClock(8000)},asetnsamples=n=2000:p=0,` +
   'astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,' +
   'ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=-';
 
@@ -171,7 +176,7 @@ async function readMicBleedAudio(input, output, startMs, endMs, rate) {
 async function prepareTranscriptionAudio(input, output) {
   await run('ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-y', '-i', input,
-    '-map', '0:a:0', '-af', 'aresample=16000:async=1:first_pts=0', '-ac', '1', '-c:a', 'flac', output,
+    '-map', '0:a:0', '-af', speechClock(16000), '-ac', '1', '-c:a', 'flac', output,
   ], 10 * 60 * 1000);
   return audioDuration(output);
 }

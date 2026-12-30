@@ -37,6 +37,7 @@ const log = require('../utils/log');
 const HOLD_MS = 2 * 60 * 60 * 1000; // after the meeting ends
 const MIN_REVIEW_MS = 15 * 60 * 1000; // always at least this long to stop it
 const FRESH_MS = 6 * 60 * 60 * 1000; // only meetings this recent are drafted by the job
+const MISSED_REVIEW_MS = 60 * 1000; // this much unheard audio makes the letter wait for review
 const MAX_RECIPIENTS = 20;
 const MAX_SEND_ATTEMPTS = 3; // the job's tries before it gives up and tells the owner
 const RETRY_MS = 10 * 60 * 1000;
@@ -281,6 +282,8 @@ function pickNext(events, emails, title, after) {
 function shouldAutoSend({ autoSend, recipients, p, meeting, now = new Date() }) {
   if (!autoSend || !asList(recipients).length) return false;
   if (!p.decisions.length && !p.items.length) return false;
+  // Part of the call was never heard: a person reads the letter before anyone else does.
+  if (asList(meeting?.recording_job?.missedAudio).reduce((sum, part) => sum + (Number(part?.lostMs) || 0), 0) >= MISSED_REVIEW_MS) return false;
   return now.getTime() - meetingEnd(meeting).getTime() < FRESH_MS;
 }
 
@@ -349,7 +352,7 @@ async function fromCalendar(meeting, ownerId, calendarJson, botKey) {
 async function loadMeeting(meetingId) {
   const { data: meeting, error } = await db()
     .from('meetings')
-    .select('id, org_id, title, summary, decisions, meeting_held, attendees, start_time, end_time, duration_minutes, created_at, created_by')
+    .select('id, org_id, title, summary, decisions, meeting_held, attendees, start_time, end_time, duration_minutes, created_at, created_by, recording_job')
     .eq('id', meetingId)
     .maybeSingle();
   if (error) throw error;

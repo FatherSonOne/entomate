@@ -10,6 +10,7 @@
 import { meetingsApi, recordingsApi } from './api'
 import { ISOLATED_AUDIO_TRACKS, readEchoRanges, readRecordingGaps, roomParticipantTracks, type AudioGap, type AudioTracks, type EchoRange, type IsolatedAudioTrack, type PlaybackTrack, type RecordingAudioNotes, type TrackCoverage } from './recordingAudioTracks'
 import { lockRecording, recordingJournal, type RecordingPiece } from './recordingJournal'
+import type { MissedAudio } from './micAwayWatch'
 import cache from './apiCache'
 
 export type RecorderMode = 'mic' | 'camera' | 'tab'
@@ -46,6 +47,7 @@ export interface RecordingJob {
   durationMs: number
   audioTracks?: AudioTracks
   audioGaps?: AudioGap[]
+  missedAudio?: MissedAudio[]
   echoRanges?: EchoRange[]
   roomOffsetMs?: number
   roomCapture?: 'daily'
@@ -94,6 +96,13 @@ const STAGES: RecordingStage[] = ['transcript', 'speakers', 'summary', 'saving']
 const STATUSES: RecordingStatus[] = ['recording', 'transcribing', 'stopping', 'processing', 'backup', 'done', 'failed']
 const MODES: RecorderMode[] = ['mic', 'camera', 'tab']
 
+function readMissedAudio(raw: unknown): MissedAudio[] {
+  return (Array.isArray(raw) ? raw as Array<Partial<MissedAudio> | null> : []).flatMap(part => {
+    const { atMs, lostMs } = part ?? {}
+    return typeof atMs === 'number' && atMs >= 0 && typeof lostMs === 'number' && lostMs > 0 ? [{ atMs, lostMs }] : []
+  })
+}
+
 /** Reads `meetings.recording_job` defensively. Null for a meeting not recorded here. */
 export function toRecordingJob(raw: unknown): RecordingJob | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -103,6 +112,7 @@ export function toRecordingJob(raw: unknown): RecordingJob | null {
   const audioGaps = readRecordingGaps(r, typeof r.durationMs === 'number' ? r.durationMs : 0)
   const echoRanges = r.mode === 'tab' && typeof r.durationMs === 'number' && Number.isFinite(r.durationMs)
     ? readEchoRanges(r.echoRanges, r.durationMs) : []
+  const missedAudio = readMissedAudio(r.missedAudio)
   const progress = r.transcriptRebuildProgress as Partial<TranscriptRebuildProgress> | null | undefined
   const validProgress = progress && (progress.stage === 'transcribing' || progress.stage === 'saving')
     && typeof progress.totalMs === 'number' && Number.isFinite(progress.totalMs) && progress.totalMs >= 0
@@ -136,6 +146,7 @@ export function toRecordingJob(raw: unknown): RecordingJob | null {
     } : {}),
     ...(audioGaps.length ? { audioGaps } : {}),
     ...(echoRanges.length ? { echoRanges } : {}),
+    ...(missedAudio.length ? { missedAudio } : {}),
   }
 }
 
@@ -394,7 +405,7 @@ export async function startRecording(input: StartInput): Promise<{ meetingId: st
 
 export async function finishRecording(meetingId: string, pieces: number, notes?: RecordingAudioNotes): Promise<RecordingCoverage | undefined> {
   try {
-    const response = (notes?.micAudioGaps?.length || notes?.tabAudioGaps?.length || notes?.echoRanges?.length
+    const response = (notes?.micAudioGaps?.length || notes?.tabAudioGaps?.length || notes?.echoRanges?.length || notes?.missedAudio?.length
       ? await recordingsApi.finish(meetingId, pieces, notes) : await recordingsApi.finish(meetingId, pieces)) as unknown as RecordingCoverage | undefined
     cache.invalidate('/meetings')
     return typeof response?.durationMs === 'number' ? response : undefined

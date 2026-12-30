@@ -1,3 +1,5 @@
+import type { MissedAudio } from './micAwayWatch'
+
 export const ISOLATED_AUDIO_TRACKS = ['mic', 'tab'] as const
 export type IsolatedAudioTrack = typeof ISOLATED_AUDIO_TRACKS[number]
 export const ROOM_PARTICIPANT_TRACKS = ['p1', 'p2', 'p3'] as const
@@ -51,6 +53,8 @@ export interface EchoRange {
 }
 
 export interface RecordingAudioNotes extends RecordingGaps {
+  /** Parts a phone never let us hear; they are not in the audio at all. */
+  missedAudio?: MissedAudio[]
   echoRanges?: EchoRange[]
 }
 

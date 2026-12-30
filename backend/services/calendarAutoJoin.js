@@ -1125,6 +1125,8 @@ async function runAutoJoin(now = new Date()) {
   // Minutes that never arrived get another try, then a clear "failed" with Try again.
   await require('./botOrchestrator').rescueStuckMinutes(now)
     .catch((err) => log.warn('[AutoJoin] stuck-minutes sweep failed', { error: err.message }));
+  await require('./meetingRecorder').resumeInterrupted(now.getTime())
+    .catch((err) => log.warn('[AutoJoin] interrupted-recording sweep failed', { error: err.message }));
   if (!calendar().isConfigured() || !process.env.RECALL_API_KEY) {
     return { users: 0, skipped: 'not_configured' };
   }

@@ -34,6 +34,7 @@ import { canPip, dressWindow } from '../bot/BotLive'
 import { protectRecordingFromReload } from '../../services/chunkReload'
 import { formatClock } from '../../services/meetingTranscriptService'
 import { SilenceWatch, levelOf, silenceMessage } from '../../services/silenceWatch'
+import { clearMicCutNotice, isDeadSignal, MicAwayWatch, notifyMicCut, phoneCutsBackgroundMic, totalMissedMs, type MissedAudio } from '../../services/micAwayWatch'
 import LiveCaptions, { speechRecognitionCtor } from './LiveCaptions'
 import {
   BotInCallError,
@@ -363,6 +364,11 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const [handedToBot, setHandedToBot] = useState(false)
   const [botCheck, setBotCheck] = useState(0)
   const [paused, setPaused] = useState(false)
+  // The phone cut the microphone because Entomate is not on screen; recording waits.
+  const [micCut, setMicCut] = useState(false)
+  const [missed, setMissed] = useState<MissedAudio[]>([])
+  const awayWatch = useRef(new MicAwayWatch())
+  const checkAway = useRef<(() => void) | null>(null)
   // A small always-on-top window with the controls, for while you are in the call's tab.
   const [pop, setPop] = useState<{ win: Window; root: HTMLElement } | null>(null)
   const heading = useRef<HTMLHeadingElement | null>(null)
@@ -937,7 +943,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     }
     audioRecorder.ondataavailable = (e: BlobEvent): void => {
       if (!e.data.size) return
-      const ms = Math.round(recordedMs())
+      // First take out any time the page was frozen, or this piece claims to last that long.
+      if (!stopping.current) checkAway.current?.()
+      const ms = Math.max(msAtLastPiece.current, Math.round(recordedMs()))
       const duration = ms - msAtLastPiece.current
       pieces.add(e.data, duration)
       // Cut both source streams on the combined recording's chunk boundaries.
@@ -998,6 +1006,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     bankedMs.current = 0
     activeSince.current = startedAt.current
     msAtLastPiece.current = 0
+    awayWatch.current = new MicAwayWatch()
+    setMicCut(false)
+    setMissed([])
     setPaused(false)
     audioRecorder.start(PIECE_MS)
     for (const source of sourceTracks) {
@@ -1043,22 +1054,46 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     await Promise.all(current.sourceTracks.map(source => stopRecorder(source.recorder)))
   }
 
+  const pauseRecorders = (c: Capture): void => {
+    c.audioRecorder.pause()
+    for (const source of c.sourceTracks) if (source.recorder.state === 'recording') source.recorder.pause()
+    if (c.videoRecorder?.state === 'recording') c.videoRecorder.pause()
+  }
+
+  const resumeRecorders = (c: Capture): void => {
+    c.audioRecorder.resume()
+    for (const source of c.sourceTracks) if (source.recorder.state === 'paused') source.recorder.resume()
+    if (c.videoRecorder?.state === 'paused') c.videoRecorder.resume()
+  }
+
+  const addMissed = (c: Capture, lostMs: number): void => {
+    if (lostMs <= 0) return
+    const parts = [...(c.audioNotes.missedAudio ?? []), { atMs: Math.max(0, Math.round(recordedMs())), lostMs }]
+    c.audioNotes = { ...c.audioNotes, missedAudio: parts }
+    setMissed(parts)
+  }
+
+  /** Stop or Pause pressed while the microphone is still cut: book the loss first. */
+  const closeMicCut = (c: Capture): void => {
+    if (!awayWatch.current.cut) return
+    addMissed(c, awayWatch.current.end(Date.now()))
+    setMicCut(false)
+    void clearMicCutNotice().catch(() => {})
+  }
+
   /** Pause or resume the recorders; paused time is not recorded and not counted. */
   const togglePause = (): void => {
     const c = capture.current
     if (!c || phase !== 'recording') return
     const now = Date.now()
     if (paused) {
-      c.audioRecorder.resume()
-      for (const source of c.sourceTracks) if (source.recorder.state === 'paused') source.recorder.resume()
-      if (c.videoRecorder?.state === 'paused') c.videoRecorder.resume()
+      resumeRecorders(c)
       activeSince.current = now
       setPaused(false)
     } else {
-      c.audioRecorder.pause()
-      for (const source of c.sourceTracks) if (source.recorder.state === 'recording') source.recorder.pause()
+      closeMicCut(c)
+      pauseRecorders(c)
       if (journal.current) c.audioRecorder.requestData()
-      if (c.videoRecorder?.state === 'recording') c.videoRecorder.pause()
       bankedMs.current = recordedMs(now)
       activeSince.current = null
       setPaused(true)
@@ -1097,6 +1132,8 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     const c = capture.current
     const pieces = uploader.current
     if (!c || !pieces || !meetingRef.current || stopping.current) return
+    checkAway.current?.()
+    closeMicCut(c)
     stopping.current = true
     bankedMs.current = recordedMs()
     activeSince.current = null
@@ -1159,6 +1196,8 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const reset = (): void => {
     onReset?.()
     setPaused(false)
+    setMicCut(false)
+    setMissed([])
     capture.current = null
     uploader.current = null
     if (videoUrl) URL.revokeObjectURL(videoUrl)
@@ -1260,6 +1299,87 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
     }).catch(detach)
     return detach
   }, [c, echoMic, echoTab, microphoneInput, paused, phase, recordedMs])
+
+  // Phones cut the microphone when another app is in front. Wait instead of recording
+  // silence, say so, and carry on by itself when the person comes back.
+  const reopenMic = useRef<() => void>(() => {})
+  reopenMic.current = () => void changeInput('mic', { deviceId: capture.current?.inputs.mic?.deviceId ?? 'default' })
+  const hasTab = Boolean(tab)
+  useEffect(() => {
+    if (!c || !microphoneInput || hasTab || phase !== 'recording' || paused || !phoneCutsBackgroundMic(navigator)) return
+    const watch = awayWatch.current
+    const analyser = c.audioContext.createAnalyser()
+    analyser.fftSize = 2048
+    microphoneInput.connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    const check = (): void => {
+      if (capture.current !== c || stopping.current) return
+      analyser.getFloatTimeDomainData(samples)
+      const now = Date.now()
+      const event = watch.push({
+        now, audioMs: c.audioContext.currentTime * 1000, hidden: document.hidden, dead: isDeadSignal(samples),
+      })
+      if (event?.type === 'cut') {
+        bankedMs.current = recordedMs(now)
+        activeSince.current = null
+        pauseRecorders(c)
+        // Send what there is now: the page is frozen about a minute from here.
+        c.audioRecorder.requestData()
+        setMicCut(true)
+        void notifyMicCut().catch(() => {})
+      } else if (event?.type === 'reopen') {
+        reopenMic.current()
+      } else if (event?.type === 'back') {
+        addMissed(c, event.lostMs)
+        activeSince.current = now
+        resumeRecorders(c)
+        setMicCut(false)
+        void clearMicCutNotice().catch(() => {})
+      } else if (event?.type === 'frozen') {
+        bankedMs.current -= event.lostMs
+        addMissed(c, event.lostMs)
+      }
+    }
+    const onVisibility = (): void => {
+      if (!document.hidden) void c.audioContext.resume().catch(() => {})
+      check()
+    }
+    checkAway.current = check
+    const timer = window.setInterval(check, 500)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      checkAway.current = null
+      watch.rest()
+      microphoneInput.disconnect(analyser)
+    }
+  // The recorder helpers read refs, so the watch only restarts with a new microphone or phase.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c, microphoneInput, hasTab, paused, phase, recordedMs])
+
+  // A phone that locks its screen cuts the microphone too, so keep the screen on.
+  useEffect(() => {
+    if (phase !== 'recording' || paused || !navigator.wakeLock || !phoneCutsBackgroundMic(navigator)) return
+    let lock: WakeLockSentinel | null = null
+    let done = false
+    const hold = async (): Promise<void> => {
+      if (done || document.hidden || (lock && !lock.released)) return
+      try {
+        const next = await navigator.wakeLock.request('screen')
+        if (done) void next.release()
+        else lock = next
+      } catch { /* Low battery can refuse it; the on-screen advice still stands. */ }
+    }
+    void hold()
+    document.addEventListener('visibilitychange', hold)
+    return () => {
+      done = true
+      document.removeEventListener('visibilitychange', hold)
+      void lock?.release().catch(() => {})
+    }
+  }, [paused, phase])
+
   const micDisconnected = mic?.track.readyState === 'ended'
   const micNeedsRecovery = micDisconnected || micGap?.endMs === null
   const liveMicMode = mic?.track.readyState === 'live'
@@ -1336,7 +1456,17 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       {c?.splitAudio && userId && !journal.current && <p>Device storage is unavailable. Keep this tab open until uploads finish.</p>}
     </div>
   )
-  const status = phase === 'finishing' ? (error ? 'Audio needs attention' : 'Sending the last of the audio') : paused ? 'Paused' : 'Recording'
+  const status = phase === 'finishing' ? (error ? 'Audio needs attention' : 'Sending the last of the audio') : paused ? 'Paused' : micCut ? 'Microphone cut off' : 'Recording'
+  const phone = phoneCutsBackgroundMic(navigator)
+  const missedNotice = missed.length > 0 && (
+    <p role="alert" data-testid="recorder-missed" className="flex items-start gap-2 rounded-lg border border-semantic-error p-2 text-sm font-medium text-semantic-error">
+      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+      <span>
+        {formatClock(totalMissedMs(missed))} of this meeting was not recorded. Your phone cut the microphone while Entomate was off screen, and that part cannot be recovered.
+        {phase === 'recording' && !paused && !micCut ? ' Recording again now.' : ''}
+      </span>
+    </p>
+  )
 
   return (
     <section aria-labelledby={`${uid}-heading`} className="space-y-4 rounded-xl border border-line bg-surface-elevated p-4">
@@ -1353,6 +1483,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       {phase === 'done' && meetingId ? (
         <div className="space-y-3" aria-live="polite">
           <TrackSaveStatus tracks={finishedTracks ?? liveTracks} final />
+          {missedNotice}
           <p ref={savedStatus} tabIndex={-1} className="text-sm text-content-primary">
             {!capture.current ? 'Recording recovered. Open the meeting to see its transcript status.' : handedToBot
               ? 'Recording saved with the bot’s meeting. The bot writes the minutes; your recording is kept as a backup and is written up on its own if the bot cannot finish.'
@@ -1446,6 +1577,12 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
               ))}
             </div>
             <p className="text-xs text-content-secondary">{MODE_OPTIONS.find((o) => o.mode === mode)?.hint}</p>
+            {phone && (
+              <p className="text-sm text-content-primary">
+                Keep Entomate on screen while you record. Your phone cuts the microphone if you open another app or lock the screen.
+                For a Meet, Zoom or Teams call, send the bot instead: it records from the call itself.
+              </p>
+            )}
             {mode === 'tab' && (
               <label className="flex items-center gap-2 text-sm text-content-primary">
                 <input type="checkbox" checked={withMic} onChange={(e) => setWithMic(e.target.checked)} className="h-4 w-4 accent-accent-primary" />
@@ -1550,19 +1687,25 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
         </>
       ) : (
         <div className="m-enter space-y-3">
+          {missedNotice}
           {inputControls}
           {saveStatus}
           {c?.preview && phase === 'recording' && <Preview stream={c.preview} />}
+          {phone && phase === 'recording' && (
+            <p className="text-xs text-content-secondary">
+              Keep Entomate on screen. Your phone cuts the microphone if you open another app or lock the screen.
+            </p>
+          )}
           <div className="flex items-center justify-between gap-3">
             <span ref={liveStatus} tabIndex={-1} role="status" className="flex items-center gap-2 text-sm font-medium text-content-primary">
-              {phase === 'recording' && !paused && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-primary" aria-hidden="true" />}
+              {phase === 'recording' && !paused && !micCut && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-primary" aria-hidden="true" />}
               {status}
             </span>
             <span className="font-mono text-2xl tabular-nums text-content-primary" aria-label={`Recorded ${formatClock(elapsedMs)}`}>
               {formatClock(elapsedMs)}
             </span>
           </div>
-          {c && phase === 'recording' && !paused && <SilenceAlert context={c.audioContext} stream={c.audioRecorder.stream} mode={mode} />}
+          {c && phase === 'recording' && !paused && !micCut && <SilenceAlert context={c.audioContext} stream={c.audioRecorder.stream} mode={mode} />}
           {c && phase === 'recording' && !paused && captions && micAvailable && (
             <LiveCaptions
               track={c.audioRecorder.stream.getAudioTracks()[0] ?? null}
@@ -1580,7 +1723,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
                 : waiting > 1
                   ? `${waiting} pieces waiting to be sent.`
                   : upload.sent > 0
-                    ? `Saved to Entomate up to ${formatClock(upload.sent * PIECE_MS)}.`
+                    ? `Saved to Entomate up to ${formatClock(upload.sentMs)}.`
                     : 'Audio is saved to Entomate every 30 seconds.'}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -1639,13 +1782,13 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
           <section className="meeting-recorder-pop bs-skin m-enter" aria-label="Meeting recording" data-testid="recorder-pop">
             <div className="flex items-center justify-between gap-3">
               <span role="status" className="flex items-center gap-2 text-sm font-semibold">
-                {phase === 'recording' && !paused && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-primary" aria-hidden="true" />}
+                {phase === 'recording' && !paused && !micCut && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-primary" aria-hidden="true" />}
                 {status}
               </span>
               <span className="font-mono text-2xl tabular-nums" aria-label={`Recorded ${formatClock(elapsedMs)}`}>{formatClock(elapsedMs)}</span>
             </div>
             {c?.preview && phase === 'recording' && <Preview stream={c.preview} />}
-            {c && phase === 'recording' && !paused && <SilenceAlert context={c.audioContext} stream={c.audioRecorder.stream} mode={mode} />}
+            {c && phase === 'recording' && !paused && !micCut && <SilenceAlert context={c.audioContext} stream={c.audioRecorder.stream} mode={mode} />}
             {inputControls}
             {saveStatus}
             {error && <p role="alert" className="text-sm text-semantic-error">{error}</p>}

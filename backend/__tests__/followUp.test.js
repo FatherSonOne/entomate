@@ -119,6 +119,8 @@ describe('shouldAutoSend', () => {
   it('needs the switch on, someone to send to and something to say', () => {
     expect(fu.shouldAutoSend({ autoSend: true, recipients, p, meeting, now })).toBe(true);
     expect(fu.shouldAutoSend({ autoSend: false, recipients, p, meeting, now })).toBe(false);
+    // A recording with a hole in it waits for a person.
+    expect(fu.shouldAutoSend({ autoSend: true, recipients, p, now, meeting: { ...meeting, recording_job: { missedAudio: [{ atMs: 0, lostMs: 600000 }] } } })).toBe(false);
     expect(fu.shouldAutoSend({ autoSend: true, recipients: [], p, meeting, now })).toBe(false);
     expect(fu.shouldAutoSend({ autoSend: true, recipients, p: { decisions: [], items: [] }, meeting, now })).toBe(false);
   });

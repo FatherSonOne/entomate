@@ -378,6 +378,19 @@ describe('recorder routes', () => {
     expect(meeting(id).recording_job.tabAudioGaps).toBeUndefined();
   });
 
+  test('time the phone never heard is kept with the meeting and moves its end', async () => {
+    const server = app();
+    const id = await startAndUpload(server, 1);
+    await request(server).post(`/api/recordings/${id}/finish`).set(as(MEMBER)).send({
+      pieces: 1,
+      missedAudio: [{ atMs: 10_000, lostMs: 600_000 }, { atMs: 5, lostMs: -1 }, null, { atMs: 'x', lostMs: 5 }],
+    }).expect(202);
+    await settle(id);
+    const row = meeting(id);
+    expect(row.recording_job.missedAudio).toEqual([{ atMs: 10_000, lostMs: 600_000 }]);
+    expect(Date.parse(row.end_time) - Date.parse(row.start_time || row.recording_job.startedAt)).toBe(630_000);
+  });
+
   test('finish waits for missing pieces, then transcribes into a full meeting', async () => {
     const server = app();
     const id = await startAndUpload(server, 2);
@@ -527,6 +540,25 @@ describe('recorder routes', () => {
     await settle(id);
     expect(meeting(id).recording_job).toMatchObject({ status: 'failed' });
     expect(meeting(id).recording_job.error).toMatch(/No speech/);
+  });
+
+  test('minutes cut off by a server restart are picked up again, and given up on after two tries', async () => {
+    const id = await startAndUpload(app(), 1);
+    const now = Date.now();
+    const startedAt = now - 5 * 60_000;
+    const cutOff = (extra) => {
+      Object.assign(meeting(id).recording_job, { status: 'transcribing', source: 'browser', pieces: 1, updatedAt: new Date(startedAt - 1000).toISOString(), ...extra });
+    };
+    cutOff({ updatedAt: new Date(now).toISOString() });
+    expect(await recorder.resumeInterrupted(now, startedAt)).toEqual({ resumed: 0 }); // this server's own run
+    cutOff();
+    expect(await recorder.resumeInterrupted(now, now - 1000)).toEqual({ resumed: 0 }); // the old server may still be up
+    expect(await recorder.resumeInterrupted(now, startedAt)).toEqual({ resumed: 1 });
+    await settle(id);
+    expect(meeting(id).recording_job).toMatchObject({ status: 'done', resumes: 1 });
+    cutOff({ resumes: 2 });
+    expect(await recorder.resumeInterrupted(now, startedAt)).toEqual({ resumed: 0 });
+    expect(meeting(id).recording_job.status).toBe('failed');
   });
 
   test('a stale transcribing job can be retried, a fresh one cannot', async () => {

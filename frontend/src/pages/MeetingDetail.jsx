@@ -26,6 +26,7 @@ import CrmSendDrawer from '../components/meetings/CrmSendDrawer'
 import { useFollowUp, FollowUpLetter, FollowUpContext, FollowUpSending, FollowUpOptions } from '../components/meetings/FollowUpPanel'
 import { isCorrection, sendBlocker, sendingView } from '../services/followUpView'
 import { audioDownloadState, canPlay, isRebuildingTranscript, rebuildRecordingTranscript, toRecordingJob, toWaveformPeaks } from '../services/meetingRecorderService'
+import { totalMissedMs } from '../services/micAwayWatch'
 import { recordingRebuildSource } from '../services/recordingProgress'
 import cache from '../services/apiCache'
 import { plainTextPassage, readPassageAnchor } from '../services/meetingSourceLink'
@@ -1013,6 +1014,15 @@ export default function MeetingDetail() {
       <div className="bs-mtg-status-row">
         {writingLiveMinutes ? <Signal tone="brand">Writing meeting minutes</Signal>
           : <RecordingStatus meetingId={meeting.id} recordingJob={meeting.recording_job} recoveryUserId={liveRoomHostId} onRefresh={refreshMeeting} hasSummary={!!meeting.summary} hasTranscript={!!meeting.transcript} title={meeting.title} attendees={meeting.attendees} />}
+        {recordingJob?.missedAudio && (
+          <div className="bs-recstat" data-testid="meeting-missed-audio">
+            <Signal tone="brand">Incomplete recording</Signal>
+            <p className="bs-recstat-text">
+              {formatClock(totalMissedMs(recordingJob.missedAudio))} of this meeting was not recorded, because the phone cut the microphone while Entomate was off screen.
+              {' '}The minutes cover only what was heard. Missing at {recordingJob.missedAudio.map((part) => formatClock(part.atMs)).join(', ')} in the recording.
+            </p>
+          </div>
+        )}
         {meeting.meeting_held === false && !writingLiveMinutes && (
           <div className="bs-recstat">
             <Signal tone="off">No meeting</Signal>
