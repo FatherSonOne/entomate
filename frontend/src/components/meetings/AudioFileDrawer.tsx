@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import { Drawer, Key, TextInput } from '../bench'
 import { AUDIO_FILE_ACCEPT, MAX_AUDIO_FILE_BYTES, sendAudioFile } from '../../services/audioFileImport'
+import { FileSendProgress } from './FileSendProgress'
 
 export interface AudioFileDrawerProps {
   open: boolean
@@ -72,7 +72,6 @@ export default function AudioFileDrawer({ open, onClose, meetingId, onSent }: Au
     }
   }
 
-  const percent = Math.round((progress ?? 0) * 100)
   return (
     <Drawer
       open={open}
@@ -83,8 +82,7 @@ export default function AudioFileDrawer({ open, onClose, meetingId, onSent }: Au
         <>
           <Key onClick={sending ? () => abort.current?.abort() : onClose}>Cancel</Key>
           <Key variant="primary" onClick={() => void send()} disabled={!ready || sending}>
-            {sending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {sending ? `Sending ${percent}%` : replacing ? 'Replace audio' : 'Add meeting'}
+            {sending ? 'Sending' : replacing ? 'Replace audio' : 'Add meeting'}
           </Key>
         </>
       }
@@ -117,7 +115,7 @@ export default function AudioFileDrawer({ open, onClose, meetingId, onSent }: Au
             </label>
           </>
         )}
-        {sending && <progress className="bs-file-progress" max={100} value={percent} aria-label="Sending the file" />}
+        {progress !== null && file && <FileSendProgress value={progress} bytes={file.size} />}
         {error && <p className="bs-bot-note bs-bot-err" role="alert">{error}</p>}
       </div>
     </Drawer>

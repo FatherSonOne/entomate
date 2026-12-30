@@ -33,6 +33,25 @@ describe('AudioFileDrawer', () => {
     expect(recordingsApi.finishImport).toHaveBeenCalledWith('m-1', 2)
   })
 
+  it('shows how much of the file the server has', async () => {
+    let land
+    recordingsApi.uploadFilePart.mockResolvedValueOnce(undefined).mockReturnValueOnce(new Promise((resolve) => { land = resolve }))
+    let confirm
+    recordingsApi.finishImport.mockReturnValue(new Promise((resolve) => { confirm = resolve }))
+    const onSent = vi.fn()
+    render(<AudioFileDrawer open onClose={() => {}} meetingId="m-1" onSent={onSent} />)
+    pick(audio(PART_BYTES * 2))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace audio' }))
+    const bar = await screen.findByRole('progressbar', { name: 'Sending the file' })
+    await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('50'))
+    expect(bar.textContent).toBe('4 of 8 MB sent50%')
+    land()
+    await waitFor(() => expect(bar.textContent).toMatch(/Starting the transcript/))
+    confirm({ status: 'transcribing' })
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull())
+    expect(onSent).toHaveBeenCalledWith('m-1')
+  })
+
   it('adds a new meeting only after consent, named after the file', async () => {
     const onSent = vi.fn()
     render(<AudioFileDrawer open onClose={() => {}} onSent={onSent} />)
