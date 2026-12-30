@@ -871,7 +871,8 @@ async function transcribeMeeting(meetingId) {
 
     const audio = await downloadRecordingPieces(pieces);
     await markStage(meeting, 'transcript');
-    const waveform = playbackFile.readWaveformPeaksFromAudio(audio).catch((err) => {
+    // It shares a slow CPU with the transcription and nobody waits for it, so give it time.
+    const waveform = playbackFile.readWaveformPeaksFromAudio(audio, 10 * 60 * 1000).catch((err) => {
       log.warn('Recording: waveform could not be prepared', { meetingId, error: err.message });
       return null;
     });

@@ -222,7 +222,7 @@ async function decodeEchoClip(url, output, startMs, endMs, channels, sampleRate)
   return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
 }
 
-async function measureWaveform(inputArgs) {
+async function measureWaveform(inputArgs, timeoutMs = 90_000) {
   let output;
   try {
     output = await run('ffmpeg', [
@@ -230,7 +230,7 @@ async function measureWaveform(inputArgs) {
       ...inputArgs,
       '-map', '0:a:0', '-t', String(WAVEFORM_LIMIT_SECONDS + 1),
       '-af', PEAK_FILTER, '-f', 'null', '-',
-    ], 90_000, 16 * 1024 * 1024);
+    ], timeoutMs, 16 * 1024 * 1024);
   } catch {
     // ffmpeg's error may include the signed URL.
     throw new Error('The recording audio could not be measured');
@@ -256,13 +256,13 @@ async function readWaveformPeaks(url) {
   return measureWaveform(['-protocol_whitelist', 'https,tls,tcp,crypto', '-rw_timeout', '12000000', '-i', url]);
 }
 
-async function readWaveformPeaksFromAudio(audio) {
+async function readWaveformPeaksFromAudio(audio, timeoutMs) {
   // Use a local file so MP4 inputs can find their index even when it is at the end.
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'entomate-waveform-'));
   const input = path.join(dir, 'recording');
   try {
     await fs.writeFile(input, audio);
-    return await measureWaveform(['-protocol_whitelist', 'file', '-i', input]);
+    return await measureWaveform(['-protocol_whitelist', 'file', '-i', input], timeoutMs);
   } finally {
     await fs.unlink(input).catch(() => {});
     await fs.rmdir(dir);
