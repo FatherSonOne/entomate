@@ -29,6 +29,11 @@ const PIECE_BYTES = 4 * 1024 * 1024;
 const PIECE_MIME = 'audio/webm';
 /** Mono speech; twice what the transcription model keeps. */
 const IMPORT_BITRATE = 24_000;
+/**
+ * The server has a small share of one CPU, where encoding an hour of audio takes many minutes.
+ * The lowest complexity needs well under half the work of the default, at the same bitrate.
+ */
+const IMPORT_ENCODING = { complexity: 0, timeoutMs: 60 * 60 * 1000 };
 const IMPORT_PART = /^import-(\d{6})\.part$/;
 const UNREADABLE = 'This file could not be read as audio. Try an MP3, M4A or WAV file.';
 
@@ -110,6 +115,18 @@ function typedAttendees(meeting) {
   return list.some((name) => /^Speaker \d+$/.test(String(name))) ? [] : list;
 }
 
+/** Do slow work; a job without news for 20 minutes counts as stopped, so report every minute. */
+async function whileAlive(report, work) {
+  let last = Promise.resolve();
+  const timer = setInterval(() => { last = report().catch(() => {}); }, 60_000);
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+    await last;
+  }
+}
+
 /**
  * Turn the uploaded file into this meeting's recording. Nothing of the old recording changes
  * until the file is known to be audio, so a bad file leaves a finished meeting as it was.
@@ -139,9 +156,12 @@ async function convertImport(meeting) {
     const output = path.join(dir, 'speech.webm');
     let durationMs;
     try {
-      await playbackFile.encodeSpeechAudio(input, output, IMPORT_BITRATE);
+      await whileAlive(() => setJob(meeting, {}), () =>
+        playbackFile.encodeSpeechAudio(input, output, IMPORT_BITRATE, IMPORT_ENCODING));
       durationMs = await playbackFile.audioDuration(output);
     } catch (err) {
+      // Cut short, not unreadable: keep the uploaded parts, so Try again can use them.
+      if (err.stopped) throw err;
       if (!replaces) throw Object.assign(err, { userMessage: UNREADABLE });
       await setJob(meeting, {
         status: 'done', stage: null, stageAt: null, importParts: null, importReplaces: null, importError: UNREADABLE,

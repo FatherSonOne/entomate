@@ -56,7 +56,8 @@ function run(cmd, args, timeoutMs = TIMEOUT_MS, maxStdout = 0, captureStderr = f
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       if (code === 0) resolve(captureStderr ? stderr : stdout);
-      else reject(new Error(`ffmpeg exited with ${code ?? signal}: ${stderr.trim()}`));
+      // `stopped`: killed by the timer, a restart or low memory, which says nothing about the file.
+      else reject(Object.assign(new Error(`ffmpeg exited with ${code ?? signal}: ${stderr.trim()}`), { stopped: code === null }));
     });
   });
 }
@@ -81,13 +82,13 @@ async function makeSeekable(buffer, ext) {
   }
 }
 
-async function encodeSpeechAudio(inputPath, outputPath, bitrate, constantBitrate = false) {
+async function encodeSpeechAudio(inputPath, outputPath, bitrate, { constantBitrate = false, complexity = 10, timeoutMs = 10 * 60 * 1000 } = {}) {
   await run('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath,
-    '-vn', '-ac', '1', '-c:a', 'libopus', '-b:a', String(bitrate), '-application', 'voip',
+    '-vn', '-ac', '1', '-c:a', 'libopus', '-b:a', String(bitrate), '-application', 'voip', '-compression_level', String(complexity),
     ...(constantBitrate ? ['-vbr', 'off', '-frame_duration', '60'] : []),
     ...MUXER_FLAGS.webm, outputPath,
-  ], 10 * 60 * 1000);
+  ], timeoutMs);
 }
 
 /**
@@ -109,7 +110,7 @@ async function extractSpeechAudio(inputPath, outputPath, maxBytes) {
   const bitrate = Math.min(SPEECH_BITRATE, Math.floor(budgetBitsPerSecond * 0.95) - WEBM_OVERHEAD_BITS_PER_SECOND);
   if (bitrate < MIN_OPUS_BITRATE) throw new Error('Recording cannot fit the storage limit at a supported audio bitrate.');
 
-  await encodeSpeechAudio(inputPath, outputPath, bitrate, true);
+  await encodeSpeechAudio(inputPath, outputPath, bitrate, { constantBitrate: true });
   if ((await fs.stat(outputPath)).size > maxBytes) throw new Error('Compressed recording exceeds the storage limit.');
   return audioDuration(outputPath).catch(() => fullDurationMs);
 }

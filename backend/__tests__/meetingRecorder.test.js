@@ -337,6 +337,22 @@ describe('audio file import', () => {
     expect({ transcript: meeting(id).transcript, files: names(id) }).toEqual(before);
   });
 
+  test('keeps the uploaded parts when the conversion is cut short, so Try again works', async () => {
+    const server = app();
+    const id = await startAndUpload(server);
+    await request(server).post(`/api/recordings/${id}/finish`).set(as(MEMBER)).send({ pieces: 2 }).expect(202);
+    await settle(id);
+    require('../services/playbackFile').encodeSpeechAudio
+      .mockRejectedValueOnce(Object.assign(new Error('ffmpeg exited with SIGKILL'), { stopped: true }));
+    await sendFile(server, id, ['part one']);
+    await converted(id);
+    expect(meeting(id).recording_job).toMatchObject({ status: 'failed', importParts: 1 });
+    expect(names(id)).toContain('import-000000.part');
+    await request(server).post(`/api/recordings/${id}/retry`).set(as(MEMBER)).expect(202);
+    await converted(id);
+    expect(meeting(id).recording_job).toMatchObject({ status: 'done', fromFile: true, replacedAudio: true });
+  });
+
   test('refuses a missing part, a live recording, and a bot meeting', async () => {
     const server = app();
     const live = await startAndUpload(server);
