@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Entomate</string>
+    <string name="recording_channel">Recording</string>
+    <string name="recording_title">Entomate is recording</string>
+    <string name="recording_text">Tap to go back to your meeting.</string>
+    <string name="saved_to_downloads">Saved to Downloads</string>
+</resources>

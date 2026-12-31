@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entomate</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; padding: 0 28px;
+    box-sizing: border-box; background: #0a0a0b; color: #f3eff0; font: 16px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 14px; padding-bottom: 14px; border-bottom: 2px solid #f3eff0; font-size: 28px; line-height: 1.15; letter-spacing: -.02em; }
+  p { margin: 0 0 26px; max-width: 34ch; color: #b5adb0; }
+  a { align-self: flex-start; padding: 14px 22px; border-radius: 4px; background: #d92648; color: #fff; font-weight: 600; text-decoration: none; }
+  a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+  <h1>No connection</h1>
+  <p>Entomate cannot be reached. Check your internet connection. It opens by itself once you are back online.</p>
+  <a href="https://entomate.logosvision.org/dashboard">Try again</a>
+  <script>
+    const app = document.querySelector('a').href
+    // Asks the site itself: a phone can be on Wi-Fi and still not reach it.
+    setInterval(() => { fetch(app, { mode: 'no-cors', cache: 'no-store' }).then(() => { location.href = app }, () => {}) }, 3000)
+  </script>
+</body>
+</html>

@@ -11,6 +11,7 @@ import { meetingsApi, recordingsApi } from './api'
 import { ISOLATED_AUDIO_TRACKS, readEchoRanges, readRecordingGaps, roomParticipantTracks, type AudioGap, type AudioTracks, type EchoRange, type IsolatedAudioTrack, type PlaybackTrack, type RecordingAudioNotes, type TrackCoverage } from './recordingAudioTracks'
 import { lockRecording, recordingJournal, type RecordingPiece } from './recordingJournal'
 import type { MissedAudio } from './micAwayWatch'
+import { inNativeApp } from './nativeShell'
 import cache from './apiCache'
 
 export type RecorderMode = 'mic' | 'camera' | 'tab'
@@ -315,6 +316,7 @@ export function recorderOptions(kind: 'audio' | 'video', mimeType: string): Medi
 export function captureErrorMessage(err: unknown, mode: RecorderMode): string {
   const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : ''
   if (name === 'NotAllowedError' || name === 'SecurityError') {
+    if (inNativeApp()) return 'Entomate may not use the microphone or camera. Allow it in Android Settings, Apps, Entomate, Permissions, then try again.'
     return mode === 'tab'
       ? 'Sharing was cancelled or blocked. Choose a tab and allow it to record.'
       : `Your browser blocked the ${mode === 'camera' ? 'camera or microphone' : 'microphone'}. Allow it in the address bar and try again.`

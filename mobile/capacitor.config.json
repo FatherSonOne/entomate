@@ -1,0 +1,13 @@
+{
+  "appId": "com.qntmecos.entomate",
+  "appName": "Entomate",
+  "webDir": "www",
+  "server": {
+    "url": "https://entomate.logosvision.org",
+    "appStartPath": "/dashboard",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "backgroundColor": "#0a0a0b"
+  }
+}

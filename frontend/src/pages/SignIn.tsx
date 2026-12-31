@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Key, Signal, Switch, TextInput } from '../components/bench'
 import { AuthFrame, AuthProblemLine } from '../components/signin/AuthFrame'
+import { inNativeApp } from '../services/nativeShell'
 import { rememberOAuthDestination, safeAuthDestination } from '../services/authDestination'
 import {
   MIN_PASSWORD,
@@ -67,7 +68,9 @@ export default function SignInPage(): React.ReactElement {
     try {
       const { error } = await auth.signInWithOAuth('google')
       if (error) throw error
-      // The browser leaves for Google; keep the key down until it does.
+      // The browser leaves for Google; keep the key down until it does. The app stays here,
+      // behind Google's tab, and the person may close that tab.
+      if (inNativeApp()) setBusy(null)
     } catch (e) {
       rememberOAuthDestination(null)
       fail(view, (e as Error).message)

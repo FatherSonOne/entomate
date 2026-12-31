@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { Key, Signal } from '../bench'
 import { pushApi } from '../../services/api'
+import { inNativeApp } from '../../services/nativeShell'
 import { currentPushState, testResultNote, turnPushOff, turnPushOn, type PushState, type PushTestResult } from '../../services/pushNotify'
 
 const WORDS: Record<PushState, { tone: 'live' | 'off' | 'brand'; word: string; note: string }> = {
@@ -55,7 +56,7 @@ export default function PushSetting(): React.ReactElement {
     <div className="bs-bot-field" data-testid="push-setting">
       <span className="bs-lbl">Bot updates on this device</span>
       <span><Signal tone={w.tone}>{w.word}</Signal></span>
-      <p className="bs-bot-note">{w.note}</p>
+      <p className="bs-bot-note">{state === 'unsupported' && inNativeApp() ? 'The Android app does not get bot updates yet. Turn them on in Entomate in Chrome on this phone.' : w.note}</p>
       <div className="bs-title-keys">
         {state === 'off' && <Key variant="primary" size="sm" disabled={busy} onClick={() => void run(turnPushOn, true)}>{busy ? 'Turning on…' : 'Turn on'}</Key>}
         {state === 'on' && <>

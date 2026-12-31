@@ -34,6 +34,7 @@ import { canPip, dressWindow } from '../bot/BotLive'
 import { protectRecordingFromReload } from '../../services/chunkReload'
 import { formatClock } from '../../services/meetingTranscriptService'
 import { SilenceWatch, levelOf, silenceMessage } from '../../services/silenceWatch'
+import { inNativeApp, keepRecordingInBackground } from '../../services/nativeShell'
 import { clearMicCutNotice, isDeadSignal, MicAwayWatch, notifyMicCut, phoneCutsBackgroundMic, totalMissedMs, type MissedAudio } from '../../services/micAwayWatch'
 import LiveCaptions, { speechRecognitionCtor } from './LiveCaptions'
 import {
@@ -375,6 +376,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   const liveStatus = useRef<HTMLSpanElement | null>(null)
   const savedStatus = useRef<HTMLParagraphElement | null>(null)
   const previousPhase = useRef(phase)
+  /** The Android app could not hold its recording service, so the browser's limits apply. */
+  const [backgroundRefused, setBackgroundRefused] = useState(false)
+  const recordsInBackground = inNativeApp() && !backgroundRefused
   const captureActive = Boolean(recovering) || phase === 'starting' || phase === 'recording' || phase === 'finishing'
 
   useLayoutEffect(() => {
@@ -1358,9 +1362,25 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c, microphoneInput, hasTab, paused, phase, recordedMs])
 
+  // The Android app keeps recording, then sending, behind other apps and the lock screen.
+  const capturing = phase === 'recording' || phase === 'finishing'
+  useEffect(() => {
+    if (!capturing) return
+    let ended = false
+    let release: (() => void) | null = null
+    keepRecordingInBackground().then((letGo) => {
+      if (ended) letGo?.()
+      else release = letGo
+    }, () => setBackgroundRefused(true))
+    return () => {
+      ended = true
+      release?.()
+    }
+  }, [capturing])
+
   // A phone that locks its screen cuts the microphone too, so keep the screen on.
   useEffect(() => {
-    if (phase !== 'recording' || paused || !navigator.wakeLock || !phoneCutsBackgroundMic(navigator)) return
+    if (phase !== 'recording' || paused || recordsInBackground || !navigator.wakeLock || !phoneCutsBackgroundMic(navigator)) return
     let lock: WakeLockSentinel | null = null
     let done = false
     const hold = async (): Promise<void> => {
@@ -1378,7 +1398,7 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
       document.removeEventListener('visibilitychange', hold)
       void lock?.release().catch(() => {})
     }
-  }, [paused, phase])
+  }, [paused, phase, recordsInBackground])
 
   const micDisconnected = mic?.track.readyState === 'ended'
   const micNeedsRecovery = micDisconnected || micGap?.endMs === null
@@ -1579,7 +1599,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
             <p className="text-xs text-content-secondary">{MODE_OPTIONS.find((o) => o.mode === mode)?.hint}</p>
             {phone && (
               <p className="text-sm text-content-primary">
-                Keep Entomate on screen while you record. Your phone cuts the microphone if you open another app or lock the screen.
+                {recordsInBackground
+                  ? 'Recording goes on when you open another app or lock the screen. '
+                  : 'Keep Entomate on screen while you record. Your phone cuts the microphone if you open another app or lock the screen. '}
                 For a Meet, Zoom or Teams call, send the bot instead: it records from the call itself.
               </p>
             )}
@@ -1693,7 +1715,9 @@ export function MeetingRecorder({ audioInputDeviceId, recoveryUserId: userId, on
           {c?.preview && phase === 'recording' && <Preview stream={c.preview} />}
           {phone && phase === 'recording' && (
             <p className="text-xs text-content-secondary">
-              Keep Entomate on screen. Your phone cuts the microphone if you open another app or lock the screen.
+              {recordsInBackground
+                ? 'You can open another app or lock the screen. Recording goes on, with a notice at the top of your phone.'
+                : 'Keep Entomate on screen. Your phone cuts the microphone if you open another app or lock the screen.'}
             </p>
           )}
           <div className="flex items-center justify-between gap-3">
