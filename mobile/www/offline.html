@@ -18,7 +18,9 @@
   <p>Entomate cannot be reached. Check your internet connection. It opens by itself once you are back online.</p>
   <a href="https://entomate.logosvision.org/dashboard">Try again</a>
   <script>
-    addEventListener('online', () => { location.href = document.querySelector('a').href })
+    const app = document.querySelector('a').href
+    // Asks the site itself: a phone can be on Wi-Fi and still not reach it.
+    setInterval(() => { fetch(app, { mode: 'no-cors', cache: 'no-store' }).then(() => { location.href = app }, () => {}) }, 3000)
   </script>
 </body>
 </html>

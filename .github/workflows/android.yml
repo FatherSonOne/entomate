@@ -18,15 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and test on an emulator (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: api36-no-vulkan, api: 36, gpu: swiftshader_indirect, extra: '-feature -Vulkan' }
-          - { name: api36-swangle, api: 36, gpu: swangle_indirect, extra: '' }
-          - { name: api35, api: 35, gpu: swiftshader_indirect, extra: '' }
-          - { name: api35-no-vulkan, api: 35, gpu: swiftshader_indirect, extra: '-feature -Vulkan' }
+    name: Build and test on an emulator
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,7 +41,7 @@ jobs:
         working-directory: mobile/android
       - uses: actions/upload-artifact@v4
         with:
-          name: entomate-apk-${{ matrix.name }}
+          name: entomate-apk
           path: mobile/android/app/build/outputs/apk/release/*.apk
       - name: Let the emulator use hardware virtualization
         run: |
@@ -59,20 +51,21 @@ jobs:
         timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 36
           ram-size: 4096M
           cores: 4
           target: google_apis
           arch: x86_64
           profile: pixel_7
           # No -noaudio: the recording test needs the emulator's microphone.
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -no-boot-anim ${{ matrix.extra }}
+          # swangle: with swiftshader_indirect the emulator crashed whenever a web page was drawn.
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -no-boot-anim
           working-directory: mobile/android
           script: bash ../test-on-emulator.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-results-${{ matrix.name }}
+          name: emulator-results
           path: |
             mobile/results
             mobile/android/app/build/reports

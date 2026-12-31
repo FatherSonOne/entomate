@@ -22,7 +22,7 @@ import org.junit.runner.RunWith;
 
 /**
  * The reason this app exists: a page's recording must go on while another app is in front.
- * Uses the page packed in the app, so it needs no network and no account.
+ * Runs on a public page of the live site: the app gives the microphone to that address only.
  */
 @RunWith(AndroidJUnit4.class)
 public class BackgroundRecordingTest {
@@ -62,9 +62,9 @@ public class BackgroundRecordingTest {
         ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class);
         app.onActivity(a -> {
             page = a.getBridge().getWebView();
-            page.loadUrl("https://localhost/offline.html");
+            page.loadUrl("https://entomate.logosvision.org/privacy");
         });
-        waitFor("location.pathname === '/offline.html' && document.readyState === 'complete'");
+        waitFor("location.pathname === '/privacy' && document.readyState === 'complete'");
         script(RECORD);
         waitFor("window.probe && window.probe.state === 'on' && window.probe.live + window.probe.dead > 8");
         JSONObject onScreen = probe("on screen");

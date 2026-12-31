@@ -45,7 +45,13 @@ public class ShellPlugin extends Plugin {
     private record SavingFile(Uri uri, OutputStream out) {}
 
     private final Map<String, SavingFile> saving = new ConcurrentHashMap<>();
-    private Integer barColor;
+    /** The app's own dark ground, until the page names its colour. */
+    private int barColor = Color.parseColor("#0A0A0B");
+
+    @Override
+    public void load() {
+        getActivity().getWindow().getDecorView().post(this::paintBars);
+    }
 
     /** The app was opened by a link from a browser. Kept until the page is ready to hear it. */
     @Override
@@ -139,7 +145,6 @@ public class ShellPlugin extends Plugin {
     }
 
     private void paintBars() {
-        if (barColor == null) return;
         Window window = getActivity().getWindow();
         window.getDecorView().setBackgroundColor(barColor);
         boolean light = ColorUtils.calculateLuminance(barColor) > 0.5;
