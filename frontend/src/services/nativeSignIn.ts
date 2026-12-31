@@ -6,7 +6,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from './supabaseClient'
-import { openSignInTab } from './nativeShell'
+import { openSignInTab, SIGNED_IN_URL } from './nativeShell'
 
 let client: SupabaseClient | null = null
 
@@ -32,7 +32,7 @@ function pkceClient(): SupabaseClient {
 export async function startNativeSignIn(queryParams?: Record<string, string>): Promise<{ error: Error | null }> {
   const { data, error } = await pkceClient().auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: `${window.location.origin}/auth/callback`, queryParams, skipBrowserRedirect: true },
+    options: { redirectTo: SIGNED_IN_URL, queryParams, skipBrowserRedirect: true },
   })
   if (error || !data.url) return { error: error ?? new Error('Google sign-in could not open.') }
   try {

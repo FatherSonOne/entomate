@@ -13,7 +13,7 @@ android {
         targetSdk = rootProject.ext.targetSdkVersion
         // The Play Store needs a higher number for every upload.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
-        versionName = "0.1"
+        versionName = "0.2"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61

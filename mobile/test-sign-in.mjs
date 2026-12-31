@@ -1,45 +1,37 @@
-// DIAGNOSTIC (first run): which ways back from Chrome reach the app?
-import { writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
-import { APP, PAGE, adb, open, run, sh, wait } from './device.mjs'
+// Google sign-in ends in the browser and must come back into the app by itself. No Google
+// account here, so this plays the person who presses Cancel: Supabase sends that answer down
+// the same road as a finished sign-in. Runs after test-recording.mjs, with the debug app installed.
+import { APP, PAGE, adb, check, open, run, sh, wait } from './device.mjs'
 
-const shot = n => writeFileSync(`../results/s-${n}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { timeout: 60000, maxBuffer: 64e6 }))
-const top = () => sh('dumpsys activity activities').split('\n').find(l => l.includes('topResumedActivity'))?.trim()
-adb('install', '-r', 'app/build/outputs/apk/debug/app-debug.apk')
-console.log('chrome', sh('dumpsys package com.android.chrome').match(/versionName=.*/)?.[0])
+const RETURN = `${APP}://signed-in` // SIGNED_IN_URL in frontend/src/services/nativeShell.ts
+const SUPABASE = 'https://epftmicjaxrthmpyoguy.supabase.co/auth/v1'
+
+const authorize = `${SUPABASE}/authorize?${new URLSearchParams({
+  provider: 'google', redirect_to: RETURN, code_challenge: 'x'.repeat(43), code_challenge_method: 's256',
+})}`
+const google = await fetch(authorize, { redirect: 'manual' })
+const state = new URL(google.headers.get('location')).searchParams.get('state')
+const cancelled = `${SUPABASE}/callback?${new URLSearchParams({ error: 'access_denied', state })}`
+const target = (await fetch(cancelled, { redirect: 'manual' })).headers.get('location')
+console.log('Supabase sends the browser to', target)
+check(target?.startsWith(RETURN), `${RETURN} is not in Supabase's list of redirect URLs`)
+
+// Skip Chrome's welcome screen.
 sh("echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line")
 sh('am set-debug-app --persistent com.android.chrome')
-open(); await wait(6)
-await run(`location.href = '${PAGE}'`); await wait(8)
-await run(`window.alert = m => { window.alerted = m }; Capacitor.Plugins.EntomateShell.addListener('returned', r => { window.arrived = r.url }); 0`)
-
-async function go(name, url, tap) {
-  await run('window.arrived = window.alerted = null; 0')
-  await run(`Capacitor.Plugins.EntomateShell.openSignIn({ url: ${JSON.stringify(url)} }).then(() => 0)`)
-  await wait(15)
-  shot(name)
-  console.log(`CASE ${name}: top=${top()}`, JSON.stringify(await run('({ arrived: window.arrived, alerted: window.alerted })')))
-  if (tap) {
-    sh('uiautomator dump /sdcard/ui.xml')
-    const m = sh('cat /sdcard/ui.xml').match(/text="Open Entomate"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-    console.log('button', !!m)
-    if (m) { sh(`input tap ${(+m[1] + +m[3]) / 2 | 0} ${(+m[2] + +m[4]) / 2 | 0}`); await wait(5); shot(name + '-tapped')
-      console.log(`CASE ${name} tapped: top=${top()}`, JSON.stringify(await run('({ arrived: window.arrived, alerted: window.alerted })'))) }
-  }
-  open(); await wait(3)
-}
-async function supabaseReturn(redirect) {
-  const challenge = createHash('sha256').update(randomBytes(32)).digest('base64url')
-  const a = await fetch('https://epftmicjaxrthmpyoguy.supabase.co/auth/v1/authorize?' + new URLSearchParams({ provider: 'google', redirect_to: redirect, code_challenge: challenge, code_challenge_method: 's256' }), { redirect: 'manual' })
-  const state = new URL(a.headers.get('location')).searchParams.get('state')
-  const back = 'https://epftmicjaxrthmpyoguy.supabase.co/auth/v1/callback?' + new URLSearchParams({ error: 'access_denied', state })
-  const b = await fetch(back, { redirect: 'manual' })
-  console.log('Supabase sends', redirect, 'to', b.status, b.headers.get('location'))
-  return back
-}
-await go('page-hop', 'https://entomate.logosvision.org/auth/callback?code=test1', true)
-await go('302-scheme', 'https://httpbin.org/redirect-to?url=' + encodeURIComponent(`${APP}://signed-in?code=test2`))
-await supabaseReturn('https://entomate.logosvision.org/auth/callback')
-await supabaseReturn(`${APP}://signed-in`)
+adb('shell', 'am', 'force-stop', APP)
+open()
+await wait(6)
+await run(`location.href = '${PAGE}'`)
+await wait(8)
+await run(`window.alert = text => { window.told = text }
+  window.Capacitor.Plugins.EntomateShell.addListener('returned', ({ url }) => { window.arrived = url }); 0`)
+await run(`window.Capacitor.Plugins.EntomateShell.openSignIn({ url: ${JSON.stringify(cancelled)} }).then(() => 0)`)
+await wait(12)
+const front = sh('dumpsys activity activities').split('\n').find(line => line.includes('topResumedActivity')) ?? ''
+const { arrived, told } = await run('({ arrived: window.arrived, told: window.told })')
+console.log('In front:', front.trim(), '\nThe app got:', arrived, '\nThe app said:', told)
+check(front.includes(APP), 'The browser stayed in front')
+check(arrived?.startsWith(RETURN), 'The app did not get the answer')
+console.log('Sign-in comes back into the app.')
 process.exit(0)

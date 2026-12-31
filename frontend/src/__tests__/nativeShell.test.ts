@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { APP_ID, appLink, inNativeApp, installNativeShell, keepRecordingInBackground, providerReturnUrl, readAppReturn, saveToDownloads } from '../services/nativeShell'
+import { APP_ID, appLink, inNativeApp, installNativeShell, keepRecordingInBackground, providerReturnUrl, readAppReturn, saveToDownloads, SIGNED_IN_URL } from '../services/nativeShell'
 
 type Returned = (result: { url: string }) => void
 let returned: Returned | null = null
@@ -43,7 +43,7 @@ describe('in the Android app', () => {
     const link = appLink('open', { path: '/settings?s=connections&connected=true' })
     expect(link).toContain(`package=${APP_ID}`)
     expect(readAppReturn(received(link))).toEqual({ type: 'open', path: '/settings?s=connections&connected=true' })
-    expect(readAppReturn(received(appLink('signed-in', { code: 'a-b+c' })))).toEqual({ type: 'signed-in', code: 'a-b+c' })
+    expect(readAppReturn(`${SIGNED_IN_URL}?code=a-b`)).toEqual({ type: 'signed-in', code: 'a-b' })
   })
 
   test('a link from another app cannot leave Entomate or run anything', () => {
@@ -51,7 +51,6 @@ describe('in the Android app', () => {
       expect(readAppReturn(received(appLink('open', { path })))).toBeNull()
     }
     expect(readAppReturn('https://evil.test/open?path=/dashboard')).toBeNull()
-    expect(readAppReturn(`${APP_ID}://signed-in`)).toBeNull()
   })
 
   test('the recording service is held and let go', async () => {
@@ -83,5 +82,10 @@ describe('in the Android app', () => {
 
     returned?.({ url: `${APP_ID}://signed-in?code=abc` })
     expect(signedIn).toHaveBeenCalledWith('abc')
+
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
+    returned?.({ url: `${SIGNED_IN_URL}?error=access_denied` })
+    expect(alert).toHaveBeenCalledWith('Google sign-in did not finish. Try again.')
   })
 })

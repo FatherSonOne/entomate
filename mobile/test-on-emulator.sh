@@ -15,10 +15,30 @@ trap 'kill $(jobs -p) 2>/dev/null; killall -INT crashpad_handler || true' EXIT
 alive() { [ "$(adb get-state 2>/dev/null)" = device ] || { echo "The emulator died"; tail -60 "$out/release-logcat.txt"; exit 1; }; }
 shot() { alive; adb exec-out screencap -p > "$out/$1.png"; }
 
+# The build people install: does it start, show the live site, and take a return link?
+adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+adb logcat -c
+command adb logcat > "$out/release-logcat.txt" &
+log=$!
+adb shell am start -n $app/.MainActivity
+sleep 2; shot 1-start
+sleep 18; shot 2-loaded
+adb shell am start -a android.intent.action.VIEW -d "'$app://open?path=/privacy'"
+sleep 8; shot 3-return-link
+adb shell cmd connectivity airplane-mode enable
+adb shell am force-stop $app; adb shell am start -n $app/.MainActivity
+sleep 8; shot 4-offline
+adb shell cmd connectivity airplane-mode disable
+sleep 12; shot 5-back-online
+kill $log
+grep -A20 "FATAL EXCEPTION" "$out/release-logcat.txt" && exit 1
+adb uninstall $app
+
 adb logcat -c
 command adb logcat > "$out/test-logcat.txt" &
 log=$!
-timeout 420 node ../test-sign-in.mjs
+timeout 420 node ../test-recording.mjs && timeout 180 node ../test-sign-in.mjs
 result=$?
+shot 6-signed-in
 kill $log
 exit $result
