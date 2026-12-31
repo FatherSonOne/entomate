@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs from mobile/android with an emulator up (see .github/workflows/android.yml).
+set -uo pipefail
+out=../results
+app=com.qntmecos.entomate
+mkdir -p "$out"
+
+shot() { adb exec-out screencap -p > "$out/$1.png"; }
+
+# The build people install: does it start, show the live site, and take a return link?
+adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+adb logcat -c
+adb shell am start -W -n $app/.MainActivity
+sleep 2; shot 1-start
+sleep 18; shot 2-loaded
+adb shell am start -a android.intent.action.VIEW -d "'$app://open?path=/privacy'"
+sleep 8; shot 3-return-link
+adb shell cmd connectivity airplane-mode enable
+adb shell am force-stop $app; adb shell am start -W -n $app/.MainActivity
+sleep 8; shot 4-offline
+adb shell cmd connectivity airplane-mode disable
+sleep 12; shot 5-back-online
+adb logcat -d > "$out/release-logcat.txt"
+grep -A20 "FATAL EXCEPTION" "$out/release-logcat.txt" && exit 1
+adb uninstall $app
+
+adb logcat -c
+./gradlew connectedDebugAndroidTest --no-daemon
+result=$?
+adb logcat -d > "$out/test-logcat.txt"
+grep RecordingProbe "$out/test-logcat.txt"
+exit $result

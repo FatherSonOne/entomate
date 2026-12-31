@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { calendarApi } from '../../services/api'
 import { CALENDAR_NAME, offered, readProvider } from '../../services/calendarProvider'
+import { inNativeApp, providerReturnUrl } from '../../services/nativeShell'
 import type { CalendarProvider, CalendarProviders } from '../../services/calendarProvider'
 import { Key, Signal } from '../bench'
 
@@ -59,9 +60,10 @@ export default function CalendarConnectionSettings({ status, oauthError, onDisco
     setBusy(true)
     setError('')
     try {
-      const result = await calendarApi.getAuthUrl(RETURN_URL, provider)
+      const result = await calendarApi.getAuthUrl(providerReturnUrl(RETURN_URL), provider)
       if (!result?.authUrl) throw new Error('Missing calendar authorization link')
       window.location.assign(result.authUrl)
+      if (inNativeApp()) setBusy(false)
     } catch {
       setError(`Could not open the ${COMPANY[provider]} account picker. Try again.`)
       setBusy(false)

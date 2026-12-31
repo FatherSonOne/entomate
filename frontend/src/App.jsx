@@ -27,6 +27,7 @@ const UsersGuide = React.lazy(() => import('./components/UsersGuide/UsersGuide')
 const EntoAiHistoryPage = React.lazy(() => import('./components/EntoAssistant/history/EntoAiHistoryPage'))
 const SignIn = React.lazy(() => import('./pages/SignIn'))
 const AuthCallback = React.lazy(() => import('./pages/AuthCallback'))
+const AppReturn = React.lazy(() => import('./pages/AppReturn'))
 const ResetPassword = React.lazy(() => import('./pages/ResetPassword'))
 const LandingPage = React.lazy(() => import('./pages/LandingPage'))
 const PublicUserGuide = React.lazy(() => import('./pages/PublicUserGuide'))
@@ -80,6 +81,7 @@ export default function App() {
           <Route path="/data-deletion" element={<DataDeletion />} />
           <Route path="/sign-in" element={<SignIn />} />
           <Route path="/auth/callback" element={<AuthCallback />} />
+          <Route path="/app-return/*" element={<AppReturn />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/meet/:id" element={<LiveMeetingRoom guest />} />
           <Route path="/shared/:token" element={<SharedMeeting />} />

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon. From frontend/public/icons/badge.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <group android:translateX="512" android:translateY="512" android:scaleX="1.45" android:scaleY="1.45">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M-58,-123h185v48h-185zM-58,-24h165v48h-165zM-58,75h185v48h-185zM-113,-107h47v16h-47zM-113,-8h47v16h-47zM-113,91h47v16h-47zM-135,-99a22,22 0 1,0 44,0a22,22 0 1,0 -44,0zM-135,0a22,22 0 1,0 44,0a22,22 0 1,0 -44,0zM-135,99a22,22 0 1,0 44,0a22,22 0 1,0 -44,0z" />
+    </group>
+</vector>

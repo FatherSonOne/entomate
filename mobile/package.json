@@ -1,0 +1,19 @@
+{
+  "name": "entomate-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Entomate's Android app: a native window onto the web app, plus what a phone browser cannot do",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}

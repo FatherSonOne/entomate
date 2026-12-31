@@ -372,6 +372,32 @@ describe('MeetingRecorder', () => {
     }
   })
 
+  test('in the Android app the recording service is held from Start until the audio is sent', async () => {
+    const plugin = { keepRecording: vi.fn(async () => {}), stopRecording: vi.fn(async () => {}) }
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, Plugins: { EntomateShell: plugin } })
+    vi.stubGlobal('AudioContext', class extends FakeAudioContext {
+      createAnalyser() { return { ...super.createAnalyser(), getFloatTimeDomainData: (a: Float32Array) => a.fill(0.1) } }
+    })
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16; Pixel 9; wv) Chrome/150')
+    try {
+      renderRecorder()
+      expect(screen.getByText(/Recording goes on when you open another app/)).toBeInTheDocument()
+      expect(plugin.keepRecording).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('checkbox', { name: /knows it is being recorded/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+      await screen.findByRole('button', { name: 'Stop recording' })
+      await waitFor(() => expect(plugin.keepRecording).toHaveBeenCalledOnce())
+      expect(plugin.stopRecording).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }))
+      await waitFor(() => expect(api.finish).toHaveBeenCalled())
+      await waitFor(() => expect(plugin.stopRecording).toHaveBeenCalledOnce())
+      expect(plugin.keepRecording).toHaveBeenCalledOnce()
+    } finally {
+      agent.mockRestore()
+      vi.stubGlobal('Capacitor', undefined)
+    }
+  })
+
   test('start waits for the consent tick', () => {
     renderRecorder()
     const start = screen.getByRole('button', { name: /start recording/i })

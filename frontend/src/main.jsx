@@ -21,6 +21,7 @@ import { installIconDraw } from './components/bench/iconDraw'
 import { initBoot } from './services/bootProgress'
 import { installChunkReload } from './services/chunkReload'
 import { initMonitoring } from './services/monitoring'
+import { installNativeShell } from './services/nativeShell'
 
 // Import Void × Crimson component system
 import './styles/vc-components.css'
@@ -49,6 +50,8 @@ installChunkReload()
 initMonitoring()
 initReduceMotion()
 installIconDraw()
+// Inside the Android app only: downloads, bar colours and the way back from Google sign-in
+installNativeShell(async (code) => (await import('./services/nativeSignIn')).finishNativeSignIn(code))
 
 // First load into the app: the loading screen reports real stages (services/bootProgress)
 initBoot()

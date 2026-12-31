@@ -1,6 +1,7 @@
 // Auth Service — Handles all authentication operations using Supabase Auth
 // Pattern mirrors Logos Vision / Pulse for consistency across the ecosystem
 import { supabase } from './supabaseClient'
+import { inNativeApp } from './nativeShell'
 
 export const authService = {
   // Sign in with OAuth provider (Google)
@@ -9,6 +10,8 @@ export const authService = {
       access_type: 'offline',
       prompt: 'select_account',
     } : undefined
+
+    if (inNativeApp()) return (await import('./nativeSignIn')).startNativeSignIn(googleParams)
 
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
