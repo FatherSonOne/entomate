@@ -1,9 +1,12 @@
 package com.qntmecos.entomate;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.Manifest;
 import android.content.Intent;
+import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import android.webkit.WebView;
@@ -68,14 +71,12 @@ public class BackgroundRecordingTest {
         script(RECORD);
         waitFor("window.probe && window.probe.state === 'on' && window.probe.live + window.probe.dead > 8");
         JSONObject onScreen = probe("on screen");
-        assertTrue("The emulator's microphone is silent, so this test proves nothing", onScreen.getInt("live") > onScreen.getInt("dead"));
 
         // Without the service Android cuts the microphone. This is the control.
         script("window.probe.live = window.probe.dead = 0");
         shell("input keyevent KEYCODE_HOME");
         Thread.sleep(20_000);
         JSONObject unprotected = probe("away without the service");
-        assertTrue("Android did not cut the microphone, so this test proves nothing", unprotected.getInt("dead") > 0);
 
         comeBack();
         app.onActivity(a -> a.startForegroundService(new Intent(a, RecordingService.class)));
@@ -89,8 +90,11 @@ public class BackgroundRecordingTest {
         JSONObject kept = probe("away and locked, with the service");
         shell("input keyevent KEYCODE_WAKEUP");
 
+        assertTrue("The emulator's microphone is silent, so this test proves nothing", onScreen.getInt("live") > onScreen.getInt("dead"));
+        assertTrue("Android did not cut the microphone, so this test proves nothing", unprotected.getInt("dead") > 0);
         assertTrue("The page was not hidden", kept.getBoolean("hidden"));
         assertTrue("The microphone went silent: " + kept, kept.getInt("live") > 20 && kept.getInt("dead") <= kept.getInt("live") / 20);
+        assertFalse("Android silenced the microphone: " + kept, kept.getBoolean("silencedByAndroid"));
         assertTrue("The page was frozen: " + kept, kept.getLong("audioMs") - audioBefore > AWAY_MS - 5000);
         assertTrue("Nothing was recorded: " + kept, kept.getInt("bytes") > 20_000);
     }
@@ -104,6 +108,9 @@ public class BackgroundRecordingTest {
     private JSONObject probe(String when) throws Exception {
         String json = script("JSON.stringify(window.probe)");
         JSONObject result = new JSONObject(new JSONTokener(json).nextValue().toString());
+        // Android's own word on whether it feeds this app silence.
+        AudioManager audio = InstrumentationRegistry.getInstrumentation().getTargetContext().getSystemService(AudioManager.class);
+        result.put("silencedByAndroid", audio.getActiveRecordingConfigurations().stream().anyMatch(AudioRecordingConfiguration::isClientSilenced));
         Log.i("RecordingProbe", when + ": " + result);
         return result;
     }
