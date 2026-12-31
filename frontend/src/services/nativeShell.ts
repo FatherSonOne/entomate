@@ -147,10 +147,15 @@ function matchBars(plugin: ShellPlugin): void {
     const hex = '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('')
     void plugin.setBars({ color: hex }).catch(() => {})
   }
-  new MutationObserver(() => requestAnimationFrame(paint)).observe(document.documentElement, {
+  // Again after the theme's own colour fade has ended (--m-theme-duration, 300 ms).
+  const repaint = (): void => {
+    requestAnimationFrame(paint)
+    window.setTimeout(paint, 500)
+  }
+  new MutationObserver(repaint).observe(document.documentElement, {
     attributes: true, attributeFilter: ['class', 'data-style', 'data-palette', 'data-foundation'],
   })
-  requestAnimationFrame(paint)
+  repaint()
 }
 
 /** Call once at startup. */
