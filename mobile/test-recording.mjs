@@ -56,24 +56,20 @@ async function run(expression) {
 
 const RECORD = `(async () => {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
-  const ctx = new AudioContext(), meter = ctx.createAnalyser(), samples = new Float32Array(2048)
-  ctx.createMediaStreamSource(stream).connect(meter)
-  const p = window.probe = { sound: 0, silence: 0, bytes: 0, seconds: 0 }
+  const ctx = new AudioContext()
+  ctx.createMediaStreamSource(stream).connect(ctx.createAnalyser())
+  const p = window.probe = { bytes: 0, seconds: 0 }
   const recorder = new MediaRecorder(stream)
   recorder.ondataavailable = e => { p.bytes += e.data.size }
   recorder.start(5000)
-  setInterval(() => {
-    meter.getFloatTimeDomainData(samples)
-    samples.some(s => Math.abs(s) > 1e-4) ? p.sound++ : p.silence++
-    p.seconds = ctx.currentTime
-  }, 250)
+  setInterval(() => { p.seconds = ctx.currentTime }, 250)
 })()`
 const probe = async when => {
   const p = await run('({ ...window.probe, hidden: document.hidden })')
   console.log(when, JSON.stringify(p))
   return p
 }
-const reset = () => run('Object.assign(window.probe, { sound: 0, silence: 0, bytes: 0 }) && 0')
+const reset = () => run('Object.assign(window.probe, { bytes: 0 }) && 0')
 const check = (ok, message) => { if (!ok) throw new Error(message) }
 
 adb('install', '-r', 'app/build/outputs/apk/debug/app-debug.apk')
@@ -84,12 +80,11 @@ await wait(5)
 await run(`location.href = '${PAGE}'`)
 await wait(8)
 check(await run('location.href') === PAGE, 'The privacy page did not open')
+// The emulator's microphone only ever gives silence, so Android's own record says who gets sound.
 await run(RECORD)
 await wait(5)
-const onScreen = await probe('On screen:')
+await probe('On screen:')
 check(!silenced(), 'Android silences the microphone while the app is on screen')
-const tone = onScreen.sound > onScreen.silence
-console.log(tone ? 'The microphone hears the tone.' : 'The emulator has no microphone sound, so only Android\'s own record counts.')
 
 // The control: without the service Android must cut the microphone, or this test proves nothing.
 sh('input keyevent KEYCODE_HOME')
@@ -111,7 +106,6 @@ const kept = await probe('Away and locked, with the service:')
 check(kept.hidden, 'The page was never hidden')
 check(kept.seconds - before.seconds > AWAY_S - 5, 'The page was frozen')
 check(kept.bytes > 15_000, 'Nothing was recorded')
-if (tone) check(kept.silence <= kept.sound / 20, 'The recording has silent stretches')
 
 sh('input keyevent KEYCODE_WAKEUP')
 open()

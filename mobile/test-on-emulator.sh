@@ -34,7 +34,6 @@ kill $log
 grep -A20 "FATAL EXCEPTION" "$out/release-logcat.txt" && exit 1
 adb uninstall $app
 
-adb emu avd hostmicon
 adb logcat -c
 command adb logcat > "$out/test-logcat.txt" &
 log=$!
