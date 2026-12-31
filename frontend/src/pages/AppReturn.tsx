@@ -12,7 +12,7 @@ export function ReturnToApp({ link, children }: { link: string; children: React.
   }, [link])
   return (
     <AuthFrame title="Back to the app">
-      <p>{children}</p>
+      <p className="mb-4">{children}</p>
       <a className="bs-key pri" href={link}>Open Entomate</a>
     </AuthFrame>
   )
