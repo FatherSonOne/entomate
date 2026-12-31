@@ -61,12 +61,19 @@ export function providerReturnUrl(path: string): string {
   return inNativeApp() ? APP_RETURN_PREFIX + path : path
 }
 
-/** The link that opens the app from a browser. Naming the package keeps other apps from answering it. */
-export function appLink(action: 'signed-in' | 'open', params: Record<string, string>): string {
+/**
+ * Where Google sign-in ends. Supabase sends the browser here itself: a web page in between
+ * has to ask Chrome to switch apps, and Chrome may refuse without a tap. Supabase only does
+ * so while this exact address is on its list (Authentication > URL Configuration > Redirect URLs).
+ */
+export const SIGNED_IN_URL = `${APP_ID}://signed-in`
+
+/** The link that opens the app from a web page. Naming the package keeps other apps from answering it. */
+export function appLink(action: 'open', params: Record<string, string>): string {
   return `intent://${action}?${new URLSearchParams(params)}#Intent;scheme=${APP_ID};package=${APP_ID};end`
 }
 
-export type AppReturn = { type: 'signed-in'; code: string } | { type: 'open'; path: string }
+export type AppReturn = { type: 'signed-in'; code: string } | { type: 'sign-in-failed' } | { type: 'open'; path: string }
 
 /** Reads the link the app was opened with. Any app can send one, so nothing in it is trusted. */
 export function readAppReturn(link: string): AppReturn | null {
@@ -76,7 +83,7 @@ export function readAppReturn(link: string): AppReturn | null {
   const action = link.slice(url.protocol.length).replace(/^\/+/, '').split(/[/?#]/)[0]
   if (action === 'signed-in') {
     const code = url.searchParams.get('code')
-    return code ? { type: 'signed-in', code } : null
+    return code ? { type: 'signed-in', code } : { type: 'sign-in-failed' }
   }
   if (action === 'open') {
     const path = safeAuthDestination(url.searchParams.get('path'))
@@ -164,11 +171,11 @@ export function installNativeShell(onSignedIn: (code: string) => Promise<void>):
   if (!plugin) return
   catchDownloads()
   matchBars(plugin)
+  const failed = (): void => window.alert('Google sign-in did not finish. Try again.')
   plugin.addListener('returned', ({ url }) => {
     const result = readAppReturn(url)
     if (result?.type === 'open') window.location.assign(result.path)
-    else if (result?.type === 'signed-in') {
-      onSignedIn(result.code).catch(() => window.alert('Google sign-in did not finish. Try again.'))
-    }
+    else if (result?.type === 'sign-in-failed') failed()
+    else if (result?.type === 'signed-in') onSignedIn(result.code).catch(failed)
   })
 }

@@ -16,7 +16,8 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.Window;
 import android.widget.Toast;
-import androidx.browser.customtabs.CustomTabsIntent;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.browser.auth.AuthTabIntent;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowCompat;
@@ -48,8 +49,13 @@ public class ShellPlugin extends Plugin {
     /** The app's own dark ground, until the page names its colour. */
     private int barColor = Color.parseColor("#0A0A0B");
 
+    private ActivityResultLauncher<Intent> signInTab;
+
     @Override
     public void load() {
+        signInTab = AuthTabIntent.registerActivityResultLauncher(getActivity(), result -> {
+            if (result.resultCode == AuthTabIntent.RESULT_OK && result.resultUri != null) returned(result.resultUri);
+        });
         getActivity().getWindow().getDecorView().post(this::paintBars);
     }
 
@@ -59,6 +65,10 @@ public class ShellPlugin extends Plugin {
         Uri link = intent.getData();
         if (link == null || !getContext().getPackageName().equals(link.getScheme())) return;
         intent.setData(null); // Android hands the same intent back when it rebuilds the window.
+        returned(link);
+    }
+
+    private void returned(Uri link) {
         notifyListeners("returned", new JSObject().put("url", link.toString()), true);
     }
 
@@ -69,6 +79,10 @@ public class ShellPlugin extends Plugin {
         for (String id : saving.keySet()) discard(id);
     }
 
+    /**
+     * An Auth Tab hands the final address straight back to us. A browser without Auth Tabs shows
+     * an ordinary tab, and the address comes in as a link (handleOnNewIntent).
+     */
     @PluginMethod
     public void openSignIn(PluginCall call) {
         Uri url = Uri.parse(call.getString("url", ""));
@@ -77,7 +91,7 @@ public class ShellPlugin extends Plugin {
             return;
         }
         try {
-            new CustomTabsIntent.Builder().build().launchUrl(getActivity(), url);
+            new AuthTabIntent.Builder().build().launch(signInTab, url, getContext().getPackageName());
             call.resolve();
         } catch (ActivityNotFoundException noBrowser) {
             call.reject("No browser on this phone");

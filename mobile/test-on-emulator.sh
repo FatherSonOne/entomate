@@ -37,7 +37,8 @@ adb uninstall $app
 adb logcat -c
 command adb logcat > "$out/test-logcat.txt" &
 log=$!
-timeout 420 node ../test-recording.mjs
+timeout 420 node ../test-recording.mjs && timeout 180 node ../test-sign-in.mjs
 result=$?
+shot 6-signed-in
 kill $log
 exit $result
