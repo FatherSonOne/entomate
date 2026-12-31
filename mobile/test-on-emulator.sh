@@ -38,8 +38,7 @@ adb emu avd hostmicon
 adb logcat -c
 command adb logcat > "$out/test-logcat.txt" &
 log=$!
-timeout 480 ./gradlew connectedDebugAndroidTest --no-daemon
+timeout 420 node ../test-recording.mjs
 result=$?
 kill $log
-grep RecordingProbe "$out/test-logcat.txt"
 exit $result

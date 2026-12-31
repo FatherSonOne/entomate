@@ -3,7 +3,6 @@ apply plugin: 'com.android.application'
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
-def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 
 android {
     namespace = "com.qntmecos.entomate"
@@ -15,7 +14,6 @@ android {
         // The Play Store needs a higher number for every upload.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
         versionName = "0.1"
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -39,10 +37,6 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.browser:browser:1.9.0"
     implementation project(':capacitor-android')
-    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
-    androidTestImplementation "androidx.test:core:1.7.0"
-    androidTestImplementation "androidx.test:rules:1.7.0"
-    androidTestImplementation "androidx.test:runner:1.7.0"
 }
 
 apply from: 'capacitor.build.gradle'
